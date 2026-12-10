@@ -90,6 +90,9 @@ def main():
         sys.exit(ready.stderr.strip() or 'Run ./lab setup first')
     if path.exists():
         sys.exit('Already installed. Run uninstall first')
+    if not subprocess.run(['launchctl', 'print', f'{domain}/{LABEL}'], capture_output=True).returncode:
+        # Checked before anything is written: the cleanup below must only ever remove what this run started.
+        sys.exit(f'{LABEL} is already loaded from another file. Remove it first: launchctl bootout {domain}/{LABEL}')
     before = ticked()
     path.parent.mkdir(exist_ok=True, parents=True)
     path.write_bytes(plistlib.dumps(configuration()))

@@ -29,6 +29,8 @@ The first review is in `M0-REVIEW.md`. Later rounds reviewed the whole coordinat
 | 17, Codex | `993a84c` | FAIL, 5 | Official. Browser cache linked to a private folder, login probe outside the crash record, release commands ignoring a recorded limit, older PASS blocking a newer exception, one error counter for all owed reviews |
 | 18 | `d77b2f7` | PASS | Official. Saw the recorded checks: 131 tests (2 opt-in skipped) and all four live checks passed |
 | 18, Codex | `d77b2f7` | FAIL, 5 | Official. Crash between saving and recording a late rejection, loose marker match, test using the owner's folders, deleted or respelled manifest keeping its lock, unbounded integration failures |
+| 19 | `ec10fc2` | PASS | Official. Saw the recorded checks: 133 tests (2 opt-in skipped) and all four live checks passed |
+| 19, Codex | `ec10fc2` | FAIL, 4 | Official. No new approval after a repair of the approved last milestone, installer removing a job it did not start, Git template folder in fixtures, folder scan (accepted below) |
 
 ## Refuted
 
@@ -41,3 +43,5 @@ Round 8 suspected that sandboxed code could hard-link or clone a hidden file int
 `test_launch_services_cannot_start_anything_outside` asks the real LaunchServices to open a script from inside the sandbox (Codex rounds 13 and 14). If confinement broke, Terminal would run a script that only creates a file in a temporary folder. It is the only check that the rule works and not just that it is present. No gate runs it, and it needs the same `LAB_TEST_LAUNCHD=1` typed by the owner. The profile rules themselves are checked in every run.
 
 `processes.marked` reads the command line and environment of this user's processes that started after the run did, and keeps only matching PIDs in memory (Codex round 14). Without it, a child that detaches between two samples keeps running. Nothing read is stored, printed or sent.
+
+`processes.kill_inside` asks `lsof` for the working directory of this user's processes that are younger than the disposable folder (Codex rounds 15 and 19). Which processes sit in a folder cannot be found without looking at their working directories. It covers macOS system binaries, whose environment `marked` cannot read. Only processes inside the disposable folder are stopped, and nothing read is stored, printed or sent.

@@ -48,6 +48,14 @@ class LiveSmokeTest(unittest.TestCase):
             self.assertTrue((repo / 'src/__init__.py').exists() and (repo / 'tests/__init__.py').exists())
             subprocess.run([sys.executable, *live_smoke.TASK['verify'][1:]], cwd=repo, check=True, capture_output=True)
 
+    def test_fixture_ignores_the_owners_git_template(self):
+        with tempfile.TemporaryDirectory() as temp, mock.patch.dict(os.environ, GIT_TEMPLATE_DIR=temp + '/template'):
+            (Path(temp) / 'template').mkdir()
+            (Path(temp) / 'template/owner-file').write_text('x')
+            os.environ.update(live_smoke.OWN_GIT)
+            repo, _, _ = live_smoke.fixture(temp)
+            self.assertFalse((repo / '.git/owner-file').exists())
+
     def test_round_trip_passes_with_both_agents(self):
         self.assertTrue(self.implements(dict(candidate='a' * 40, reviewer='codex'))[0])
 

@@ -20,6 +20,7 @@ import sandbox
 import worker
 
 ROOT = Path(__file__).resolve().parents[1]
+LAST = 4               # the last product milestone
 MAX_ATTEMPTS = 3       # rejected candidates
 MAX_PROVIDER_ERRORS = 3  # consecutive CLI failures that are not limits
 MAX_REOPENED = 3       # late rejections of one integrated task
@@ -171,6 +172,11 @@ def settle_owed(db, state, row):
         else:
             db.execute("UPDATE jobs SET phase='working',attempt=1,errors=0,reopened=reopened+1,base=?,candidate=NULL WHERE id=?", (git('rev-parse', 'HEAD'), row['task']))
             record(db, f"{row['task']} reopened by late {row['reviewer']} review")
+            # Earlier milestones are covered by the next approval. After the last one there is none, so M4 opens again.
+            if db.execute('SELECT milestone FROM scheduler').fetchone()[0] > LAST:
+                db.execute('UPDATE scheduler SET milestone=?', (LAST,))
+                db.execute('DELETE FROM approvals WHERE milestone=?', (LAST,))
+                record(db, f'M{LAST} needs a new owner approval because its code changes')
             # Each reopening grants a fresh repair budget, so the number of reopenings is bounded too.
             if db.execute('SELECT reopened FROM jobs WHERE id=?', (row['task'],)).fetchone()[0] >= MAX_REOPENED:
                 block(db, f"{row['task']} was reopened {MAX_REOPENED} times by late reviews")
@@ -183,7 +189,7 @@ def tick(db, state):
             db.execute("UPDATE scheduler SET mode='ready',wake=0 WHERE mode='quota'")
         return True
     # After M4 is approved (5) only owed reviews and what they reopen are left.
-    if s['mode'] != 'ready' or not 1 <= s['milestone'] <= 5:
+    if s['mode'] != 'ready' or not 1 <= s['milestone'] <= LAST + 1:
         return False
     if s['milestone'] - 1 not in s['approvals']:
         raise ValueError(f"M{s['milestone'] - 1} has no recorded owner approval")

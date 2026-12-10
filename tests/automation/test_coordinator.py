@@ -206,6 +206,22 @@ class AvailabilityTest(Project):
         subjects = self.git('log', '--format=%s').splitlines()
         self.assertEqual([x for x in subjects if 'implementation' in x], ['N1 implementation', 'T1 implementation', 'T1 implementation'])
 
+    def test_late_rejection_after_the_last_approval_opens_that_gate_again(self):
+        self.make(behave=self.LIMITED % 'codex')
+        self.lab('start')
+        head = self.git('rev-parse', 'HEAD')
+        for n in range(1, 5):
+            self.sql(f"INSERT OR REPLACE INTO approvals(milestone,revision) VALUES({n},'{head}')")
+        self.sql('UPDATE scheduler SET milestone=5')
+        self.behave("reply = (fail('late-defect') if 'already integrated' in prompt else PASS) if role == 'review' else edit(src__answer='repaired')")
+        self.sql('UPDATE providers SET until=0')
+        self.lab('service')
+        self.assertEqual(self.git('show', 'HEAD:src/answer'), 'repaired')
+        self.assertEqual(self.status()['milestone'], 4)
+        self.assertNotIn('4', self.status()['approvals'])
+        self.evidence(4)
+        self.lab('approve', '4', say='APPROVE M4')
+
     def test_late_rejection_reopens_the_task(self):
         self.make(behave=self.LIMITED % 'codex')
         self.lab('start')

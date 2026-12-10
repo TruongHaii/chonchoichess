@@ -15,8 +15,8 @@ import processes
 import providers
 import worker
 
-# The fixtures use no Git settings of the owner, such as commit signing.
-OWN_GIT = dict(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM='1')
+# The fixtures use no Git settings of the owner, such as commit signing or a template folder.
+OWN_GIT = dict(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM='1', GIT_TEMPLATE_DIR='')
 
 TASK = dict(dependencies=[], scope=['src', 'tests'], verify=['python3', '-m', 'unittest', 'discover', '-s', 'tests', '-t', '.'],
             acceptance='src/clamp.py defines clamp(x, lo, hi) that returns x limited to [lo, hi] and raises ValueError when lo > hi. '

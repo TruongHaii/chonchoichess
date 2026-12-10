@@ -34,6 +34,19 @@ class ServiceTest(Project):
                 self.assertEqual(bool(launch_agent.blocked(home / name)), refused, name)
 
     @unittest.skipUnless(sys.platform == 'darwin', 'launchd')
+    def test_install_leaves_a_job_it_did_not_start(self):
+        self.make()
+        home, log = self.root.parent / 'home', self.bin / 'launchctl-calls'
+        self.env.update(HOME=str(home), LAB_SERVICE_LABEL='local.chess-position-lab.test-stub')
+        # `print` finds the label, loaded from somewhere else.
+        (self.bin / 'launchctl').write_text(f'#!/bin/sh\necho "$1" >> {log}\ntest "$1" = print\n')
+        (self.bin / 'launchctl').chmod(0o755)
+        result = self.agent('install')
+        self.assertIn('already loaded', result.stderr)
+        self.assertEqual(log.read_text().split(), ['print'])
+        self.assertFalse((home / 'Library/LaunchAgents').exists())
+
+    @unittest.skipUnless(sys.platform == 'darwin', 'launchd')
     def test_failed_uninstall_is_reported_and_keeps_the_file(self):
         self.make()
         home = self.root.parent / 'home'
