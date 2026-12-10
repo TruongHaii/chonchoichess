@@ -69,6 +69,11 @@ class EditTest(unittest.TestCase):
         for name in worker.PROTECTED + ('automation/worker.py', 'Automation/worker.py', 'tests/automation/x.py', 'docs/agent/TASKS.json'):
             self.rejected(name, scope=('automation', 'Automation', 'tests', 'docs', 'scripts', 'lab', 'AGENTS.md', 'CLAUDE.md', '.github'))
         self.rejected('apps/web/package-lock.json', scope=('apps',))
+        self.rejected('apps/api/Requirements.in', scope=('apps',))
+        (self.tree / 'apps/api').mkdir(parents=True)
+        (self.tree / 'apps/api/requirements.in').write_text('x')
+        self.rejected('apps/api/requirements.in', content=None, scope=('apps',))
+        worker.apply_files(self.tree, {'apps/api/requirements.in': ''}, ['apps'])
         self.rejected('apps/web/Package-Lock.json', scope=('apps',))
         for name in ('npm-shrinkwrap.json', 'NPM-Shrinkwrap.json', '.npmrc'):
             self.rejected('apps/web/' + name, scope=('apps',))
@@ -382,6 +387,7 @@ class ProcessTest(unittest.TestCase):
         self.addCleanup(child.kill)
         self.wait_for(lambda: child.pid in processes.marked('older', time.time()))
         self.assertEqual(processes.marked('older', time.time() + 60), [])
+        self.assertEqual(processes.marked('olde', time.time()), [])  # the whole value has to match
 
     def wait_for(self, condition):
         for _ in range(50):
@@ -405,6 +411,7 @@ class ProcessTest(unittest.TestCase):
         self.assertEqual(processes.end('x' * 900, 600), 'x' * 600)
 
     def test_reaper_ignores_reused_pid(self):
+        marker = os.urandom(16).hex()  # no process on this machine carries it
         old = 'Thu Jan  1 00:00:00 1970'
         # A live group whose leader has gone, as a reused group ID after a reboot would look.
         leader = subprocess.Popen(['sh', '-c', 'sleep 60 & echo $!'], stdout=subprocess.PIPE, text=True, start_new_session=True)
@@ -415,11 +422,11 @@ class ProcessTest(unittest.TestCase):
         self.addCleanup(lambda: processes.started(member) == born and processes.kill([member]))
         with tempfile.TemporaryDirectory() as temp:
             registry = processes.Registry(Path(temp) / 'child.json')
-            for record in ({'pid': os.getpid(), 'started': old}, {'pid': leader.pid, 'started': old}, {'marker': 'none', 'seen': {str(leader.pid): old, str(member): old}}):
+            for record in ({'pid': os.getpid(), 'started': old}, {'pid': leader.pid, 'started': old}, {'marker': marker, 'seen': {str(leader.pid): old, str(member): old}}):
                 registry.path.write_text(json.dumps(record))
                 self.assertFalse(registry.reap())
                 self.assertNotEqual(processes.started(member), '')
-            registry.set('none', {member: processes.started(member)})
+            registry.set(marker, {member: processes.started(member)})
             self.assertTrue(registry.reap())
             self.assertFalse(registry.path.exists())
             for _ in range(50):

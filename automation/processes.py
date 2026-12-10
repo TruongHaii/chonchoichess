@@ -61,7 +61,7 @@ def marked(marker, since):
     if not young:
         return []
     rows = subprocess.run(['ps', 'eww', '-o', 'pid=,command=', '-p', ','.join(map(str, young))], capture_output=True, text=True, errors='replace').stdout
-    return [int(row.split()[0]) for row in rows.splitlines() if f'LAB_RUN={marker}' in row]
+    return [int(words[0]) for words in map(str.split, rows.splitlines()) if f'LAB_RUN={marker}' in words[1:]]
 
 
 def family(rows, pid, known=()):

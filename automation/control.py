@@ -154,18 +154,22 @@ def settle_owed(db, state, row):
     directory.mkdir(parents=True, exist_ok=True)
     pointer = directory / 'checkpoint.json'
     point = json.loads(pointer.read_text()) if pointer.exists() else {}
-    with counted(db):
-        answer = worker.review(ROOT, directory, row['revision'], row['base'], 'This commit is already integrated. '
-                               + worker.brief(task, point if point.get('candidate') == row['revision'] else {}),
-                               row['reviewer'], processes.Registry(state / 'child.json'))
+    if point.get('rejected') == row['revision']:
+        answer = None  # a crash came between saving the rejection and recording it. It stands without asking again
+    else:
+        with counted(db):
+            answer = worker.review(ROOT, directory, row['revision'], row['base'], 'This commit is already integrated. '
+                                   + worker.brief(task, point if point.get('candidate') == row['revision'] else {}),
+                                   row['reviewer'], processes.Registry(state / 'child.json'))
+        if answer['verdict'] != 'PASS':
+            worker.save(pointer, dict(late='- ' + '\n- '.join(answer['findings']), rejected=row['revision']))
     with db:
         answered(db, row['reviewer'])
         db.execute('DELETE FROM owed WHERE task=?', (row['task'],))
-        if answer['verdict'] == 'PASS':
+        if answer and answer['verdict'] == 'PASS':
             record(db, f"{row['task']} cross-reviewed by {row['reviewer']}")
         else:
             db.execute("UPDATE jobs SET phase='working',attempt=1,errors=0,reopened=reopened+1,base=?,candidate=NULL WHERE id=?", (git('rev-parse', 'HEAD'), row['task']))
-            worker.save(directory / 'checkpoint.json', dict(late='- ' + '\n- '.join(answer['findings'])))
             record(db, f"{row['task']} reopened by late {row['reviewer']} review")
             # Each reopening grants a fresh repair budget, so the number of reopenings is bounded too.
             if db.execute('SELECT reopened FROM jobs WHERE id=?', (row['task'],)).fetchone()[0] >= MAX_REOPENED:
@@ -223,9 +227,17 @@ def tick(db, state):
     job = db.execute('SELECT * FROM jobs WHERE id=?', (key,)).fetchone()
     if job['phase'] == 'verified' and head in (job['base'], job['candidate']):
         if head != job['candidate']:
-            git('merge', '--ff-only', job['candidate'])
+            try:
+                git('merge', '--ff-only', job['candidate'])
+            except subprocess.CalledProcessError as error:
+                # One try per run, so a short Git operation by the owner can finish. Then the queue blocks.
+                with db:
+                    db.execute('UPDATE jobs SET errors=errors+1 WHERE id=?', (key,))
+                    if job['errors'] + 1 >= MAX_PROVIDER_ERRORS:
+                        block(db, f'{key} could not be integrated: {brief(error)}')
+                raise
         with db:
-            db.execute("UPDATE jobs SET phase='done' WHERE id=?", (key,))
+            db.execute("UPDATE jobs SET phase='done',errors=0 WHERE id=?", (key,))
             record(db, f"{key} verified and integrated {job['candidate']}")
         return True
     if head != job['base']:
@@ -510,10 +522,10 @@ def run_locked(db, state, action, args):
             record(db, f'Owner discarded the {args.target} candidate. Its work/ branches remain')
         return
     if action == 'resume' and s['mode'] == 'blocked':
-        failed = db.execute("SELECT id FROM jobs WHERE phase='working'").fetchone()
+        failed = db.execute("SELECT id FROM jobs WHERE phase!='done'").fetchone()
         confirm('RETRY ' + (failed['id'] if failed else 'REVIEW'))
         with db:
-            db.execute("UPDATE jobs SET attempt=1,errors=0,reopened=0 WHERE phase='working'")
+            db.execute("UPDATE jobs SET attempt=1,errors=0,reopened=0 WHERE phase!='done'")
             db.execute('UPDATE owed SET errors=0')
             db.execute("UPDATE scheduler SET mode='ready',problem='',starts=0")
             record(db, 'Owner authorized a fresh repair budget')

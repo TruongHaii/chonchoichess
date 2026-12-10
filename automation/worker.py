@@ -16,6 +16,7 @@ import sandbox
 
 DIFF_LIMIT = 200_000
 LOCK_FILES = [lock for _, lock in sandbox.LOCKS.values()]
+MANIFESTS = [source for source, _ in sandbox.LOCKS.values()]
 # The coordinator, its tests, its service and its records are never agent-writable.
 PROTECTED = ('automation', 'lab', 'tests/automation', 'AGENTS.md',
              'CLAUDE.md', 'docs/agent/tasks.json', 'docs/agent/completed.json', 'docs/agent/evidence',
@@ -77,6 +78,8 @@ def apply_files(tree, files, scope):
             raise Candidate(f'{name}: coordinator-owned file')
         if low in LOCK_FILES or path.name.casefold() in ('npm-shrinkwrap.json', '.npmrc'):  # npm prefers both to our lock
             raise Candidate(f'{name}: lock files are generated. Declare the dependency instead')
+        if low in MANIFESTS and (name != low or content is None):  # its lock file would no longer match
+            raise Candidate(f'{name}: a dependency manifest keeps its exact name and cannot be deleted. Remove its entries instead')
         if not within(name, scope):
             raise Candidate(f'{name}: outside the permitted scope {scope}')
         if (path.name.casefold() in SENSITIVE_NAMES or low.endswith(SENSITIVE_SUFFIXES) or any(

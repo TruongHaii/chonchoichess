@@ -4,7 +4,9 @@ from pathlib import Path
 import plistlib
 import subprocess
 import sys
+import tempfile
 import unittest
+from unittest import mock
 
 from support import Project
 
@@ -24,10 +26,12 @@ class ServiceTest(Project):
         self.assertTrue(config['StandardErrorPath'].endswith('chess-lab/service.log'))
 
     def test_protected_folders_are_refused(self):
-        home = Path.home()
-        self.assertTrue(launch_agent.blocked(home / 'Documents/x'))
-        self.assertTrue(launch_agent.blocked(home / 'Library/Mobile Documents/x'))
-        self.assertFalse(launch_agent.blocked(home / 'Developer/x'))
+        with tempfile.TemporaryDirectory() as temp, mock.patch.dict(os.environ, HOME=temp):
+            home = Path(temp)
+            (home / 'Documents').mkdir()
+            (home / 'link').symlink_to(home / 'Documents')
+            for name, refused in (('Documents/x', True), ('Library/Mobile Documents/x', True), ('link/x', True), ('Developer/x', False)):
+                self.assertEqual(bool(launch_agent.blocked(home / name)), refused, name)
 
     @unittest.skipUnless(sys.platform == 'darwin', 'launchd')
     def test_failed_uninstall_is_reported_and_keeps_the_file(self):

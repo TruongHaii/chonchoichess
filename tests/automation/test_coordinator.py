@@ -271,6 +271,37 @@ class AvailabilityTest(Project):
         self.lab('resume', say='RETRY T1')
         self.assertEqual(self.job()['reopened'], 0)
 
+    def test_crash_after_a_late_rejection_keeps_it(self):
+        self.make(behave=self.LIMITED % 'codex')
+        self.lab('start')
+        # The coordinator died after the findings reached the disk and before the queue was updated.
+        folder = self.root / '.git/chess-lab/workers/T1'
+        (folder / 'checkpoint.json').write_text(json.dumps(dict(late='- late-defect', rejected=self.job()['candidate'])))
+        self.behave("reply = edit(src__answer=str(n)) if role == 'implement' else PASS")
+        self.sql('UPDATE providers SET until=0')
+        before = len(self.calls())
+        self.lab('service')
+        self.assertEqual(self.calls()[before:], ['codex implement', 'claude review'])
+        self.assertIn('late-defect', self.prompt(before))
+        self.assertEqual(self.status()['cross_reviews_owed'], {})
+
+    def test_failing_integration_is_bounded(self):
+        self.make()
+        self.lab('start')
+        candidate = self.job()['candidate']
+        self.sql("UPDATE jobs SET phase='verified'")
+        self.git('reset', '-q', '--hard', 'HEAD~1')
+        lock = self.root / '.git/index.lock'
+        lock.touch()
+        for count in range(1, 4):
+            self.assertNotEqual(self.status()['mode'], 'blocked', count)
+            self.lab('service', ok=False)
+        self.assertEqual(self.status()['mode'], 'blocked')
+        lock.unlink()
+        self.lab('resume', say='RETRY T1')
+        self.assertEqual(self.git('rev-parse', 'HEAD'), candidate)
+        self.assertIn('T1', self.status()['completed'])
+
     def test_owed_review_waits_until_the_task_is_integrated(self):
         self.make(behave=self.LIMITED % 'codex')
         self.lab('start')
