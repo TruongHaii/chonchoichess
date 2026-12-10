@@ -47,11 +47,22 @@ def runtime_roots():
     return roots
 
 
+def unmoved(path):
+    """Refuse a folder that sandboxed code replaced. Following a link here would grant access to its target."""
+    path = Path(path)
+    if path.is_symlink() or not path.is_dir() or path.resolve() != path:
+        raise RuntimeError(f'{path.name} is not the folder that was created')
+    return path
+
+
 def profile(writable, readable=(), hidden=(), network=False):
     """Home, coordinator state and the keychain are unreachable. Writes stay in `writable`."""
-    paths = lambda items: ' '.join(f'(subpath {_quote(Path(p).resolve())})' for p in items)
+    paths = lambda items: ' '.join(f'(subpath {_quote(p)})' for p in items)
+    writable, readable = [unmoved(p) for p in writable], [unmoved(p) for p in readable]
+    # The contents are writable but not the folder itself, so it cannot be swapped for a link.
+    inside = ' '.join(f'(require-all (subpath {_quote(p)}) (require-not (literal {_quote(p)})))' for p in writable)
     rules = ['(version 1)', '(allow default)',
-             '(deny file-write*)', f'(allow file-write* {paths(writable)})',
+             '(deny file-write*)', f'(allow file-write* {inside})',
              # Device nodes by name. Other terminals belong to the owner, who types approvals there.
              '(allow file-write* (subpath "/dev/fd") ' + ' '.join(f'(literal "/dev/{name}")' for name in DEVICES) + ')',
              '(deny file-read-data (regex #"^/dev/tty"))', '(allow pseudo-tty)',
@@ -60,8 +71,8 @@ def profile(writable, readable=(), hidden=(), network=False):
              # Arguments and environment of processes outside, which can hold the owner's tokens.
              '(deny process-info*)', '(allow process-info* (target same-sandbox))',
              '(deny sysctl-read (sysctl-name-prefix "kern.procargs"))',
-             f'(deny file-read-data {paths([Path.home(), *hidden])})',
-             f'(allow file-read-data {paths([*writable, *readable, *runtime_roots()])})',
+             f'(deny file-read-data {paths(Path(p).resolve() for p in [Path.home(), *hidden])})',
+             f'(allow file-read-data {paths([*writable, *readable, *(Path(p).resolve() for p in runtime_roots())])})',
              '(deny signal)', '(allow signal (target same-sandbox))', '(deny appleevent-send)',
              '(deny lsopen)', '(deny job-creation)', '(deny user-preference-read)', '(deny user-preference-write)', '(deny mach-lookup)',
              '(allow mach-lookup ' + ' '.join(f'(global-name "{name}")' for name in SERVICES) + ')',
@@ -75,7 +86,7 @@ def profile(writable, readable=(), hidden=(), network=False):
     else:
         rules += ['(deny network*)', '(allow network-bind (local ip "localhost:*"))',
                   '(allow network-inbound (local ip "localhost:*"))', '(allow network-outbound (remote ip "localhost:*"))']
-    rules.append(f'(allow network* (subpath {_quote(Path(writable[0]).resolve())}))')
+    rules.append(f'(allow network* (subpath {_quote(writable[0])}))')
     return '\n'.join(rules)
 
 
@@ -117,14 +128,18 @@ def _step(argv, box, hidden, registry, writable=(), readable=()):
 
 def _venv(cache, key, install, registry, box, hidden):
     """Build one environment. Only its own build can write to it, and later steps read it."""
-    target = cache / 'venv' / key
-    if not (target / '.complete').exists():
+    target = Path(cache).resolve() / 'venv' / key
+    done = target.with_name(key + '.complete')  # outside the folder that build code can write to
+    if not done.exists():
+        if target.is_symlink():
+            target.unlink()
         shutil.rmtree(target, ignore_errors=True)
         target.mkdir(parents=True)
         _step([sys.executable, '-m', 'venv', str(target)], box, hidden, registry, [target])
         _step([str(target / 'bin/python'), '-m', 'pip', 'install', '-q', '--disable-pip-version-check', *install], box, hidden, registry, [target])
-        (target / '.complete').touch()
-    return target
+        unmoved(target)
+        done.touch()
+    return unmoved(target)
 
 
 def prepare(kinds, box, cache, hidden, registry=None):
@@ -135,7 +150,7 @@ def prepare(kinds, box, cache, hidden, registry=None):
         if not lock.exists():
             raise RuntimeError(f'{LOCKS[kind][1]} is missing')
         if kind == 'python':
-            key = hashlib.sha256(lock.read_bytes() + sys.version.encode()).hexdigest()[:20]
+            key = hashlib.sha256(read_plain(box, LOCKS[kind][1]).encode() + sys.version.encode()).hexdigest()[:20]
             venv = _venv(cache, key, ['--require-hashes', '-r', str(lock)], registry, box, hidden)
             entries.append(str(venv / 'bin'))
             readable.append(venv)
@@ -144,12 +159,23 @@ def prepare(kinds, box, cache, hidden, registry=None):
     return entries, readable
 
 
-def read_plain(path, limit=5_000_000):
-    """Read a file made inside the sandbox without following a link out of it."""
-    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW), 'rb') as file:
+def read_plain(box, name, limit=5_000_000):
+    """Read box/work/name, made by sandboxed code, without following a link at any level."""
+    folder = os.open(unmoved(box), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        *parents, last = ('work', *Path(name).parts)
+        for part in parents:
+            inner = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=folder)
+            os.close(folder)
+            folder = inner
+        # O_NONBLOCK: opening a pipe left here must not hang the coordinator.
+        file = os.open(last, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=folder)
+    finally:
+        os.close(folder)
+    with os.fdopen(file, 'rb') as file:
         info = os.fstat(file.fileno())
         if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size > limit:
-            raise RuntimeError(f'{path.name} is not a plain file of acceptable size')
+            raise RuntimeError(f'{name} is not a plain file of acceptable size')
         return file.read().decode()
 
 
@@ -174,7 +200,7 @@ def generate_lock(kind, tree, cache, hidden=(), registry=None):
             _step(['npm', 'install', '--package-lock-only', '--ignore-scripts', '--no-audit', '--no-fund',
                    '--prefix', str((box / 'work' / source).parent)], box, hidden, registry)
         kill_inside(box)
-        text = read_plain(box / 'work' / lock)
+        text = read_plain(box, lock)
         (tree / lock).write_text(text)
         return text
     except OSError as error:

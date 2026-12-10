@@ -151,6 +151,16 @@ class SandboxTest(unittest.TestCase):
         status, output = self.run_code("import socket; s = socket.socket(socket.AF_UNIX); s.bind('own'); s.listen(); socket.socket(socket.AF_UNIX).connect('own')")
         self.assertEqual(status, 0, output)
 
+    def test_granted_folders_cannot_be_replaced(self):
+        extra = Path(tempfile.mkdtemp(prefix='lab-venv-')).resolve()
+        self.addCleanup(subprocess.run, ['rm', '-rf', str(extra)])
+        for folder in (self.box, extra):
+            for code in (f'os.rename({str(folder)!r}, {str(self.box / "tmp/moved")!r})', f'os.rename({str(folder)!r}, {str(folder) + "x"!r})', f'os.rmdir({str(folder)!r})'):
+                self.denied('import os; ' + code, writable=[extra])
+            self.assertTrue(folder.is_dir() and not folder.is_symlink())
+        status, output = self.run_code(f"import os; os.mkdir({str(extra / 'bin')!r}); open({str(extra / 'bin/x')!r}, 'w').write('1')", writable=[extra])
+        self.assertEqual(status, 0, output)
+
     def test_environment_of_other_processes_is_hidden(self):
         victim = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'], env={**os.environ, 'LAB_FAKE_TOKEN': 'dummy-value'})
         self.addCleanup(victim.wait)
@@ -215,17 +225,38 @@ print('status', services.LSOpenCFURLRef(make(None, path, len(path), False), None
 
 
 class PlainFileTest(unittest.TestCase):
-    def test_links_out_of_the_sandbox_are_not_followed(self):
-        with tempfile.TemporaryDirectory() as temp:
-            secret, link = Path(temp) / 'secret', Path(temp) / 'lock'
-            secret.write_text('s')
-            link.symlink_to(secret)
-            with self.assertRaises(OSError):
-                sandbox.read_plain(link)
-            link.unlink()
-            os.link(secret, link)
+    def setUp(self):
+        self.temp = Path(tempfile.mkdtemp()).resolve()
+        self.addCleanup(subprocess.run, ['rm', '-rf', str(self.temp)])
+        self.box, self.outside = self.temp / 'box', self.temp / 'outside'
+        (self.box / 'work/apps').mkdir(parents=True)
+        self.outside.mkdir()
+        (self.outside / 'lock').write_text('secret')
+
+    def test_plain_file_is_read(self):
+        (self.box / 'work/apps/lock').write_text('ok')
+        self.assertEqual(sandbox.read_plain(self.box, 'apps/lock'), 'ok')
+
+    def test_links_and_pipes_are_refused_at_every_level(self):
+        lock = self.box / 'work/apps/lock'
+        for make in (lambda: lock.symlink_to(self.outside / 'lock'), lambda: os.link(self.outside / 'lock', lock), lambda: os.mkfifo(lock)):
+            make()
+            with self.assertRaises((OSError, RuntimeError)):
+                sandbox.read_plain(self.box, 'apps/lock')
+            lock.unlink()
+        lock.parent.rmdir()
+        lock.parent.symlink_to(self.outside)
+        with self.assertRaises(OSError):
+            sandbox.read_plain(self.box, 'apps/lock')
+
+    def test_replaced_folder_never_enters_a_profile(self):
+        link = self.temp / 'link'
+        link.symlink_to(self.outside)
+        for arguments in (([link],), ([self.box], [link])):
             with self.assertRaises(RuntimeError):
-                sandbox.read_plain(link)
+                sandbox.profile(*arguments)
+        with self.assertRaises(RuntimeError):
+            sandbox.read_plain(link, 'lock')
 
 
 class ProcessTest(unittest.TestCase):
