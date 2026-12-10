@@ -80,8 +80,9 @@ def main():
         sys.exit(f'macOS does not let background services read {found[0]}. Clone the repository outside Documents, '
                  'Desktop, Downloads and iCloud (for example ~/Developer), run ./lab setup there, then install again. '
                  'Do not grant Full Disk Access to a shell.')
-    if not (state() / 'queue.sqlite').exists():
-        sys.exit('Run ./lab setup first')
+    ready = subprocess.run([str(ROOT / 'lab'), 'status'], capture_output=True, text=True)
+    if ready.returncode:
+        sys.exit(ready.stderr.strip() or 'Run ./lab setup first')
     if path.exists():
         sys.exit('Already installed. Run uninstall first')
     before = ticked()

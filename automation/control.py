@@ -62,6 +62,11 @@ def database(state):
     return db
 
 
+def brief(error):
+    """Errors can quote agent or test output. Redact first: a cut credential no longer looks like one."""
+    return worker.redact(str(error))[:240]
+
+
 def record(db, message):
     db.execute('INSERT INTO events(message) VALUES (?)', (message,))
 
@@ -78,7 +83,10 @@ def recorded_completions():
 
 
 def status(db):
-    result = dict(db.execute('SELECT * FROM scheduler').fetchone())
+    row = db.execute('SELECT * FROM scheduler').fetchone()
+    if row is None:
+        raise ValueError('Run ./lab setup on the integration branch first')
+    result = dict(row)
     rows = [dict(r) for r in db.execute('SELECT * FROM jobs ORDER BY rowid')]
     result.update(completed={**recorded_completions(), **{r['id']: r['candidate'] for r in rows if r['phase'] == 'done'}}, jobs=rows,
                   providers={r['name']: dict(available=r['until'] <= time.time(), until=r['until']) for r in db.execute('SELECT * FROM providers')},
@@ -183,10 +191,10 @@ def tick(db, state):
         return True
     except Exception as error:  # every failure must spend a budget, whatever its type
         with db:
-            record(db, f'Late cross-review failed: {type(error).__name__}: {str(error)[:240]}')
+            record(db, f'Late cross-review failed: {type(error).__name__}: {brief(error)}')
             db.execute('UPDATE owed SET errors=errors+1')
             if db.execute('SELECT MAX(errors) FROM owed').fetchone()[0] >= MAX_PROVIDER_ERRORS:
-                block(db, f'Late cross-review failed: {str(error)[:240]}')
+                block(db, f'Late cross-review failed: {brief(error)}')
         return True
     group = [t for t in tasks() if t['milestone'] == s['milestone'] and t['id'] not in s['completed']]
     if not group:
@@ -224,9 +232,9 @@ def tick(db, state):
         column, budget = ('attempt', MAX_ATTEMPTS) if isinstance(error, worker.Candidate) else ('errors', MAX_PROVIDER_ERRORS)
         used = job['attempt'] if column == 'attempt' else job['errors'] + 1
         with db:
-            record(db, f'{key} {column} {used} failed: {type(error).__name__}: {str(error)[:240]}')
+            record(db, f'{key} {column} {used} failed: {type(error).__name__}: {brief(error)}')
             if used >= budget:
-                block(db, f'{key}: {str(error)[:240]}')
+                block(db, f'{key}: {brief(error)}')
             else:
                 db.execute(f'UPDATE jobs SET {column}={column}+1 WHERE id=?', (key,))
         return True
@@ -333,6 +341,8 @@ def main():
     os.umask(0o077)
     if args.action != 'setup' and not (state / 'queue.sqlite').exists():
         raise ValueError('Run ./lab setup on the integration branch first')
+    if args.action == 'setup':  # before anything is created, so a wrong branch leaves nothing behind
+        git('rev-parse', '--verify', 'refs/heads/' + (args.branch or git('symbolic-ref', '--short', 'HEAD')))
     state.mkdir(exist_ok=True)
     db = database(state)
     action = args.action
@@ -353,6 +363,8 @@ def main():
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             if action == 'service':
+                with db:  # the service works, the owner's own run is just ahead of it
+                    db.execute('UPDATE scheduler SET ticked=?', (time.time(),))
                 return
             raise ValueError('The coordinator is already running. Use ./lab stop, then retry') from None
         run_locked(db, state, action, args)
@@ -374,7 +386,6 @@ def run_locked(db, state, action, args):
         shutil.rmtree(tree, ignore_errors=True)
     if action == 'setup':
         branch = args.branch or git('symbolic-ref', '--short', 'HEAD')
-        git('rev-parse', '--verify', 'refs/heads/' + branch)
         with db:
             created = db.execute("INSERT OR IGNORE INTO scheduler(id,milestone,mode,wake,branch) VALUES(1,0,'ready',0,?)", (branch,)).rowcount
             current = db.execute('SELECT branch FROM scheduler').fetchone()[0]
@@ -437,9 +448,9 @@ def run_locked(db, state, action, args):
     except (ValueError, OSError, subprocess.CalledProcessError) as error:
         # Keep the reason where `status` and `logs` show it. Service output is easy to miss.
         with db:
-            if db.execute('SELECT problem FROM scheduler').fetchone()[0] != str(error):
-                record(db, 'Cannot run: ' + str(error))
-            db.execute('UPDATE scheduler SET problem=?', (str(error),))
+            if db.execute('SELECT problem FROM scheduler').fetchone()[0] != brief(error):
+                record(db, 'Cannot run: ' + brief(error))
+            db.execute('UPDATE scheduler SET problem=?', (brief(error),))
         raise
     with db:
         db.execute("UPDATE scheduler SET problem='' WHERE mode!='blocked'")

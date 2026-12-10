@@ -161,6 +161,23 @@ class SandboxTest(unittest.TestCase):
         status, output = self.run_code(f"import os; os.mkdir({str(extra / 'bin')!r}); open({str(extra / 'bin/x')!r}, 'w').write('1')", writable=[extra])
         self.assertEqual(status, 0, output)
 
+    def test_hidden_files_cannot_be_linked_cloned_or_swapped_in(self):
+        hidden = Path(tempfile.mkdtemp(prefix='lab-hidden-')).resolve()
+        self.addCleanup(subprocess.run, ['rm', '-rf', str(hidden)])
+        source = hidden / 'state'
+        source.write_text('decoy')
+        check = lambda call: f"if {call} != 0: raise PermissionError(os.strerror(ctypes.get_errno()))"
+        for attempt in ("os.link(source, 'x')", "os.rename(source, 'x')", check("lib.clonefile(source.encode(), b'x', 0)"),
+                        check("lib.copyfile(source.encode(), b'x', None, ctypes.c_uint32(1 << 24))"),
+                        "open('y', 'w').close()\n" + check("lib.renamex_np(source.encode(), b'y', 2)")):
+            for network in (False, True):
+                with self.subTest(attempt=attempt, network=network):
+                    status, output = self.run_code(f"import ctypes, os\nlib = ctypes.CDLL(None, use_errno=True); source = {str(source)!r}\n{attempt}", hidden=[hidden], network=network)
+                    self.assertNotEqual(status, 0, output)
+                    self.assertRegex(output, 'PermissionError')
+                    self.assertFalse((self.box / 'work/x').exists())
+                    self.assertEqual(source.read_text(), 'decoy')
+
     def test_environment_of_other_processes_is_hidden(self):
         victim = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'], env={**os.environ, 'LAB_FAKE_TOKEN': 'dummy-value'})
         self.addCleanup(victim.wait)

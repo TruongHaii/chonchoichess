@@ -1,0 +1,18 @@
+# Milestone 0 review log
+
+The first review is in `M0-REVIEW.md`. Later rounds reviewed the whole coordinator in a fresh read-only Claude session. Reviewers cannot run commands, so each finding was checked by the implementer before it was fixed.
+
+| Round | Revision | Verdict | Subject of the findings |
+|---|---|---|---|
+| 1 | `52c057d` | FAIL, 9 | Unsandboxed milestone checks, unbounded owed reviews, lost dependency errors, lock bypass by case |
+| 2 | `5244b06` | FAIL, 9 | Evidence bound to the wrong revision, loose verdict checks, writable shared cache, linked lock file |
+| 3 | `a68d0cd` | FAIL, 5 | launchd and local sockets reachable, detached daemons, stale live results, approval race |
+| 4 | `aa8645c` | FAIL, 3 | Owner preferences, fast detached children, Codex reads outside its checkout |
+| 5 | `0081330` | FAIL, 6 | Environment of other processes, owner terminals, unfinished checks, unregistered children |
+| 6 | `6deba13` | FAIL, 6 | npm shrinkwrap, lock timeouts, hidden wrong verdicts, stale worktrees and owed reviews |
+| 7 | `cd4115e` | FAIL, 3 | Folders replaced by links, links above a lock file |
+| 8 | `f1c6d54` | FAIL, 4 | Three minor: half-made setup, service tick behind a running coordinator, unredacted journal. One refuted, below |
+
+## Refuted
+
+Round 8 suspected that sandboxed code could hard-link or clone a hidden file into its own folder, because `file-link` and `file-clone` are not named in the profile. It marked this as unconfirmed. On macOS (Darwin 25.6.0) `link`, `clonefile`, `copyfile` with `COPYFILE_CLONE`, `rename` and `renamex_np` with `RENAME_SWAP` are all refused, with and without internet access. `test_hidden_files_cannot_be_linked_cloned_or_swapped_in` repeats this.

@@ -316,6 +316,38 @@ class OperatorTest(Project):
         subprocess.run(['./lab', 'setup', '--branch', 'm1/integration'], cwd=self.root, env=self.env, check=True, capture_output=True)
         self.assertEqual(self.status()['branch'], 'm1/integration')
         self.lab('setup', '--branch', 'missing', ok=False)
+        self.lab('setup')  # on another branch, without naming one
+        self.assertEqual(self.status()['branch'], 'm1/integration')
+
+    def test_failed_first_setup_leaves_nothing_behind(self):
+        self.make(approve=False)
+        queue = self.root / '.git/chess-lab/queue.sqlite'
+        queue.unlink()
+        self.lab('setup', '--branch', 'missing', ok=False)
+        self.assertFalse(queue.exists())
+        queue.touch()  # what an older version could leave
+        self.assertIn('Run ./lab setup', self.lab('status', ok=False).stderr)
+        self.lab('setup')
+        self.assertEqual(self.status()['milestone'], 0)
+
+    def test_service_behind_a_running_coordinator_still_reports(self):
+        self.make(behave="time.sleep(60)")
+        process = self.popen('start')
+        self.addCleanup(process.wait)
+        self.addCleanup(process.terminate)
+        self.wait(lambda: self.calls())
+        before = self.status()['ticked']
+        self.lab('service')
+        self.assertGreater(self.status()['ticked'], before)
+
+    def test_credentials_in_failures_stay_out_of_the_journal(self):
+        token = 'ghp_' + 'a1B2c3D4e5' * 4
+        self.make(task(verify=['sh', '-c', 'printf "ghp_"; printf "a1B2c3D4e5%.0s" 1 2 3 4; exit 1']))
+        self.lab('start', ok=None)
+        self.assertEqual(self.status()['mode'], 'blocked')
+        shown = self.lab('logs').stdout + self.lab('status').stdout
+        self.assertIn('[redacted]', shown)
+        self.assertNotIn(token[:20], shown)
 
     def test_completions_recorded_by_the_integrator_are_not_repeated(self):
         self.make(task('T1'), task('T2', deps=['T1'], verify=['true']))
