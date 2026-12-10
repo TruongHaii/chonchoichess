@@ -14,6 +14,8 @@ The first review is in `M0-REVIEW.md`. Later rounds reviewed the whole coordinat
 | 8 | `f1c6d54` | FAIL, 4 | Three minor: half-made setup, service tick behind a running coordinator, unredacted journal. One refuted, below |
 | 9 | `70eab23` | FAIL, 3 | launchd test forced into every gate, reaping by group ID alone, text cut before redaction |
 | 9, Codex | `70eab23` | No result | Codex read nothing: the prompt forbade all commands, and Codex reads through its shell. Prompt fixed |
+| 10 | `2d30a95` | FAIL, 2 | Findings forgotten after refused edits or a moved branch |
+| 10, Codex | `2d30a95` | FAIL, 10 | Tests touching real preferences, launchd and Git variables, owed reviews dropped at approval, work off the approved revision, requirements missing from the evidence |
 
 ## Refuted
 

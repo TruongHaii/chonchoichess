@@ -105,9 +105,9 @@ def require_ready(s):
         raise ValueError(f"Check out the integration branch {s['branch']}")
     if git('status', '--porcelain'):
         raise ValueError('The integration checkout has uncommitted changes')
-    for task_id, revision in s['completed'].items():
+    for name, revision in [*s['completed'].items(), *((f'approved M{n}', r) for n, r in s['approvals'].items())]:
         if subprocess.run(['git', 'merge-base', '--is-ancestor', revision, 'HEAD'], cwd=ROOT, capture_output=True).returncode:
-            raise ValueError(f'Restore verified revision for {task_id} before proceeding')
+            raise ValueError(f'Restore the revision of {name} before proceeding')
 
 
 def provider_limited(db, error):
@@ -150,9 +150,11 @@ def settle_owed(db, state, online):
     task = next(t for t in tasks() if t['id'] == row['task'])
     directory = state / 'workers' / row['task']
     directory.mkdir(parents=True, exist_ok=True)
+    pointer = directory / 'checkpoint.json'
+    point = json.loads(pointer.read_text()) if pointer.exists() else {}
     with counted(db):
-        answer = worker.review(ROOT, directory, row['revision'], row['base'],
-                               f"Task {task['id']}, already integrated. Acceptance: {task['acceptance']}",
+        answer = worker.review(ROOT, directory, row['revision'], row['base'], 'This commit is already integrated. '
+                               + worker.brief(task, point if point.get('candidate') == row['revision'] else {}),
                                row['reviewer'], processes.Registry(state / 'child.json'))
     with db:
         answered(db, row['reviewer'])
@@ -161,7 +163,7 @@ def settle_owed(db, state, online):
             record(db, f"{row['task']} cross-reviewed by {row['reviewer']}")
         else:
             db.execute("UPDATE jobs SET phase='working',attempt=1,errors=0,base=?,candidate=NULL WHERE id=?", (git('rev-parse', 'HEAD'), row['task']))
-            worker.save(directory / 'checkpoint.json', dict(feedback='Late cross-review findings:\n- ' + '\n- '.join(answer['findings'])))
+            worker.save(directory / 'checkpoint.json', dict(late='- ' + '\n- '.join(answer['findings'])))
             record(db, f"{row['task']} reopened by late {row['reviewer']} review")
     return True
 
@@ -201,7 +203,8 @@ def tick(db, state):
             if db.execute('SELECT MAX(errors) FROM owed').fetchone()[0] >= MAX_PROVIDER_ERRORS:
                 block(db, f'Late cross-review failed: {brief(error)}')
         return True
-    group = [t for t in tasks() if t['milestone'] == s['milestone'] and t['id'] not in s['completed']]
+    # Earlier milestones only return here when a late review reopened one of their tasks.
+    group = [t for t in tasks() if t['milestone'] <= s['milestone'] and t['id'] not in s['completed']]
     if not group:
         return False
     task = next((t for t in group if set(t['dependencies']) <= s['completed'].keys()), None)
@@ -414,7 +417,6 @@ def run_locked(db, state, action, args):
             if action == 'approve':
                 db.execute('INSERT OR REPLACE INTO approvals(milestone,revision) VALUES(?,?)', (n, head))
                 db.execute("UPDATE scheduler SET milestone=?,mode='ready',problem=''", (n + 1,))
-                db.execute('DELETE FROM owed')
             elif s['mode'] != 'blocked':
                 db.execute("UPDATE scheduler SET mode='paused'")
             record(db, f'Owner {action} M{n} at {head}')

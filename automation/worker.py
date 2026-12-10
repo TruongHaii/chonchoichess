@@ -111,6 +111,14 @@ def apply_files(tree, files, scope):
         raise Candidate(f'{name}: cannot be written ({error})') from None
 
 
+def brief(task, point):
+    """What every reviewer is told, including one who returns after the task was integrated."""
+    ran = (f"The coordinator ran {point['command']} on this commit: exit {point['exit']}, output tail:\n{processes.end(point['output'], 2000)}\n"
+           if 'exit' in point else 'The verification output of this commit is no longer available.\n')
+    late = f"An earlier review found these defects. Report each one that remains:\n{point['late']}\n" if point.get('late') else ''
+    return f"Task {task['id']}. Acceptance: {task['acceptance']}. Permitted scope: {task['scope']}. {ran}{late}"
+
+
 def review(root, directory, sha, base, brief, reviewer, registry):
     """Ask one provider to read an exact commit in its own detached checkout."""
     tree = directory / ('review-' + os.urandom(5).hex())
@@ -163,7 +171,10 @@ def _execute(root, task, state, directory, attempt, available):
     pointer = directory / 'checkpoint.json'
     old = json.loads(pointer.read_text()) if pointer.exists() else {}
     point = old if old.get('base') == base and old.get('task_hash') == digest else dict(
-        base=base, task_hash=digest, candidate=base, phase='implement', feedback=old.get('feedback', ''))
+        base=base, task_hash=digest, candidate=base, phase='implement',
+        # feedback: defects of the last candidate. late: defects of integrated code, shown to every reviewer too.
+        # Neither is cleared when edits arrive: if the branch moves, the new base still has those defects.
+        feedback=old.get('feedback', ''), late=old.get('late', ''))
 
     def advance(**changes):
         changes = {k: redact(v) if isinstance(v, str) else v for k, v in changes.items()}
@@ -175,7 +186,7 @@ def _execute(root, task, state, directory, attempt, available):
         if point['phase'] == 'implement':
             implementer = choose(task['owner'], available)
             advance(candidate=_implement(root, task, state, directory, point, attempt, implementer, registry),
-                    implementer=implementer, phase='verify', feedback='')
+                    implementer=implementer, phase='verify', refused='')
         sha = point['candidate']
         if point['phase'] == 'verify':
             command = task['verify']
@@ -193,16 +204,16 @@ def _execute(root, task, state, directory, attempt, available):
                     output_hash=hashlib.sha256(output.encode()).hexdigest())
         if point['phase'] == 'review':
             reviewer = choose(providers.OTHER[point['implementer']], available)
-            brief = (f"Task {task['id']}. Acceptance: {task['acceptance']}. Permitted scope: {task['scope']}. "
-                     f"The coordinator ran {point['command']} on this commit: exit {point['exit']}, output tail:\n{processes.end(point['output'], 2000)}\n")
-            answer = review(root, directory, sha, base, brief, reviewer, registry)
+            answer = review(root, directory, sha, base, brief(task, point), reviewer, registry)
             if answer['verdict'] != 'PASS':
                 raise Candidate('Cross-review findings:\n- ' + '\n- '.join(answer['findings']))
             advance(phase='accepted', reviewer=reviewer)
         return dict(point)
     except Candidate as error:
         # Every candidate defect returns to the implementer, so no failure can repeat unchanged.
-        advance(phase='implement', feedback=redact(str(error))[:8000])
+        text = redact(str(error))[:8000]
+        # Refused edits made no candidate, so what was wrong before them still is.
+        advance(**(dict(refused=text) if point['phase'] == 'implement' else dict(phase='implement', feedback=text)))
         raise
 
 
@@ -211,7 +222,10 @@ def _implement(root, task, state, directory, point, attempt, implementer, regist
     tree = directory / ('implement-' + run_id)
     git(root, 'worktree', 'add', '-b', f"work/{task['id']}/{run_id}", str(tree), point['candidate'])
     try:
-        feedback = f"\nThe previous attempt failed. Find the cause before editing:\n{point['feedback']}" if point['feedback'] else ''
+        feedback = ''.join(f'\n{title}:\n{point[key]}' for key, title in (
+            ('late', 'A late review of the integrated code found these defects. They must be fixed'),
+            ('feedback', 'The previous candidate failed. Find the cause before editing'),
+            ('refused', 'Your last edits were refused and nothing was changed')) if point.get(key))
         answer = providers.invoke(implementer, tree, (
             f"Read the master specification and project instructions. Implement ONLY {task['id']}.\n"
             f"Scope: {task['scope']}. Acceptance: {task['acceptance']}.\nVerification command: {task['verify']}.\n"

@@ -144,7 +144,7 @@ class RecoverableFailureTest(Project):
                 "except worker.Candidate as error: print(error)")
         output = subprocess.run([sys.executable, '-c', code], cwd=self.root, env=self.env, capture_output=True, text=True)
         self.assertIn('exceeded 900 seconds', output.stdout, output.stderr)
-        self.assertIn('exceeded 900 seconds', self.checkpoint()['feedback'])
+        self.assertIn('exceeded 900 seconds', self.checkpoint()['refused'])
 
     def test_discard_removes_the_candidate(self):
         self.make(task(verify=['false']))
@@ -183,6 +183,29 @@ class AvailabilityTest(Project):
         self.assertEqual(self.calls()[before:], ['codex review', 'codex review'])
         self.assertEqual(self.status()['cross_reviews_owed'], {})
 
+    def test_late_reviewer_sees_the_verification_evidence(self):
+        self.make(task(verify=['sh', '-c', 'echo checked-here']), behave=self.LIMITED % 'codex')
+        self.lab('start')
+        self.behave(GOOD)
+        self.sql('UPDATE providers SET until=0')
+        before = len(self.calls())
+        self.lab('service')
+        self.assertIn('exit 0, output tail:\nchecked-here', self.prompt(before))
+
+    def test_owed_review_survives_the_approval_and_can_reopen_an_earlier_task(self):
+        self.make(task('T1'), task('N1', 2, deps=['T1'], verify=['true'], acceptance='next'), behave=self.LIMITED % 'codex')
+        self.lab('start')
+        self.evidence(1, reviews=('claude',))
+        self.lab('approve', '1', say='APPROVE M1 WITHOUT CODEX REVIEW')
+        self.assertEqual(self.status()['cross_reviews_owed'], {'T1': 'codex'})
+        self.behave("reply = (fail('late-defect') if 'already integrated' in prompt else PASS) if role == 'review' else edit(src__answer=str(n))")
+        self.sql('UPDATE providers SET until=0')
+        self.lab('service')
+        self.assertEqual(set(self.status()['completed']), {'T1', 'N1'})
+        self.assertEqual(self.status()['cross_reviews_owed'], {})
+        subjects = self.git('log', '--format=%s').splitlines()
+        self.assertEqual([x for x in subjects if 'implementation' in x], ['N1 implementation', 'T1 implementation', 'T1 implementation'])
+
     def test_late_rejection_reopens_the_task(self):
         self.make(behave=self.LIMITED % 'codex')
         self.lab('start')
@@ -191,6 +214,37 @@ class AvailabilityTest(Project):
         self.lab('service')
         self.assertIn('late-defect', self.prompt(4))
         self.assertEqual(self.git('show', 'HEAD:src/answer'), 'repaired')
+
+    def reopened(self, behave):
+        """T1 is integrated by Claude alone, then rejected by Codex. Returns the number of earlier calls."""
+        self.make(behave=self.LIMITED % 'codex')
+        self.lab('start')
+        self.behave("late = 'already integrated' in prompt\nreply = fail('late-defect') if late else PASS if role == 'review' else edit(src__answer='repaired')\n" + behave)
+        self.sql('UPDATE providers SET until=0')
+        return len(self.calls())
+
+    def test_findings_survive_refused_edits_and_reach_the_reviewer(self):
+        before = self.reopened("if role == 'implement' and n == 4: reply = edit(lib__x='1')")
+        self.lab('service')
+        self.assertEqual(self.calls()[before:], ['codex review', 'codex implement', 'codex implement', 'claude review'])
+        for n in range(before + 1, before + 4):
+            self.assertIn('late-defect', self.prompt(n))
+        self.assertIn('outside the permitted scope', self.prompt(before + 2))
+        self.assertIn('T1', self.status()['completed'])
+
+    def test_findings_survive_a_moved_branch(self):
+        before = self.reopened("if role == 'review' and not late: code = 1; reply = 'usage limit reached'")
+        self.lab('service')
+        self.assertIn('T1', [job['id'] for job in self.status()['jobs'] if job['phase'] == 'working'])
+        self.commit('owner note')
+        self.behave(GOOD)
+        self.sql("UPDATE scheduler SET mode='ready'")
+        self.sql('UPDATE providers SET until=0')
+        count = len(self.calls())
+        self.lab('service')
+        self.assertEqual(self.calls()[count:], ['codex implement', 'claude review'])
+        self.assertIn('late-defect', self.prompt(count))
+        self.assertIn('late-defect', self.prompt(count + 1))
 
     def test_both_limited_sleeps_then_service_resumes_without_spending_attempts(self):
         self.make(behave="code = 1; reply = \"You've hit your usage limit.\"")
@@ -399,6 +453,22 @@ class GateTest(Project):
         self.commit('change the worker')
         self.assertIn('different code', self.lab('approve', '0', say='APPROVE M0', ok=False).stderr)
 
+    def test_changed_requirements_need_new_evidence(self):
+        for name in ('CHESS_POSITION_LAB_MASTER_SPEC.md', 'docs/adr/0001-x.md', 'docs/agent/M0-REQUIREMENTS.md'):
+            with self.subTest(name=name):
+                self.make(approve=False)
+                self.evidence(0)
+                (self.root / name).parent.mkdir(parents=True, exist_ok=True)
+                (self.root / name).write_text('changed')
+                self.commit('change a requirement')
+                self.assertIn('different code', self.lab('approve', '0', say='APPROVE M0', ok=False).stderr)
+
+    def test_work_stays_on_top_of_the_approved_revision(self):
+        self.make()
+        self.git('reset', '-q', '--hard', 'HEAD~1')  # drops the approved commit
+        self.assertIn('approved M0', self.lab('start', ok=False).stderr)
+        self.assertEqual(self.calls(), [])
+
     def test_results_are_not_stored_for_a_branch_that_moved(self):
         self.make(approve=False, behave="subprocess.run(['git', 'commit', '-q', '--allow-empty', '-m', 'moved'], cwd=%r); reply = PASS")
         self.behave((self.bin / 'behave.py').read_text() % str(self.root))
@@ -480,16 +550,22 @@ class GateTest(Project):
     @unittest.skipUnless(sys.platform == 'darwin', 'verification is sandboxed on macOS')
     def test_milestone_verification_is_confined_too(self):
         # The stand-in for ./lab test records its options and passes.
-        self.make(files={'lab': '#!/bin/sh\necho "network $LAB_TEST_NETWORK launchd $LAB_TEST_LAUNCHD"\n', 'scripts/verify-milestone': 'ls "$HOME_REAL" "$STATE" 2>&1; cat "$STATE/queue.sqlite" && exit 0; exit 7\n'})
-        script = (self.root / 'scripts/verify-milestone').read_text().replace('$HOME_REAL', os.environ['HOME']).replace('$STATE', str(self.root / '.git/chess-lab'))
-        (self.root / 'scripts/verify-milestone').write_text(script)
+        self.make(files={'lab': '#!/bin/sh\necho "network $LAB_TEST_NETWORK launchd $LAB_TEST_LAUNCHD"\n'})
+        home = self.root.parent / 'home'  # stands in for the owner's
+        home.mkdir()
+        (home / 'decoy').write_text('decoy')
+        self.env['HOME'] = str(home)
+        (self.root / 'scripts').mkdir()
+        (self.root / 'scripts/verify-milestone').write_text(
+            f'cat {home}/decoy && echo HOME-OPEN || echo HOME-CLOSED\ncat {self.root}/.git/chess-lab/queue.sqlite >/dev/null && echo STATE-OPEN || echo STATE-CLOSED\nexit 7\n')
         for name, text in {'apps/api/requirements.lock': '', 'apps/web/package.json': '{"name":"x","version":"1.0.0"}',
                            'apps/web/package-lock.json': '{"name":"x","version":"1.0.0","lockfileVersion":3,"packages":{"":{"name":"x","version":"1.0.0"}}}'}.items():
             (self.root / name).parent.mkdir(parents=True, exist_ok=True)
             (self.root / name).write_text(text)
         self.commit('milestone script')
         result = self.lab('verify', '1', ok=False)
-        self.assertIn('Operation not permitted', result.stdout)
+        self.assertIn('HOME-CLOSED', result.stdout)
+        self.assertIn('STATE-CLOSED', result.stdout)
         checks = json.loads((self.root / 'docs/agent/evidence/m1.json').read_text())['checks']
         self.assertEqual({k: v['result'] for k, v in checks.items()}, {'tests': 'pass', 'milestone': 'fail'})
         # A killed run could leave a launchd job behind, so that test stays with the owner.
@@ -518,6 +594,16 @@ class EnvironmentTest(Project):
         self.env.update(ANTHROPIC_API_KEY='x', OPENAI_API_KEY='y', ANTHROPIC_BASE_URL='z')
         self.lab('start')
         self.assertIn('T1', self.status()['completed'])
+
+    def test_git_variables_cannot_redirect_the_coordinator(self):
+        self.make()
+        other = self.root.parent / 'other'
+        subprocess.run(['git', 'init', '-q', str(other)], check=True)
+        self.env.update(GIT_DIR=str(other / '.git'), GIT_WORK_TREE=str(other))
+        self.assertEqual(self.status()['branch'], 'work-branch')
+        self.lab('start')
+        self.assertIn('T1', self.status()['completed'])
+        self.assertFalse((other / '.git/chess-lab').exists())
 
     def test_state_is_private(self):
         self.make()

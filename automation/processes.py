@@ -10,6 +10,11 @@ import tempfile
 import threading
 import uuid
 
+# These point Git at another repository whatever the working directory is, for example inside a Git hook.
+for _name in ('GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'GIT_OBJECT_DIRECTORY',
+              'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_NAMESPACE', 'GIT_PREFIX'):
+    os.environ.pop(_name, None)
+
 MAX_OUTPUT = 2_000_000
 MAX_ERRORS = 65_536
 

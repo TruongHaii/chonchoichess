@@ -181,7 +181,7 @@ class SandboxTest(unittest.TestCase):
                     self.assertEqual(source.read_text(), 'decoy')
 
     def test_environment_of_other_processes_is_hidden(self):
-        victim = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'], env={**os.environ, 'LAB_FAKE_TOKEN': 'dummy-value'})
+        victim = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'], env={'PATH': os.environ['PATH'], 'LAB_FAKE_TOKEN': 'dummy-value'})
         self.addCleanup(victim.wait)
         self.addCleanup(victim.kill)
         code = '''
@@ -202,7 +202,7 @@ print('status', status, b'dummy-value' in buffer.raw)'''
             self.denied(f'import os; os.open({os.ttyname(slave)!r}, {mode} | os.O_NOCTTY)')
 
     def test_owner_preferences_are_out_of_reach(self):
-        domain = 'local.chess-position-lab.test'
+        domain = 'local.chess-position-lab.test-' + os.urandom(6).hex()  # never one of the owner's
         status, output = sandbox.execute(['/usr/bin/defaults', 'write', domain, 'escaped', 'yes'], self.box / 'work', self.box)[:2]
         outside = subprocess.run(['defaults', 'read', domain], capture_output=True, text=True)
         subprocess.run(['defaults', 'delete', domain], capture_output=True)

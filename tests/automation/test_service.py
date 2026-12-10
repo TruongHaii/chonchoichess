@@ -29,10 +29,28 @@ class ServiceTest(Project):
         self.assertTrue(launch_agent.blocked(home / 'Library/Mobile Documents/x'))
         self.assertFalse(launch_agent.blocked(home / 'Developer/x'))
 
+    @unittest.skipUnless(sys.platform == 'darwin', 'launchd')
+    def test_failed_uninstall_is_reported_and_keeps_the_file(self):
+        self.make()
+        home = self.root.parent / 'home'
+        self.env.update(HOME=str(home), LAB_SERVICE_LABEL='local.chess-position-lab.test-stub')
+        plist = home / 'Library/LaunchAgents/local.chess-position-lab.test-stub.plist'
+        plist.parent.mkdir(parents=True)
+        plist.write_text('x')
+        (self.bin / 'launchctl').write_text('#!/bin/sh\ntest "$1" = print\n')  # bootout fails, the job stays
+        (self.bin / 'launchctl').chmod(0o755)
+        result = self.agent('uninstall')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('still running', result.stderr)
+        self.assertTrue(plist.exists())
+        (self.bin / 'launchctl').write_text('#!/bin/sh\ntest "$1" = bootout\n')
+        self.assertEqual(self.agent('uninstall').returncode, 0)
+        self.assertFalse(plist.exists())
+
     @unittest.skipUnless(sys.platform == 'darwin' and os.environ.get('LAB_TEST_LAUNCHD') == '1', 'uses the login session: LAB_TEST_LAUNCHD=1')
     def test_real_service_completes_a_task_and_uninstalls(self):
         self.make()
-        self.env['LAB_SERVICE_LABEL'] = 'local.chess-position-lab.test'
+        self.env['LAB_SERVICE_LABEL'] = label = f'local.chess-position-lab.test-{os.urandom(6).hex()}'
         try:
             result = self.agent('install')
             self.assertEqual(result.returncode, 0, result.stderr)
@@ -40,4 +58,5 @@ class ServiceTest(Project):
         finally:
             self.agent('uninstall')
         listed = subprocess.run(['launchctl', 'list'], capture_output=True, text=True).stdout
-        self.assertNotIn('local.chess-position-lab.test', listed)
+        self.assertNotIn(label, listed)
+        self.assertFalse((Path.home() / 'Library/LaunchAgents' / (label + '.plist')).exists())

@@ -7,16 +7,18 @@ import subprocess
 from worker import PROTECTED, within
 
 FOLDER = 'docs/agent/evidence'
+# What M0 was verified and reviewed against, besides the coordinator itself.
+BASIS = ('CHESS_POSITION_LAB_MASTER_SPEC.md', 'docs/adr', 'docs/agent/M0-REQUIREMENTS.md')
 RECORDS = ('docs/agent/evidence', 'docs/agent/reviews', 'docs/agent/completed.json', 'docs/agent/STATUS.md', 'docs/agent/HANDOFF.md')
 
 
 def digest(root, milestone, revision='HEAD'):
-    """M0 covers the coordinator. Later milestones cover every file except agent records."""
+    """M0 covers the coordinator and its requirements. Later milestones cover every file except agent records."""
     tree = subprocess.check_output(['git', 'ls-tree', '-r', '-z', '--full-tree', revision], cwd=root)
     keep = []
     for entry in filter(None, tree.split(b'\0')):
         name = entry.split(b'\t', 1)[1].decode()
-        if not within(name, RECORDS) and (milestone or within(name, PROTECTED)):
+        if not within(name, RECORDS) and (milestone or within(name, PROTECTED + BASIS)):
             keep.append(entry)
     return hashlib.sha256(b'\0'.join(keep)).hexdigest()
 

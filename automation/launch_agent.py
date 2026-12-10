@@ -10,6 +10,8 @@ import subprocess
 import sys
 import time
 
+import processes  # noqa: F401  (drops Git variables that point elsewhere)
+
 LABEL = os.environ.get('LAB_SERVICE_LABEL', 'local.chess-position-lab.scheduler')
 ROOT = Path(__file__).resolve().parents[1]
 # macOS privacy controls deny launchd jobs access to these folders.
@@ -58,6 +60,9 @@ def uninstall(path, domain):
     end = time.time() + 15  # bootout returns before the job is gone
     while time.time() < end and not subprocess.run(['launchctl', 'print', f'{domain}/{LABEL}'], capture_output=True).returncode:
         time.sleep(.2)
+    if not subprocess.run(['launchctl', 'print', f'{domain}/{LABEL}'], capture_output=True).returncode:
+        # Keep the file: it is how the owner finds and removes a job that is still loaded.
+        sys.exit(f'{LABEL} is still running. Try again, or run: launchctl bootout {domain}/{LABEL}')
     path.unlink(missing_ok=True)
 
 
