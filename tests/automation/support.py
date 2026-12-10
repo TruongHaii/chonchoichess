@@ -55,7 +55,7 @@ class Project(unittest.TestCase):
         home = Path(temp.name).resolve()
         self.root, self.bin = home / 'project', home / 'bin'
         self.bin.mkdir()
-        for name in ('automation', 'docs/agent', 'scripts', 'tests/automation'):
+        for name in ('automation', 'docs/agent', 'tests/automation'):
             shutil.copytree(SOURCE / name, self.root / name, ignore=shutil.ignore_patterns('__pycache__', 'reviews', 'evidence', 'completed.json'))
         for name in ('lab', '.gitignore', 'AGENTS.md', 'CLAUDE.md'):
             shutil.copy2(SOURCE / name, self.root)
