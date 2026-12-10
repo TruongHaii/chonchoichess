@@ -71,7 +71,7 @@ def apply_files(tree, files, scope):
             raise Candidate(f'{name}: path is not allowed')
         if within(low, [p.casefold() for p in PROTECTED]):
             raise Candidate(f'{name}: coordinator-owned file')
-        if low in LOCK_FILES:
+        if low in LOCK_FILES or path.name.casefold() in ('npm-shrinkwrap.json', '.npmrc'):  # npm prefers both to our lock
             raise Candidate(f'{name}: lock files are generated. Declare the dependency instead')
         if not within(name, scope):
             raise Candidate(f'{name}: outside the permitted scope {scope}')
@@ -225,6 +225,8 @@ def _implement(root, task, state, directory, point, attempt, implementer, regist
                 text = sandbox.generate_lock(kind, tree, state / 'cache', [root, state], registry)
                 if SECRETS.search(text):
                     raise Candidate(f'{kind} lock file contains a possible credential')
+            except subprocess.TimeoutExpired as error:
+                raise Candidate(f'Resolving the {kind} dependencies exceeded {error.timeout:.0f} seconds. Declare fewer or pinned versions') from error
             except RuntimeError as error:
                 raise Candidate(str(error)) from error
         git(tree, 'add', '--all')

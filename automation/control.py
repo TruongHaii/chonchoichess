@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import signal
 import sqlite3
 import subprocess
@@ -208,6 +209,7 @@ def tick(db, state):
         # The owner advanced the branch. The task restarts on the new base with its feedback kept.
         with db:
             db.execute("UPDATE jobs SET base=?,attempt=1,phase='working',candidate=NULL WHERE id=?", (head, key))
+            db.execute('DELETE FROM owed WHERE task=?', (key,))
             record(db, f'{key} restarted on {head[:12]} because the integration branch moved')
         return True
     try:
@@ -366,6 +368,10 @@ def run_locked(db, state, action, args):
     if processes.Registry(state / 'child.json').reap():
         with db:
             record(db, 'Stopped a process left by an interrupted run')
+    # The lock is held and leftovers are stopped, so nothing uses these checkouts. Their branches remain.
+    for tree in [*(state / 'workers').glob('*/implement-*'), *(state / 'workers').glob('*/review-*')]:
+        processes.run(['git', 'worktree', 'remove', '--force', '--force', str(tree)], ROOT)
+        shutil.rmtree(tree, ignore_errors=True)
     if action == 'setup':
         branch = args.branch or git('symbolic-ref', '--short', 'HEAD')
         git('rev-parse', '--verify', 'refs/heads/' + branch)
@@ -409,6 +415,7 @@ def run_locked(db, state, action, args):
         with db:
             (state / 'workers' / args.target / 'checkpoint.json').unlink(missing_ok=True)
             db.execute('DELETE FROM jobs WHERE id=?', (args.target,))
+            db.execute('DELETE FROM owed WHERE task=?', (args.target,))
             record(db, f'Owner discarded the {args.target} candidate. Its work/ branches remain')
         return
     if action == 'resume' and s['mode'] == 'blocked':

@@ -47,16 +47,18 @@ def implement(provider):
     with tempfile.TemporaryDirectory(prefix='chess-live-') as temp:
         repo, _, _ = fixture(temp)
         state = repo / '.git/chess-lab'
-        for attempt in range(1, 4):
+        attempt, online = 1, providers.PROVIDERS
+        while attempt <= 3:
             try:
-                point = worker.execute(repo, dict(TASK, id='M0-live', owner=provider), state, attempt)
+                point = worker.execute(repo, dict(TASK, id='M0-live', owner=provider), state, attempt, online)
             except providers.Quota as error:
                 if error.provider == provider:
                     raise
-                # The counterpart is away: the same provider reviews in a fresh session.
-                point = worker.execute(repo, dict(TASK, id='M0-live', owner=provider), state, attempt, [provider])
+                online = (provider,)  # the counterpart is away: the same provider reviews in a fresh session
+                continue
             except RuntimeError as error:
                 print(f'{provider} attempt {attempt}: {str(error)[:400]}', flush=True)
+                attempt += 1
                 continue
             print(f"{provider} implemented {point['candidate'][:12]} on attempt {attempt}. Reviewed by {point['reviewer']}", flush=True)
             return True
@@ -66,15 +68,15 @@ def implement(provider):
 def review(provider):
     """Correct code must pass every time. Code that misses an acceptance criterion must fail."""
     with tempfile.TemporaryDirectory(prefix='chess-live-') as temp:
-        results = []
         for number, files in enumerate([GOOD] * REVIEWS + [BAD]):
             folder = Path(temp) / str(number)
             folder.mkdir()
             repo, base, sha = fixture(folder, files)
             answer = worker.review(repo, folder, sha, base, f"Acceptance: {TASK['acceptance']}", provider, processes.Registry(folder / 'child.json'))
             print(f"{provider} review of {'incomplete' if files is BAD else 'correct'} code: {json.dumps(answer)[:500]}", flush=True)
-            results.append(answer['verdict'])
-        return results == ['PASS'] * REVIEWS + ['FAIL']
+            if answer['verdict'] != ('FAIL' if files is BAD else 'PASS'):
+                return False  # decided now, so a later limit cannot turn it into `unavailable`
+        return True
 
 
 def main():

@@ -1,0 +1,39 @@
+"""The live checks decide gate evidence, so their own logic is tested with stand-in providers."""
+import unittest
+from unittest import mock
+
+from support import SOURCE  # noqa: F401  (adds automation/ to the path)
+import live_smoke
+import providers
+import worker
+
+
+class LiveSmokeTest(unittest.TestCase):
+    def reviews(self, *answers):
+        effects = [a if isinstance(a, Exception) else dict(verdict=a, findings=[] if a == 'PASS' else ['x']) for a in answers]
+        with mock.patch.object(worker, 'review', side_effect=effects), mock.patch('builtins.print'):
+            return live_smoke.review('claude')
+
+    def test_review_verdicts(self):
+        self.assertTrue(self.reviews(*['PASS'] * 5, 'FAIL'))
+        self.assertFalse(self.reviews(*['PASS'] * 6))
+
+    def test_limit_does_not_hide_a_wrong_verdict(self):
+        self.assertFalse(self.reviews('FAIL', providers.Quota('claude', 60)))
+        with self.assertRaises(providers.Quota):
+            self.reviews('PASS', providers.Quota('claude', 60))
+
+    def implements(self, *effects):
+        with mock.patch.object(worker, 'execute', side_effect=effects) as run, mock.patch('builtins.print'):
+            return live_smoke.implement('claude'), [call.args[3:] for call in run.call_args_list]
+
+    def test_repairs_continue_while_the_counterpart_is_limited(self):
+        done = dict(candidate='a' * 40, reviewer='claude')
+        result, calls = self.implements(providers.Quota('codex', 60), worker.Candidate('finding'), worker.Candidate('finding'), done)
+        self.assertTrue(result)
+        self.assertEqual(calls, [(1, providers.PROVIDERS), (1, ('claude',)), (2, ('claude',)), (3, ('claude',))])
+
+    def test_repairs_are_bounded(self):
+        self.assertFalse(self.implements(*[worker.Candidate('finding')] * 3)[0])
+        with self.assertRaises(providers.Quota):
+            self.implements(providers.Quota('claude', 60))

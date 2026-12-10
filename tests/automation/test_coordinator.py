@@ -109,6 +109,33 @@ class RecoverableFailureTest(Project):
         self.assertIn('lib/x: outside the permitted scope', self.prompt(1))
         self.assertIn('T1', self.status()['completed'])
 
+    def test_owed_review_goes_with_a_dropped_candidate(self):
+        for action in ('discard', 'moved branch'):
+            with self.subTest(action=action):
+                self.make()
+                self.lab('pause')
+                head = self.git('rev-parse', 'HEAD')
+                old = self.git('rev-parse', 'HEAD~1')
+                self.sql(f"INSERT INTO jobs(id,base,attempt,phase,candidate) VALUES('T1','{old}',1,'verified','{old}')")
+                self.sql(f"INSERT INTO owed(task,base,revision,reviewer) VALUES('T1','{old}','{head}','nobody')")
+                if action == 'discard':
+                    self.lab('discard', 'T1', say='DISCARD T1')
+                else:
+                    self.lab('resume')
+                self.assertEqual(self.status()['cross_reviews_owed'], {})
+
+    def test_lock_resolution_timeout_is_explained_to_the_agent(self):
+        self.make()
+        code = ("import subprocess, sys; sys.path.insert(0, 'automation'); import control, sandbox, worker\n"
+                "def slow(*a, **k): raise subprocess.TimeoutExpired('pip-compile', 900)\n"
+                "sandbox.generate_lock = slow\n"
+                "task = dict(control.tasks()[0], generate_locks=['python'])\n"
+                "try: worker.execute(control.ROOT, task, control.ROOT / '.git/chess-lab', 1)\n"
+                "except worker.Candidate as error: print(error)")
+        output = subprocess.run([sys.executable, '-c', code], cwd=self.root, env=self.env, capture_output=True, text=True)
+        self.assertIn('exceeded 900 seconds', output.stdout, output.stderr)
+        self.assertIn('exceeded 900 seconds', self.checkpoint()['feedback'])
+
     def test_discard_removes_the_candidate(self):
         self.make(task(verify=['false']))
         self.lab('start')
@@ -221,6 +248,8 @@ class CrashTest(Project):
                     self.lab('resume')
                     self.assertFalse(alive(agent))
                     self.assertIn('T1', self.status()['completed'])
+                    self.assertEqual(len(self.git('worktree', 'list').splitlines()), 1)
+                    self.assertEqual([p for p in (self.root / '.git/chess-lab/workers/T1').iterdir() if p.is_dir()], [])
                     self.assertEqual(len([c for c in self.calls() if 'implement' in c]), 2 if role == 'implement' else 1)
 
     def test_crash_loop_is_finite(self):

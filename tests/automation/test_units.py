@@ -67,6 +67,8 @@ class EditTest(unittest.TestCase):
             self.rejected(name, scope=('automation', 'Automation', 'tests', 'docs', 'scripts', 'lab', 'AGENTS.md', 'CLAUDE.md', '.github'))
         self.rejected('apps/web/package-lock.json', scope=('apps',))
         self.rejected('apps/web/Package-Lock.json', scope=('apps',))
+        for name in ('npm-shrinkwrap.json', 'NPM-Shrinkwrap.json', '.npmrc'):
+            self.rejected('apps/web/' + name, scope=('apps',))
         self.rejected('src/missing', None)
         (self.tree / 'src').mkdir()
         (self.tree / 'src/link').symlink_to('/tmp')
