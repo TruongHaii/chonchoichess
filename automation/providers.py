@@ -1,0 +1,130 @@
+"""Subscription CLI calls. Agents get read-only tools and answer in a fixed schema."""
+from datetime import datetime, timedelta, timezone
+import json
+import math
+from pathlib import Path
+import re
+import tempfile
+from zoneinfo import ZoneInfo
+
+from processes import run
+
+PROVIDERS = ('codex', 'claude')
+OTHER = {'codex': 'claude', 'claude': 'codex'}
+DEFAULT_WAIT, MAX_WAIT = 3600, 7 * 86400
+
+
+class Quota(RuntimeError):
+    """The provider is unavailable until a later time. No repair attempt is used."""
+
+    def __init__(self, provider, retry_after=None):
+        super().__init__(f'{provider} reported a provider limit')
+        self.provider, self.retry_after = provider, retry_after
+
+
+class ProviderError(RuntimeError):
+    """The CLI failed or answered outside its schema. The candidate is not at fault."""
+
+
+def schema(**properties):
+    return dict(type='object', properties=properties, required=list(properties), additionalProperties=False)
+
+
+EDITS = schema(files=dict(type='array', items=schema(path={'type': 'string'}, content={'type': ['string', 'null']})),
+               summary={'type': 'string'})
+VERDICT = schema(verdict={'type': 'string', 'enum': ['PASS', 'FAIL']},
+                 findings={'type': 'array', 'items': {'type': 'string'}})
+
+# "You've hit your session limit", "... weekly limit", "... usage limit", "Usage limit reached".
+LIMIT = re.compile(
+    r"(?:hit|reached) your (?:[\w'-]+ ){0,3}limit|(?:usage|session|weekly|rate|5-hour|\w+) limit (?:reached|exceeded)|"
+    r'usage[_ ]limit[_ ]reached|rate[_ ]limit(?:ed|_error|_exceeded)?\b|too many requests|quota exceeded|'
+    r'out of (?:extra )?usage|hit your spend cap|\b429\b', re.I)
+
+
+def limit(diagnostic, now=None):
+    """(limited, seconds). Pass CLI failures only, never a successful model answer."""
+    if not LIMIT.search(diagnostic):
+        return False, None
+    now = now or datetime.now(timezone.utc)
+    if found := re.search(r'(?:retry[-_]after(?:_seconds)?|resets_in_seconds)["\']?\s*[:=]\s*["\']?(\d+(?:\.\d+)?)', diagnostic, re.I):
+        return True, math.ceil(float(found[1]))
+    if found := re.search(r'resets_at["\']?\s*[:=]\s*["\']?(\d{10})', diagnostic):
+        return True, max(0, int(found[1]) - int(now.timestamp()))
+    units = dict(d=86400, h=3600, m=60, s=1)
+    if found := re.search(r'(?:again|resets?) in ((?:\d+\s*(?:days?|hours?|minutes?|seconds?|[dhms])\b[ ,and]*)+)', diagnostic, re.I):
+        return True, sum(int(n) * units[u.lower()] for n, u in re.findall(r'(\d+)\s*([dhms])', found[1], re.I))
+    found = re.search(r'resets? (?:at )?(?:([A-Z][a-z]{2}) (\d{1,2})(?:,| at)? )?(\d{1,2})(?::(\d\d))?\s*([ap]m)(?:\s*\(([\w/+-]+)\))?', diagnostic, re.I)
+    if found:
+        try:
+            zone = ZoneInfo(found[6]) if found[6] else datetime.now().astimezone().tzinfo
+            local = now.astimezone(zone)
+            hour = int(found[3]) % 12 + (12 if found[5].lower() == 'pm' else 0)
+            reset = local.replace(hour=hour, minute=int(found[4] or 0), second=0, microsecond=0)
+            if found[1]:
+                reset = reset.replace(month=datetime.strptime(found[1], '%b').month, day=int(found[2]))
+                if reset < local - timedelta(days=1):
+                    reset = reset.replace(year=reset.year + 1)
+            elif reset <= local:
+                reset += timedelta(days=1)
+            return True, max(0, math.ceil((reset - local).total_seconds()))
+        except (ValueError, KeyError):
+            pass
+    return True, None
+
+
+def parse(text, shape):
+    """Schema output is plain JSON. One surrounding code fence is tolerated."""
+    body = re.sub(r'\A```(?:json)?\s*\n(.*)\n```\Z', r'\1', text.strip(), flags=re.S)
+    data = json.loads(body)
+    if not isinstance(data, dict) or set(shape['required']) - data.keys():
+        raise ValueError('missing fields')
+    return data
+
+
+def available(name, cwd):
+    if name == 'claude':
+        code, out, _ = run(['claude', 'auth', 'status'], cwd, timeout=30)
+        auth = json.loads(out) if not code else {}
+        return bool(auth.get('loggedIn') and auth.get('authMethod') == 'claude.ai' and auth.get('apiProvider') == 'firstParty')
+    code, out, err = run(['codex', 'login', 'status'], cwd, timeout=30)
+    return not code and 'Logged in using ChatGPT' in out + err
+
+
+def invoke(name, cwd, prompt, shape, registry=None, timeout=1800):
+    """Ask one provider for one structured answer. It can read its checkout and nothing else."""
+    if name not in PROVIDERS:
+        raise ValueError('unknown provider')
+    if not available(name, cwd):
+        raise ProviderError(f'{name} subscription login required')
+    if name == 'claude':
+        code, raw, errors = run(
+            ['claude', '-p', '--restricted', '--strict-mcp-config', '--no-session-persistence', '--permission-mode',
+             'dontAsk', '--tools', 'Read,Glob,Grep', '--output-format', 'json', '--json-schema', json.dumps(shape)],
+            cwd, prompt, timeout, registry=registry)
+        try:
+            envelope = json.loads(raw)
+        except ValueError:
+            envelope = {}
+        failed = bool(code or not isinstance(envelope, dict) or envelope.get('is_error') or envelope.get('subtype') != 'success')
+        result = '' if failed else json.dumps(envelope.get('structured_output') or {}) if envelope.get('structured_output') else envelope.get('result') or ''
+        diagnostic = errors + raw
+    else:
+        with tempfile.TemporaryDirectory() as temp:
+            reply, shape_file = Path(temp) / 'reply', Path(temp) / 'schema.json'
+            shape_file.write_text(json.dumps(shape))
+            code, raw, errors = run(
+                ['codex', 'exec', '--ignore-user-config', '--ephemeral', '-s', 'read-only', '--output-schema',
+                 str(shape_file), '-o', str(reply), '-'], cwd, prompt, timeout, registry=registry)
+            result = reply.read_text() if reply.exists() else ''
+        failed = bool(code or not result.strip())
+        diagnostic = errors + raw
+    if failed:
+        limited, wait = limit(diagnostic)
+        if limited:
+            raise Quota(name, wait)
+        raise ProviderError(f'{name} did not complete the request (exit {code})')
+    try:
+        return parse(result, shape)
+    except ValueError as error:
+        raise ProviderError(f'{name} answered outside the required schema') from error

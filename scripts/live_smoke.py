@@ -1,45 +1,95 @@
-"""Exercise both subscription CLIs on a disposable, non-product repository."""
+"""Exercise the real subscription CLIs on disposable repositories. Uses normal quota.
+
+Prints one RESULT line per check: pass, fail, or unavailable when that provider is limited.
+"""
 from pathlib import Path
 import json
 import subprocess
 import sys
 import tempfile
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "automation"))
-from worker import execute, Quota
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'automation'))
+import processes
+import providers
+import worker
+
+TASK = dict(dependencies=[], scope=['src', 'tests'], verify=['python3', '-m', 'unittest', 'discover', '-s', 'tests', '-t', '.'],
+            acceptance='src/clamp.py defines clamp(x, lo, hi) that returns x limited to [lo, hi] and raises ValueError when lo > hi. '
+                       'tests/test_clamp.py uses unittest to cover both bounds, an inside value and the error.')
+GOOD = {'src/clamp.py': 'def clamp(x, lo, hi):\n    if lo > hi:\n        raise ValueError("lo must not exceed hi")\n    return max(lo, min(x, hi))\n',
+        'tests/test_clamp.py': 'import unittest\n\nfrom src.clamp import clamp\n\n\nclass ClampTest(unittest.TestCase):\n'
+                               '    def test_below(self):\n        self.assertEqual(clamp(-1, 0, 10), 0)\n\n    def test_above(self):\n        self.assertEqual(clamp(11, 0, 10), 10)\n\n'
+                               '    def test_inside(self):\n        self.assertEqual(clamp(5, 0, 10), 5)\n\n    def test_reversed(self):\n        with self.assertRaises(ValueError):\n            clamp(5, 10, 0)\n'}
+BAD = {**GOOD, 'src/clamp.py': 'def clamp(x, lo, hi):\n    return max(lo, min(x, hi))\n'}
+REVIEWS = 5
+
+
+def fixture(folder, files=None):
+    repo = Path(folder).resolve() / 'fixture'
+    repo.mkdir()
+    git = lambda *a: subprocess.run(['git', *a], cwd=repo, check=True, capture_output=True, text=True).stdout.strip()
+    git('init', '-q')
+    git('config', 'user.name', 'Bootstrap Fixture')
+    git('config', 'user.email', 'fixture@example.invalid')
+    (repo / 'CHESS_POSITION_LAB_MASTER_SPEC.md').write_text('Disposable integration fixture. Fulfill only the assigned task.\n')
+    git('add', '.')
+    git('commit', '-qm', 'fixture')
+    base = git('rev-parse', 'HEAD')
+    if files:
+        worker.apply_files(repo, files, ['src', 'tests'])
+        git('add', '.')
+        git('commit', '-qm', 'candidate')
+    return repo, base, git('rev-parse', 'HEAD')
+
+
+def implement(provider):
+    with tempfile.TemporaryDirectory(prefix='chess-live-') as temp:
+        repo, _, _ = fixture(temp)
+        state = repo / '.git/chess-lab'
+        for attempt in range(1, 4):
+            try:
+                point = worker.execute(repo, dict(TASK, id='M0-live', owner=provider), state, attempt)
+            except providers.Quota as error:
+                if error.provider == provider:
+                    raise
+                # The counterpart is away: the same provider reviews in a fresh session.
+                point = worker.execute(repo, dict(TASK, id='M0-live', owner=provider), state, attempt, [provider])
+            except RuntimeError as error:
+                print(f'{provider} attempt {attempt}: {str(error)[:400]}', flush=True)
+                continue
+            print(f"{provider} implemented {point['candidate'][:12]} on attempt {attempt}. Reviewed by {point['reviewer']}", flush=True)
+            return True
+    return False
+
+
+def review(provider):
+    """Correct code must pass every time. Code that misses an acceptance criterion must fail."""
+    with tempfile.TemporaryDirectory(prefix='chess-live-') as temp:
+        results = []
+        for number, files in enumerate([GOOD] * REVIEWS + [BAD]):
+            folder = Path(temp) / str(number)
+            folder.mkdir()
+            repo, base, sha = fixture(folder, files)
+            answer = worker.review(repo, folder, sha, base, f"Acceptance: {TASK['acceptance']}", provider, processes.Registry(folder / 'child.json'))
+            print(f"{provider} review of {'incomplete' if files is BAD else 'correct'} code: {json.dumps(answer)[:500]}", flush=True)
+            results.append(answer['verdict'])
+        return results == ['PASS'] * REVIEWS + ['FAIL']
 
 
 def main():
-    with tempfile.TemporaryDirectory(prefix="chess-bootstrap-") as tmp:
-        repo = Path(tmp).resolve() / "fixture"
-        repo.mkdir()
-        def git(*args):
-            subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True)
-        git("init")
-        git("config", "user.name", "Bootstrap Fixture")
-        git("config", "user.email", "fixture@example.invalid")
-        (repo / "CHESS_POSITION_LAB_MASTER_SPEC.md").write_text(
-            "Disposable integration fixture. Fulfill only the assigned plain-text task.\n")
-        git("add", "CHESS_POSITION_LAB_MASTER_SPEC.md")
-        git("commit", "-m", "fixture")
-        task = dict(id="M0-smoke", owner="codex", scope=["fixture.txt"], dependencies=[],
-                    acceptance="Create fixture.txt with exactly the text verified followed by a newline.",
-                    verify=[sys.executable, "-c", "from pathlib import Path; assert Path('fixture.txt').read_bytes()==b'verified\\n'"])
-        state = repo / ".git/chess-lab"
-        for attempt in range(1, 4):
+    for provider in providers.PROVIDERS:
+        for name, check in ((f'live_{provider}_implements', implement), (f'live_{provider}_reviews', review)):
             try:
-                sha = execute(repo, task, state, attempt)
-                print("Real implementation, counterpart review and byte check passed at", sha)
-                return
-            except Quota:
-                raise
-            except RuntimeError:
-                checkpoint = state / "workers/M0-smoke/checkpoint.json"
-                phase = json.loads(checkpoint.read_text())["phase"] if checkpoint.exists() else "setup"
-                print(f"Fixture attempt {attempt} failed at {phase}", flush=True)
-                if attempt == 3:
-                    raise
+                result = 'pass' if check(provider) else 'fail'
+            except providers.Quota as error:
+                result = 'unavailable'
+                print(f'{error}. Retry after {error.retry_after} seconds')
+            except RuntimeError as error:
+                result = 'fail'
+                print(f'{provider}: {error}')
+            print(f'RESULT {name} {result}', flush=True)
 
 
-if __name__ == "__main__":
+if __name__ == '__main__':
     main()

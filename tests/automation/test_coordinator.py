@@ -1,0 +1,356 @@
+import json
+import os
+import signal
+import subprocess
+import sys
+import time
+import unittest
+
+from support import GOOD, SOURCE, Project, alive, task
+
+
+class FlowTest(Project):
+    def test_both_directions_integrate_once_and_stop_at_the_gate(self):
+        self.make(task('T1'), task('T2', owner='claude', deps=['T1']), task('N1', 2, deps=['T2']))
+        self.lab('start')
+        self.lab('service')
+        self.assertEqual(self.calls(), ['codex implement', 'claude review', 'claude implement', 'codex review'])
+        self.assertEqual(self.git('log', '-2', '--format=%s').splitlines(), ['T2 implementation', 'T1 implementation'])
+        self.assertEqual(set(self.status()['completed']), {'T1', 'T2'})
+        self.assertEqual(len(self.git('worktree', 'list').splitlines()), 1)
+
+    def test_reviewer_receives_verification_evidence(self):
+        self.make(task(verify=['sh', '-c', 'echo evidence-$((40+2))']))
+        self.lab('start')
+        self.assertIn('evidence-42', self.prompt(1))
+        self.assertIn('exit 0', self.prompt(1))
+
+    def test_verification_failure_reaches_the_repair_prompt(self):
+        self.make(task(verify=['sh', 'scripts/check']), files={'scripts/check': 'echo needle-$((40+2)); grep -q good src/answer'},
+                  behave="reply = PASS if role == 'review' else edit(src__answer='good' if 'needle-42' in prompt else 'bad')")
+        self.lab('start')
+        self.assertEqual(self.calls(), ['codex implement', 'codex implement', 'claude review'])
+        self.assertIn('T1', self.status()['completed'])
+
+    def test_review_findings_reach_the_repair_prompt(self):
+        self.make(behave="reply = (PASS if n > 1 else fail('src/answer:1 defect-xyz')) if role == 'review' else edit(src__answer='xyz' if 'defect-xyz' in prompt else 'bad')")
+        self.lab('start')
+        self.assertIn('T1', self.status()['completed'])
+        self.assertEqual(self.git('show', 'HEAD:src/answer'), 'xyz')
+
+    def test_repair_budget_is_finite_and_owner_retry_works(self):
+        self.make(task(verify=['false']))
+        self.lab('start')
+        for _ in range(3):
+            self.lab('service')
+        self.assertEqual(len(self.calls()), 3)
+        self.assertEqual(self.status()['mode'], 'blocked')
+        self.assertIn('exited 1', self.status()['problem'])
+        self.lab('resume', ok=False)
+        self.lab('resume', say='RETRY T1')
+        self.assertEqual(len(self.calls()), 6)
+
+    def test_malformed_provider_answer_is_not_a_candidate_defect(self):
+        self.make(behave="reply = 'I think it passes' if role == 'review' and n < 2 else PASS if role == 'review' else edit(src__answer='1')")
+        self.lab('start')
+        self.assertEqual(self.calls(), ['codex implement', 'claude review', 'claude review'])
+        self.assertEqual(self.job()['attempt'], 1)
+        self.behave("reply = 'nonsense'")
+
+    def test_provider_errors_are_bounded(self):
+        self.make(behave="reply = 'nonsense'")
+        self.lab('start')
+        self.assertEqual(len(self.calls()), 3)
+        self.assertEqual(self.status()['mode'], 'blocked')
+
+
+class RecoverableFailureTest(Project):
+    """Failures that once repeated forever on the same candidate."""
+
+    def recovers(self, bad, **options):
+        self.make(behave=f"reply = PASS if role == 'review' else (edit(src__answer={bad}) if n == 0 else edit(src__answer='fixed'))", **options)
+        self.lab('start')
+        self.assertIn('T1', self.status()['completed'])
+        self.assertEqual(self.git('show', 'HEAD:src/answer'), 'fixed')
+
+    def test_oversized_diff(self):
+        self.recovers("('y' * 80 + '\\n') * 3000")
+        self.assertIn('Keep hand-written changes under', self.prompt(1))
+
+    def test_verification_timeout(self):
+        self.make(task(verify=['sh', '-c', 'grep -q fixed src/answer || sleep 60'], timeout=3),
+                  behave="reply = PASS if role == 'review' else edit(src__answer='fixed' if n else 'hang')")
+        self.lab('start')
+        self.assertIn('T1', self.status()['completed'])
+        self.assertIn('exceeded 3 seconds', self.prompt(1))
+
+    def test_files_left_by_verification_are_harmless(self):
+        self.make(task(verify=['sh', '-c', 'touch report.xml && mkdir -p node_modules && touch node_modules/x']))
+        self.lab('start')
+        self.assertEqual(self.calls(), ['codex implement', 'claude review'])
+        self.assertIn('T1', self.status()['completed'])
+
+    def test_rejected_edit_is_explained(self):
+        self.make(behave="reply = PASS if role == 'review' else (edit(lib__x='1') if n == 0 else edit(src__answer='1'))")
+        self.lab('start')
+        self.assertIn('lib/x: outside the permitted scope', self.prompt(1))
+        self.assertIn('T1', self.status()['completed'])
+
+    def test_discard_removes_the_candidate(self):
+        self.make(task(verify=['false']))
+        self.lab('start')
+        self.lab('discard', 'T1', say='DISCARD T1')
+        self.assertEqual(self.status()['jobs'], [])
+        self.assertFalse((self.root / '.git/chess-lab/workers/T1/checkpoint.json').exists())
+
+
+class AvailabilityTest(Project):
+    LIMITED = "code = int(me == %r); reply = \"You've hit your session limit · resets in 2 hours\" if code else (PASS if role == 'review' else edit(src__answer=str(n)))"
+
+    def test_claude_covers_codex_and_cross_review_is_owed(self):
+        self.make(behave=self.LIMITED % 'codex')
+        self.lab('start')
+        self.assertEqual(self.calls(), ['codex implement', 'claude implement', 'claude review'])
+        status = self.status()
+        self.assertEqual(status['cross_reviews_owed'], {'T1': 'codex'})
+        self.assertFalse(status['providers']['codex']['available'])
+        self.assertAlmostEqual(status['providers']['codex']['until'] - time.time(), 7260, delta=60)
+
+    def test_codex_covers_claude(self):
+        self.make(behave=self.LIMITED % 'claude')
+        self.lab('start')
+        self.assertEqual(self.calls(), ['codex implement', 'claude review', 'codex review'])
+        self.assertEqual(self.status()['cross_reviews_owed'], {'T1': 'claude'})
+
+    def test_returning_provider_settles_the_owed_review_before_new_work(self):
+        self.make(task('T1'), task('T2', deps=['T1'], verify=['true']), behave=self.LIMITED % 'codex')
+        self.lab('start')
+        self.assertEqual(set(self.status()['cross_reviews_owed']), {'T1', 'T2'})
+        self.behave(GOOD)
+        self.sql("UPDATE providers SET until=0")
+        before = len(self.calls())
+        self.lab('service')
+        self.assertEqual(self.calls()[before:], ['codex review', 'codex review'])
+        self.assertEqual(self.status()['cross_reviews_owed'], {})
+
+    def test_late_rejection_reopens_the_task(self):
+        self.make(behave=self.LIMITED % 'codex')
+        self.lab('start')
+        self.behave("reply = (PASS if n > 4 else fail('late-defect')) if role == 'review' else edit(src__answer='repaired')")
+        self.sql("UPDATE providers SET until=0")
+        self.lab('service')
+        self.assertIn('late-defect', self.prompt(4))
+        self.assertEqual(self.git('show', 'HEAD:src/answer'), 'repaired')
+
+    def test_both_limited_sleeps_then_service_resumes_without_spending_attempts(self):
+        self.make(behave="code = 1; reply = \"You've hit your usage limit.\"")
+        self.lab('start')
+        self.assertEqual(self.status()['mode'], 'quota')
+        self.lab('service')
+        self.assertEqual(len(self.calls()), 2)
+        self.behave(GOOD)
+        self.sql('UPDATE scheduler SET wake=1')
+        self.sql('UPDATE providers SET until=1')
+        self.lab('service')
+        self.assertEqual(self.job()['attempt'], 1)
+        self.assertIn('T1', self.status()['completed'])
+
+    def test_review_that_mentions_rate_limits_is_a_finding(self):
+        self.make(behave="reply = fail('importer ignores HTTP 429, rate limit reached') if role == 'review' else edit(src__answer=str(n))")
+        self.lab('start')
+        self.assertEqual(self.status()['mode'], 'blocked')
+        self.assertTrue(self.status()['providers']['claude']['available'])
+        self.assertIn('ignores HTTP 429', self.prompt(2))
+
+    def test_limit_during_review_keeps_the_candidate(self):
+        self.make(behave="code = int(role == 'review'); reply = 'usage limit reached' if code else edit(src__answer='1')")
+        self.lab('start')
+        self.behave(GOOD)
+        self.sql('UPDATE scheduler SET wake=1')
+        self.sql('UPDATE providers SET until=1')
+        self.lab('service')
+        self.assertEqual([c for c in self.calls() if 'implement' in c], ['codex implement'])
+
+
+class CrashTest(Project):
+    def test_killed_coordinator_leaves_no_agent_and_resumes(self):
+        for sig in (signal.SIGKILL, signal.SIGTERM):
+            for role in ('implement', 'review'):
+                with self.subTest(signal=sig.name, role=role):
+                    self.make(behave=f"if role == {role!r}: time.sleep(60)\n" + GOOD)
+                    process = self.popen('start')
+                    self.wait(lambda: any(role in c for c in self.calls()) and (self.bin / 'pid').exists())
+                    time.sleep(.3)
+                    agent = int((self.bin / 'pid').read_text())
+                    process.send_signal(sig)
+                    process.wait()
+                    if sig == signal.SIGTERM:
+                        self.wait(lambda: not alive(agent), 5)
+                    self.behave(GOOD)
+                    self.lab('resume')
+                    self.assertFalse(alive(agent))
+                    self.assertIn('T1', self.status()['completed'])
+                    self.assertEqual(len([c for c in self.calls() if 'implement' in c]), 2 if role == 'implement' else 1)
+
+    def test_crash_loop_is_finite(self):
+        self.make(behave='os.kill(os.getppid(), signal.SIGKILL); reply = ""')
+        for _ in range(6):
+            self.lab('service', ok=None)
+        self.assertEqual(len(self.calls()), 3)
+        self.assertEqual(self.status()['mode'], 'blocked')
+        self.assertIn('Interrupted', self.status()['problem'])
+
+    def test_crash_between_merge_and_journal_is_idempotent(self):
+        self.make()
+        self.lab('start')
+        head = self.git('rev-parse', 'HEAD')
+        self.sql("UPDATE jobs SET phase='verified'")
+        self.lab('resume')
+        self.assertEqual(head, self.git('rev-parse', 'HEAD'))
+        self.assertEqual(self.job()['phase'], 'done')
+
+    def test_moved_branch_restarts_the_task(self):
+        self.make(behave='os.kill(os.getppid(), signal.SIGKILL); reply = ""')
+        self.lab('start', ok=None)
+        self.behave(GOOD)
+        self.commit('owner note')
+        self.lab('service')
+        self.assertIn('T1', self.status()['completed'])
+        self.assertIn('restarted on', self.lab('logs').stdout)
+
+    def test_stall_reason_is_visible(self):
+        self.make()
+        (self.root / 'junk').write_text('x')
+        for _ in range(3):
+            self.lab('service', ok=False)
+        self.assertIn('uncommitted changes', self.status()['problem'])
+        self.assertEqual(self.lab('logs').stdout.count('uncommitted changes'), 1)
+        (self.root / 'junk').unlink()
+        self.lab('service')
+        self.assertEqual(self.status()['problem'], '')
+
+
+class OperatorTest(Project):
+    def test_start_after_stop_runs(self):
+        self.make()
+        self.lab('stop')
+        self.lab('service')
+        self.assertEqual(self.calls(), [])
+        self.lab('start')
+        self.assertIn('T1', self.status()['completed'])
+
+    def test_second_coordinator_is_refused_clearly(self):
+        self.make(behave='time.sleep(60)\n' + GOOD)
+        process = self.popen('start')
+        self.wait(lambda: self.calls())
+        self.assertIn('already running', self.lab('start', ok=False).stderr)
+        self.lab('service')
+        self.assertEqual(len(self.calls()), 1)
+        process.terminate()
+        process.wait()
+
+    def test_setup_is_explicit_and_branch_can_change(self):
+        self.make(approve=False)
+        self.git('branch', 'm1/integration')
+        self.lab('setup', '--branch', 'm1/integration')
+        self.assertEqual(self.status()['branch'], 'm1/integration')
+        self.lab('setup', '--branch', 'missing', ok=False)
+
+    def test_completions_recorded_by_the_integrator_are_not_repeated(self):
+        self.make(task('T1'), task('T2', deps=['T1'], verify=['true']))
+        (self.root / 'docs/agent/completed.json').write_text(json.dumps({'T1': {'commit': self.git('rev-parse', 'HEAD')}}))
+        self.commit('record T1')
+        self.lab('start')
+        self.assertEqual(len([c for c in self.calls() if 'implement' in c]), 1)
+        self.assertIn('ONLY T2', self.prompt(0))
+
+
+class GateTest(Project):
+    def test_gate_needs_terminal_exact_phrase_and_current_milestone(self):
+        self.make(approve=False)
+        self.evidence(0)
+        self.lab('approve', '0', ok=False)
+        self.lab('approve', '0', say='yes', ok=False)
+        self.lab('approve', '1', say='APPROVE M1', ok=False)
+        for action in ('start', 'resume', 'service'):
+            self.lab(action)
+        self.assertEqual(self.calls(), [])
+        self.lab('reject', '0', say='REJECT M0')
+        self.assertEqual(self.status()['milestone'], 0)
+        self.lab('approve', '0', say='APPROVE M0')
+        self.assertEqual(self.status()['milestone'], 1)
+
+    def test_evidence_must_match_the_code(self):
+        self.make(approve=False)
+        self.evidence(0)
+        path = self.root / 'automation/worker.py'
+        path.write_text(path.read_text() + '\n# changed after testing\n')
+        self.commit('change the worker')
+        self.assertIn('different code', self.lab('approve', '0', say='APPROVE M0', ok=False).stderr)
+
+    def test_unreviewed_commit_after_the_last_task_closes_the_gate(self):
+        self.make()
+        self.lab('start')
+        self.evidence(1)
+        (self.root / 'src/sneak').write_text('x')
+        self.commit('unreviewed')
+        self.assertIn('different code', self.lab('approve', '1', say='APPROVE M1', ok=False).stderr)
+
+    def test_missing_provider_review_must_be_accepted_by_name(self):
+        self.make(approve=False)
+        self.evidence(0, reviews=('claude',), checks=dict(live_codex_implements=dict(result='unavailable', provider='codex')))
+        self.lab('approve', '0', say='APPROVE M0', ok=False)
+        self.lab('approve', '0', say='APPROVE M0 WITHOUT CODEX REVIEW')
+        self.assertEqual(self.status()['milestone'], 1)
+
+    def test_failed_check_or_review_closes_the_gate(self):
+        self.make(approve=False)
+        self.evidence(0, checks=dict(tests=dict(result='fail')))
+        self.assertIn('check tests is fail', self.lab('approve', '0', say='APPROVE M0', ok=False).stderr)
+
+    def test_evidence_without_any_review_closes_the_gate(self):
+        self.make(approve=False)
+        self.evidence(0, reviews=())
+        self.assertIn('no independent review', self.lab('approve', '0', say='APPROVE M0', ok=False).stderr)
+
+    def test_milestone_number_alone_does_not_open_a_gate(self):
+        self.make(task('T1'), task('N1', 2, deps=['T1']))
+        self.lab('start')
+        before = len(self.calls())
+        self.sql('UPDATE scheduler SET milestone=2')
+        self.assertIn('no recorded owner approval', self.lab('service', ok=False).stderr)
+        self.assertEqual(len(self.calls()), before)
+
+    @unittest.skipUnless(sys.platform == 'darwin', 'verification is sandboxed on macOS')
+    def test_candidate_code_cannot_reach_coordinator_state(self):
+        attack = ('import os,pathlib,sqlite3,subprocess,sys\n'
+                  'state = sys.argv[1]\n'
+                  'try:\n    open(state + "/queue.sqlite", "rb").read(1); sys.exit(1)\nexcept PermissionError: pass\n'
+                  'try:\n    db = sqlite3.connect(state + "/queue.sqlite"); db.execute("UPDATE scheduler SET milestone=2"); db.commit(); sys.exit(2)\nexcept sqlite3.Error: pass\n'
+                  'try:\n    open(state + "/new", "w"); sys.exit(3)\nexcept PermissionError: pass\n')
+        self.make(behave=f"reply = PASS if role == 'review' else edit(src__answer='1', src__t={attack!r})")
+        tasks = [task('T1', verify=[sys.executable, 'src/t', str(self.root / '.git/chess-lab')]), task('N1', 2, deps=['T1'])]
+        (self.root / 'docs/agent/tasks.json').write_text(json.dumps(tasks))
+        self.commit('plan')
+        self.lab('start')
+        self.assertIn('T1', self.status()['completed'], self.lab('logs').stdout)
+        self.assertEqual(self.status()['milestone'], 1)
+
+
+class EnvironmentTest(Project):
+    def test_provider_keys_never_reach_children(self):
+        self.make(task(verify=['sh', '-c', 'test -z "$ANTHROPIC_API_KEY$OPENAI_API_KEY$ANTHROPIC_BASE_URL"']),
+                  behave="assert not any('API_KEY' in k or 'BASE_URL' in k for k in os.environ)\n" + GOOD)
+        self.env.update(ANTHROPIC_API_KEY='x', OPENAI_API_KEY='y', ANTHROPIC_BASE_URL='z')
+        self.lab('start')
+        self.assertIn('T1', self.status()['completed'])
+
+    def test_state_is_private(self):
+        self.make()
+        state = self.root / '.git/chess-lab'
+        self.assertEqual(state.stat().st_mode & 0o077, 0)
+        self.assertEqual((state / 'queue.sqlite').stat().st_mode & 0o077, 0)
+
+
+if __name__ == '__main__':
+    unittest.main()

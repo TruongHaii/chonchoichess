@@ -1,210 +1,426 @@
-"""Serial, crash-recoverable milestone coordinator. All paths are local."""
+"""Serial, crash-recoverable milestone coordinator. All state is local."""
 import argparse
+import contextlib
 import fcntl
 import json
 import os
 from pathlib import Path
+import re
+import signal
 import sqlite3
 import subprocess
 import sys
 import time
 
-from worker import execute, Quota
+import evidence
+import processes
+from providers import DEFAULT_WAIT, MAX_WAIT, OTHER, PROVIDERS, ProviderError, Quota
+import worker
 
 ROOT = Path(__file__).resolve().parents[1]
-MAX_ATTEMPTS = 3
-MAX_QUOTA_DEFERRALS = 6
+MAX_ATTEMPTS = 3       # rejected candidates
+MAX_PROVIDER_ERRORS = 3  # consecutive CLI failures that are not limits
+MAX_CRASHES = 3        # runs that never reported a result
+CHECKS = {0: ('tests', 'live_codex_implements', 'live_claude_implements', 'live_codex_reviews', 'live_claude_reviews')}
+COMPLETED = 'docs/agent/completed.json'
 
 
 def git(*args):
-    return subprocess.check_output(["git", *args], cwd=ROOT, text=True).strip()
+    return subprocess.check_output(['git', *args], cwd=ROOT, text=True, stderr=subprocess.PIPE).strip()
 
 
 def tasks():
-    return json.loads((ROOT / "docs/agent/tasks.json").read_text())
+    return json.loads((ROOT / 'docs/agent/tasks.json').read_text())
+
+
+def state_dir():
+    return (ROOT / git('rev-parse', '--git-common-dir')).resolve() / 'chess-lab'
 
 
 def database(state):
-    db = sqlite3.connect(state / "queue.sqlite", timeout=10)
+    db = sqlite3.connect(state / 'queue.sqlite', timeout=10)
     db.row_factory = sqlite3.Row
     db.executescript("""
     CREATE TABLE IF NOT EXISTS scheduler(id INTEGER PRIMARY KEY CHECK(id=1),
         milestone INTEGER, mode TEXT, wake REAL, branch TEXT);
-    CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY, base TEXT, attempt INTEGER,
-        phase TEXT, candidate TEXT);
+    CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY, base TEXT, attempt INTEGER, phase TEXT, candidate TEXT);
     CREATE TABLE IF NOT EXISTS events(ts TEXT DEFAULT CURRENT_TIMESTAMP, message TEXT);
+    CREATE TABLE IF NOT EXISTS approvals(milestone INTEGER PRIMARY KEY, revision TEXT, ts TEXT DEFAULT CURRENT_TIMESTAMP);
+    CREATE TABLE IF NOT EXISTS providers(name TEXT PRIMARY KEY, until REAL NOT NULL DEFAULT 0, strikes INTEGER NOT NULL DEFAULT 0);
+    CREATE TABLE IF NOT EXISTS owed(task TEXT PRIMARY KEY, base TEXT, revision TEXT, reviewer TEXT);
     """)
-    columns = {row["name"] for row in db.execute("PRAGMA table_info(jobs)")}
-    if "deferrals" not in columns:
-        db.execute("ALTER TABLE jobs ADD COLUMN deferrals INTEGER NOT NULL DEFAULT 0")
+    for table, column, kind in (('scheduler', 'starts', 'INTEGER NOT NULL DEFAULT 0'), ('jobs', 'errors', 'INTEGER NOT NULL DEFAULT 0'),
+                                ('scheduler', 'problem', "TEXT NOT NULL DEFAULT ''"), ('scheduler', 'ticked', 'REAL NOT NULL DEFAULT 0')):
+        if column not in {row['name'] for row in db.execute(f'PRAGMA table_info({table})')}:
+            db.execute(f'ALTER TABLE {table} ADD COLUMN {column} {kind}')
+    with db:
+        db.executemany('INSERT OR IGNORE INTO providers(name) VALUES(?)', [(p,) for p in PROVIDERS])
     return db
 
 
-def record(db, msg):
-    db.execute("INSERT INTO events(message) VALUES (?)", (msg,))
+def record(db, message):
+    db.execute('INSERT INTO events(message) VALUES (?)', (message,))
+
+
+def block(db, reason):
+    db.execute("UPDATE scheduler SET mode='blocked',problem=?", (reason,))
+    record(db, 'Blocked: ' + reason)
+
+
+def recorded_completions():
+    """Tasks finished outside the queue, committed by the integrator with their evidence."""
+    result = subprocess.run(['git', 'show', 'HEAD:' + COMPLETED], cwd=ROOT, capture_output=True, text=True)
+    return {key: row['commit'] for key, row in json.loads(result.stdout).items()} if not result.returncode else {}
 
 
 def status(db):
-    result = dict(db.execute("SELECT * FROM scheduler").fetchone())
-    rows = db.execute("SELECT * FROM jobs ORDER BY rowid").fetchall()
-    result.update(completed={r["id"]: r["candidate"] for r in rows if r["phase"] == "done"},
-                  jobs=[dict(r) for r in rows])
+    result = dict(db.execute('SELECT * FROM scheduler').fetchone())
+    rows = [dict(r) for r in db.execute('SELECT * FROM jobs ORDER BY rowid')]
+    result.update(completed={**recorded_completions(), **{r['id']: r['candidate'] for r in rows if r['phase'] == 'done'}}, jobs=rows,
+                  providers={r['name']: dict(available=r['until'] <= time.time(), until=r['until']) for r in db.execute('SELECT * FROM providers')},
+                  cross_reviews_owed={r['task']: r['reviewer'] for r in db.execute('SELECT * FROM owed')},
+                  approvals={r['milestone']: r['revision'] for r in db.execute('SELECT * FROM approvals')})
     return result
 
 
-def require_integrated(completed):
-    for task_id, revision in completed.items():
-        result = subprocess.run(["git", "merge-base", "--is-ancestor", revision, "HEAD"], cwd=ROOT)
-        if result.returncode:
-            raise ValueError(f"Restore verified revision for {task_id} before proceeding")
+def require_ready(s):
+    if git('symbolic-ref', '--short', 'HEAD') != s['branch']:
+        raise ValueError(f"Check out the integration branch {s['branch']}")
+    if git('status', '--porcelain'):
+        raise ValueError('The integration checkout has uncommitted changes')
+    for task_id, revision in s['completed'].items():
+        if subprocess.run(['git', 'merge-base', '--is-ancestor', revision, 'HEAD'], cwd=ROOT, capture_output=True).returncode:
+            raise ValueError(f'Restore verified revision for {task_id} before proceeding')
 
 
-def gate(db, n):
-    if n == 0:
-        path = "docs/agent/m0-verified.json"
-        evidence = json.loads(git("show", "HEAD:" + path))
-        return all(evidence.get(k) == "pass" for k in
-                   ("simulation", "codex", "claude", "recovery", "gate"))
-    group = [t for t in tasks() if t["milestone"] == n]
-    completed = status(db)["completed"]
-    require_integrated(completed)
-    return (group and all(t["id"] in completed for t in group)
-            and completed[group[-1]["id"]] == git("rev-parse", "HEAD"))
+def provider_limited(db, error):
+    """Mark one provider away. Work continues with the other, or sleeps until the first reset."""
+    row = db.execute('SELECT * FROM providers WHERE name=?', (error.provider,)).fetchone()
+    wait = error.retry_after if error.retry_after is not None else DEFAULT_WAIT * min(2 ** row['strikes'], 6)
+    wait = min(max(wait + 60, 120), MAX_WAIT)
+    db.execute('UPDATE providers SET until=?,strikes=strikes+1 WHERE name=?', (time.time() + wait, error.provider))
+    record(db, f'{error.provider} is limited for {round(wait / 60)} minutes')
+
+
+def available(db):
+    return [r['name'] for r in db.execute('SELECT name FROM providers WHERE until<=?', (time.time(),))]
+
+
+def answered(db, *names):
+    db.executemany('UPDATE providers SET strikes=0 WHERE name=?', [(n,) for n in names if n])
+
+
+@contextlib.contextmanager
+def counted(db):
+    """A run that dies here leaves its start on record, so crash loops are finite."""
+    with db:
+        db.execute('UPDATE scheduler SET starts=starts+1')
+    try:
+        yield
+    finally:
+        with db:
+            db.execute('UPDATE scheduler SET starts=0')
+
+
+def settle_owed(db, state, online):
+    """A returning provider reviews what was accepted without it. Findings reopen the task."""
+    row = next((r for r in db.execute('SELECT * FROM owed ORDER BY rowid') if r['reviewer'] in online), None)
+    if row is None:
+        return False
+    task = next(t for t in tasks() if t['id'] == row['task'])
+    directory = state / 'workers' / row['task']
+    directory.mkdir(parents=True, exist_ok=True)
+    with counted(db):
+        answer = worker.review(ROOT, directory, row['revision'], row['base'],
+                               f"Task {task['id']}, already integrated. Acceptance: {task['acceptance']}",
+                               row['reviewer'], processes.Registry(state / 'child.json'))
+    with db:
+        answered(db, row['reviewer'])
+        db.execute('DELETE FROM owed WHERE task=?', (row['task'],))
+        if answer['verdict'] == 'PASS':
+            record(db, f"{row['task']} cross-reviewed by {row['reviewer']}")
+        else:
+            db.execute("UPDATE jobs SET phase='working',attempt=1,errors=0,base=?,candidate=NULL WHERE id=?", (git('rev-parse', 'HEAD'), row['task']))
+            worker.save(directory / 'checkpoint.json', dict(feedback='Late cross-review findings:\n- ' + '\n- '.join(answer['findings'])))
+            record(db, f"{row['task']} reopened by late {row['reviewer']} review")
+    return True
 
 
 def tick(db, state):
     s = status(db)
-    if s["mode"] == "quota" and time.time() >= s["wake"]:
+    if s['mode'] == 'quota' and time.time() >= s['wake']:
         with db:
             db.execute("UPDATE scheduler SET mode='ready',wake=0 WHERE mode='quota'")
         return True
-    if s["mode"] != "ready" or not 1 <= s["milestone"] <= 4:
+    if s['mode'] != 'ready' or not 1 <= s['milestone'] <= 4:
         return False
-    if git("symbolic-ref", "--short", "HEAD") != s["branch"] or git("status", "--porcelain"):
-        raise ValueError("Restore the clean integration branch before running")
-    require_integrated(s["completed"])
-    group = [t for t in tasks() if t["milestone"] == s["milestone"] and t["id"] not in s["completed"]]
+    if s['milestone'] - 1 not in s['approvals']:
+        raise ValueError(f"M{s['milestone'] - 1} has no recorded owner approval")
+    require_ready(s)
+    online = available(db)
+    if not online:
+        with db:
+            wake = db.execute('SELECT MIN(until) FROM providers').fetchone()[0]
+            db.execute("UPDATE scheduler SET mode='quota',wake=? WHERE mode='ready'", (wake,))
+        return False
+    if s['starts'] >= MAX_CRASHES:
+        with db:
+            block(db, f'Interrupted {MAX_CRASHES} times without a result')
+        return False
+    try:
+        if settle_owed(db, state, online):
+            return True
+    except Quota as error:
+        with db:
+            provider_limited(db, error)
+        return True
+    except (ProviderError, worker.Candidate) as error:
+        with db:
+            block(db, f'Late cross-review failed: {str(error)[:240]}')
+        return False
+    group = [t for t in tasks() if t['milestone'] == s['milestone'] and t['id'] not in s['completed']]
     if not group:
         return False
-    task = next((t for t in group if set(t["dependencies"]) <= s["completed"].keys()), None)
+    task = next((t for t in group if set(t['dependencies']) <= s['completed'].keys()), None)
     if task is None:
-        raise ValueError("Dependency graph has no eligible task")
-    key = task["id"]
+        raise ValueError('Dependency graph has no eligible task')
+    key, head = task['id'], git('rev-parse', 'HEAD')
     with db:
-        db.execute("INSERT OR IGNORE INTO jobs(id,base,attempt,phase,candidate) VALUES(?,?,1,'working',NULL)", (key, git("rev-parse", "HEAD")))
-    job = db.execute("SELECT * FROM jobs WHERE id=?", (key,)).fetchone()
-    if job["phase"] == "working":
-        if git("rev-parse", "HEAD") != job["base"]:
-            with db:
-                db.execute("UPDATE scheduler SET mode='blocked'")
-                record(db, key + " integration base moved; owner retry required")
-            return False
-        try:
-            sha = execute(ROOT, task, state, job["attempt"])
-        except Quota as error:
-            # Resume the same checkpoint after a conservative cooldown.
-            count = job["deferrals"] + 1
-            delay = max(3600, getattr(error, "retry_after", 0) or 0)
-            mode = "blocked" if count >= MAX_QUOTA_DEFERRALS else "quota"
-            with db:
-                db.execute("UPDATE jobs SET deferrals=? WHERE id=?", (count, key))
-                db.execute("UPDATE scheduler SET mode=CASE WHEN mode='ready' OR ?='blocked' THEN ? ELSE mode END,wake=?",
-                           (mode, mode, time.time() + delay))
-                record(db, f"{key} provider limit, deferral {count}/{MAX_QUOTA_DEFERRALS}")
-            return False
-        except RuntimeError as error:
-            with db:
-                record(db, f"{key} attempt {job['attempt']} failed: {str(error)[:240]}")
-                if job["attempt"] >= MAX_ATTEMPTS:
-                    db.execute("UPDATE scheduler SET mode='blocked'")
-                else:
-                    db.execute("UPDATE jobs SET attempt=attempt+1 WHERE id=?", (key,))
-            return True
+        db.execute("INSERT OR IGNORE INTO jobs(id,base,attempt,phase) VALUES(?,?,1,'working')", (key, head))
+    job = db.execute('SELECT * FROM jobs WHERE id=?', (key,)).fetchone()
+    if job['phase'] == 'verified' and head in (job['base'], job['candidate']):
+        if head != job['candidate']:
+            git('merge', '--ff-only', job['candidate'])
         with db:
-            db.execute("UPDATE jobs SET phase='verified',deferrals=0,candidate=? WHERE id=?", (sha, key))
+            db.execute("UPDATE jobs SET phase='done' WHERE id=?", (key,))
+            record(db, f"{key} verified and integrated {job['candidate']}")
         return True
-    sha = job["candidate"]
-    head = git("rev-parse", "HEAD")
-    if head != sha:
-        if head != job["base"]:
-            raise ValueError("Integration branch diverged")
-        git("merge", "--ff-only", sha)
+    if head != job['base']:
+        # The owner advanced the branch. The task restarts on the new base with its feedback kept.
+        with db:
+            db.execute("UPDATE jobs SET base=?,attempt=1,phase='working',candidate=NULL WHERE id=?", (head, key))
+            record(db, f'{key} restarted on {head[:12]} because the integration branch moved')
+        return True
+    try:
+        with counted(db):
+            point = worker.execute(ROOT, task, state, job['attempt'], online)
+    except Quota as error:
+        with db:
+            provider_limited(db, error)
+        return True
+    except (worker.Candidate, RuntimeError, OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
+        # Only a rejected candidate spends the repair budget. Both budgets are finite.
+        column, budget = ('attempt', MAX_ATTEMPTS) if isinstance(error, worker.Candidate) else ('errors', MAX_PROVIDER_ERRORS)
+        used = job['attempt'] if column == 'attempt' else job['errors'] + 1
+        with db:
+            record(db, f'{key} {column} {used} failed: {type(error).__name__}: {str(error)[:240]}')
+            if used >= budget:
+                block(db, f'{key}: {str(error)[:240]}')
+            else:
+                db.execute(f'UPDATE jobs SET {column}={column}+1 WHERE id=?', (key,))
+        return True
     with db:
-        db.execute("UPDATE jobs SET phase='done' WHERE id=?", (key,))
-        record(db, f"{key} verified and integrated {sha}")
+        answered(db, point['implementer'], point['reviewer'])
+        db.execute("UPDATE jobs SET phase='verified',errors=0,candidate=? WHERE id=?", (point['candidate'], key))
+        if point['reviewer'] == point['implementer']:
+            db.execute('INSERT OR REPLACE INTO owed VALUES(?,?,?,?)', (key, point['base'], point['candidate'], OTHER[point['implementer']]))
+            record(db, f"{key} covered by {point['implementer']} alone. {OTHER[point['implementer']]} review is owed")
     return True
 
 
+def confirm(phrase):
+    if not sys.stdin.isatty() or input(f'Type {phrase}: ') != phrase:
+        raise ValueError(f'Owner confirmation required: {phrase}')
+
+
+def gate(db, n):
+    """Raise unless milestone n is ready. Returns the phrase the owner must type."""
+    s = status(db)
+    require_ready(s)
+    if n:
+        open_tasks = [t['id'] for t in tasks() if t['milestone'] == n and t['id'] not in s['completed']]
+        if open_tasks:
+            raise ValueError(f'Open tasks: {", ".join(open_tasks)}')
+    found, missing = evidence.problems(ROOT, n, CHECKS.get(n, ('milestone',)))
+    if found:
+        raise ValueError('Gate closed: ' + '; '.join(found))
+    missing = sorted(set(missing) | set(s['cross_reviews_owed'].values()))
+    return f'APPROVE M{n}' + (f' WITHOUT {" AND ".join(missing).upper()} REVIEW' if missing else '')
+
+
+def verify(n):
+    """Run the milestone checks now and write evidence for the owner to commit."""
+    if git('status', '--porcelain'):
+        raise ValueError('Commit all work before collecting evidence')
+    def check(command):
+        begin = time.time()
+        code, out, err = processes.run(command, ROOT, timeout=5400, env=dict(os.environ))
+        print(out[-3000:] + err[-3000:])
+        return dict(result='pass' if not code else 'fail', command=' '.join(command), seconds=round(time.time() - begin),
+                    revision=git('rev-parse', 'HEAD'))
+    if n == 0:
+        evidence.store(ROOT, 0, checks=dict(tests=check(['./lab', 'test'])))
+        code, out, err = processes.run([sys.executable, 'scripts/live_smoke.py'], ROOT, timeout=5400)
+        print(out + err)
+        live = {k: dict(result=v, command='scripts/live_smoke.py', revision=git('rev-parse', 'HEAD'))
+                for k, v in re.findall(r'^RESULT (live_\w+) (pass|fail|unavailable)', out, re.M)}
+        for name, row in live.items():
+            if row['result'] == 'unavailable':
+                row['provider'] = next(p for p in PROVIDERS if p in name)
+        data = evidence.store(ROOT, 0, checks=live)
+    else:
+        data = evidence.store(ROOT, n, checks=dict(milestone=check(['sh', 'scripts/verify-milestone', str(n)])))
+    print(json.dumps(data, indent=2))
+    if any(row['result'] == 'fail' for row in data['checks'].values()):
+        raise ValueError('Checks did not pass')
+
+
+def release_review(db, state, n, provider):
+    """One provider reviews the whole milestone in a read-only checkout."""
+    if git('status', '--porcelain'):
+        raise ValueError('Commit all work before requesting a review')
+    if provider not in PROVIDERS:
+        raise ValueError('Name the reviewer: codex or claude')
+    scope = ('the development coordinator in automation/, tests/automation/, scripts/launch_agent.py and lab'
+             if n == 0 else f'milestone {n} of CHESS_POSITION_LAB_MASTER_SPEC.md')
+    directory = state / 'workers' / f'release-{n}'
+    directory.mkdir(parents=True, exist_ok=True)
+    head = git('rev-parse', 'HEAD')
+    try:
+        answer = worker.review(ROOT, directory, head, head, f'This is a release review of {scope}. Read that code directly. '
+                               'The diff is empty by design. Previous findings are in docs/agent/reviews.', provider, processes.Registry(state / 'child.json'))
+    except Quota as error:
+        with db:
+            provider_limited(db, error)
+        raise ValueError(str(error)) from error
+    evidence.store(ROOT, n, reviews={provider: dict(answer, revision=head)})
+    print(json.dumps(answer, indent=2))
+
+
 def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices="setup start status pause resume approve reject stop logs service".split(),
-                        default="status", nargs="?")
-    parser.add_argument("milestone", nargs="?", type=int)
+    parser = argparse.ArgumentParser(prog='lab')
+    parser.add_argument('action', choices='setup start status pause resume approve reject stop logs service verify review discard'.split(),
+                        default='status', nargs='?')
+    parser.add_argument('target', nargs='?')
+    parser.add_argument('--by', help='reviewing provider for `review`')
+    parser.add_argument('--branch', help='integration branch for `setup`')
     args = parser.parse_args()
-    state = (ROOT / git("rev-parse", "--git-common-dir")).resolve() / "chess-lab"
+    state = state_dir()
     os.umask(0o077)
+    if args.action != 'setup' and not (state / 'queue.sqlite').exists():
+        raise ValueError('Run ./lab setup on the integration branch first')
     state.mkdir(exist_ok=True)
     db = database(state)
-    with db:
-        db.execute("INSERT OR IGNORE INTO scheduler VALUES(1,0,'ready',0,?)", (git("symbolic-ref","--short","HEAD"),))
     action = args.action
-    if action in ("status", "setup"):
-        print(json.dumps(status(db), indent=2))
-    elif action == "logs":
-        for row in db.execute("SELECT ts,message FROM events ORDER BY rowid"):
+    if action == 'logs':
+        for row in db.execute('SELECT ts,message FROM events ORDER BY rowid'):
             print(*row)
-    elif action in ("pause", "stop"):
+        return
+    if action == 'status':
+        print(json.dumps(status(db), indent=2))
+        return
+    if action in ('pause', 'stop'):
         with db:
-            db.execute("UPDATE scheduler SET mode=? WHERE mode IN ('ready','paused','stopped','quota')",
-                       ("paused" if action == "pause" else "stopped",))
-            record(db, action + " requested at checkpoint")
-    else:
-        with (state / "runner.lock").open("a") as lock:
+            db.execute("UPDATE scheduler SET mode=? WHERE mode IN ('ready','paused','stopped','quota')", ('paused' if action == 'pause' else 'stopped',))
+            record(db, action + ' requested. The current stage finishes first')
+        return
+    if action == 'verify':
+        return verify(milestone(args.target))
+    with (state / 'runner.lock').open('a') as lock:
+        try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            s = status(db)
-            if action in ("approve", "reject"):
-                n = args.milestone
-                if n != s["milestone"] or n not in range(5):
-                    raise ValueError("Specify the current milestone number")
-                if not sys.stdin.isatty() or input(f"Type {action.upper()} M{n}: ") != f"{action.upper()} M{n}":
-                    raise ValueError("Owner confirmation required")
-                if action == "approve" and (git("symbolic-ref", "--short", "HEAD") != s["branch"] or git("status", "--porcelain")):
-                    raise ValueError("Approval requires the clean integration branch")
-                if action == "approve" and not gate(db, n):
-                    raise ValueError("Missing verified milestone evidence")
-                with db:
-                    if action == "reject" and s["mode"] == "blocked":
-                        record(db, f"Owner reject M{n} at {git('rev-parse','HEAD')}")
-                        return
-                    db.execute("UPDATE scheduler SET milestone=?,mode=?",
-                               (n+1 if action=="approve" else n, "ready" if action=="approve" else "paused"))
-                    record(db, f"Owner {action} M{n} at {git('rev-parse','HEAD')}")
+        except BlockingIOError:
+            if action == 'service':
                 return
-            if action == "resume" and s["mode"] == "blocked":
-                if git("symbolic-ref", "--short", "HEAD") != s["branch"] or git("status", "--porcelain"):
-                    raise ValueError("Retry requires the clean integration branch")
-                require_integrated(s["completed"])
-                failed = db.execute("SELECT id FROM jobs WHERE phase='working'").fetchone()
-                if not failed or not sys.stdin.isatty():
-                    raise ValueError("Inspect the failed checkpoint and resume from an owner terminal")
-                phrase = "RETRY " + failed["id"]
-                if input(f"After diagnosing the failure, type {phrase}: ") != phrase:
-                    raise ValueError("Fresh repair budget requires owner confirmation")
-                with db:
-                    db.execute("UPDATE jobs SET attempt=1,deferrals=0,base=?,candidate=NULL WHERE id=?",
-                               (git("rev-parse", "HEAD"), failed["id"]))
-                    db.execute("UPDATE scheduler SET mode=CASE WHEN wake>? THEN 'quota' ELSE 'ready' END", (time.time(),))
-                    record(db, "Owner authorized fresh repair budget for " + failed["id"])
-            if action == "resume":
-                with db:
-                    db.execute("UPDATE scheduler SET mode=CASE WHEN wake>? THEN 'quota' ELSE 'ready' END WHERE mode IN ('paused','stopped')", (time.time(),))
-            while tick(db, state):
-                pass
-            print(json.dumps(status(db), indent=2))
+            raise ValueError('The coordinator is already running. Use ./lab stop, then retry') from None
+        run_locked(db, state, action, args)
 
 
-if __name__ == "__main__":
+def milestone(value):
+    if value is None or not re.fullmatch(r'[0-4]', value):
+        raise ValueError('Specify a milestone number from 0 to 4')
+    return int(value)
+
+
+def run_locked(db, state, action, args):
+    if processes.Registry(state / 'child.json').reap():
+        with db:
+            record(db, 'Stopped a process left by an interrupted run')
+    if action == 'setup':
+        branch = args.branch or git('symbolic-ref', '--short', 'HEAD')
+        git('rev-parse', '--verify', 'refs/heads/' + branch)
+        with db:
+            created = db.execute("INSERT OR IGNORE INTO scheduler(id,milestone,mode,wake,branch) VALUES(1,0,'ready',0,?)", (branch,)).rowcount
+            current = db.execute('SELECT branch FROM scheduler').fetchone()[0]
+            if not created and args.branch and branch != current:
+                if db.execute("SELECT 1 FROM jobs WHERE phase!='done'").fetchone():
+                    raise ValueError('Finish or discard the open task before changing the branch')
+                db.execute('UPDATE scheduler SET branch=?', (branch,))
+                record(db, f'Integration branch changed from {current} to {branch}')
+        print(json.dumps(status(db), indent=2))
+        return
+    s = status(db)
+    if action in ('approve', 'reject'):
+        n = milestone(args.target)
+        if n != s['milestone']:
+            raise ValueError(f"The current milestone is M{s['milestone']}")
+        confirm(gate(db, n) if action == 'approve' else f'REJECT M{n}')
+        with db:
+            if action == 'approve':
+                db.execute('INSERT OR REPLACE INTO approvals(milestone,revision) VALUES(?,?)', (n, git('rev-parse', 'HEAD')))
+                db.execute("UPDATE scheduler SET milestone=?,mode='ready',problem=''", (n + 1,))
+                db.execute('DELETE FROM owed')
+            elif s['mode'] != 'blocked':
+                db.execute("UPDATE scheduler SET mode='paused'")
+            record(db, f"Owner {action} M{n} at {git('rev-parse', 'HEAD')}")
+        return
+    if action == 'review':
+        return release_review(db, state, milestone(args.target), args.by)
+    if action == 'discard':
+        row = db.execute("SELECT * FROM jobs WHERE id=? AND phase!='done'", (args.target,)).fetchone()
+        if row is None:
+            raise ValueError('Name an unfinished task')
+        confirm('DISCARD ' + args.target)
+        with db:
+            (state / 'workers' / args.target / 'checkpoint.json').unlink(missing_ok=True)
+            db.execute('DELETE FROM jobs WHERE id=?', (args.target,))
+            record(db, f'Owner discarded the {args.target} candidate. Its work/ branches remain')
+        return
+    if action == 'resume' and s['mode'] == 'blocked':
+        failed = db.execute("SELECT id FROM jobs WHERE phase='working'").fetchone()
+        confirm('RETRY ' + (failed['id'] if failed else 'REVIEW'))
+        with db:
+            db.execute("UPDATE jobs SET attempt=1,errors=0 WHERE phase='working'")
+            db.execute("UPDATE scheduler SET mode='ready',problem='',starts=0")
+            record(db, 'Owner authorized a fresh repair budget')
+    elif action in ('resume', 'start'):
+        with db:
+            db.execute("UPDATE scheduler SET mode='ready' WHERE mode IN ('paused','stopped')")
+    with db:
+        db.execute('UPDATE scheduler SET ticked=?', (time.time(),))
+    try:
+        while tick(db, state):
+            pass
+    except (ValueError, OSError, subprocess.CalledProcessError) as error:
+        # Keep the reason where `status` and `logs` show it. Service output is easy to miss.
+        with db:
+            if db.execute('SELECT problem FROM scheduler').fetchone()[0] != str(error):
+                record(db, 'Cannot run: ' + str(error))
+            db.execute('UPDATE scheduler SET problem=?', (str(error),))
+        raise
+    with db:
+        db.execute("UPDATE scheduler SET problem='' WHERE mode!='blocked'")
+    print(json.dumps(status(db), indent=2))
+
+
+def terminate(signum, _frame):
+    raise SystemExit(128 + signum)
+
+
+if __name__ == '__main__':
+    for name in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(name, terminate)
     try:
         main()
-    except (OSError, ValueError, subprocess.CalledProcessError, sqlite3.Error) as error:
+    except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError, sqlite3.Error) as error:
         sys.exit(str(error))

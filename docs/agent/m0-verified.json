@@ -1,9 +1,0 @@
-{
-  "simulation": "pass",
-  "codex": "pass",
-  "claude": "pass",
-  "recovery": "pass",
-  "gate": "pass",
-  "report": "docs/agent/HANDOFF.md",
-  "live_fixture_commit": "cb63a47fdff8c1b85d62e0c48a6d67ed3a3aea94"
-}

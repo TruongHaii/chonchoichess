@@ -2,7 +2,7 @@ import json
 from pathlib import Path
 import unittest
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 
 
 class PlanTest(unittest.TestCase):
@@ -15,6 +15,7 @@ class PlanTest(unittest.TestCase):
             self.assertLessEqual(set(task['dependencies']), seen)
             self.assertIn(task['owner'], ('codex', 'claude'))
             self.assertTrue(task['acceptance'] and task['verify'] and task['scope'])
+            self.assertTrue(set(task.get('environments', ())) <= {'python', 'npm'} and task.get('environments'))
             milestones.add(task['milestone'])
             seen.add(task['id'])
         self.assertEqual(milestones, {1, 2, 3, 4})

@@ -1,0 +1,173 @@
+"""Validators, limit parsing, sandbox rules and dependency locks."""
+from datetime import datetime, timezone
+import os
+from pathlib import Path
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+
+from support import SOURCE  # noqa: F401  (adds automation/ to the path)
+import processes
+import providers
+import sandbox
+import worker
+
+
+class LimitTest(unittest.TestCase):
+    NOW = datetime(2026, 12, 10, 5, 0, tzinfo=timezone.utc)  # 12:00 in Asia/Saigon
+
+    def test_messages_of_supported_cli_versions(self):
+        for text, seconds in (
+                ("You've hit your session limit · resets 3pm (Asia/Saigon)", 3 * 3600),
+                ("You've hit your session limit · resets 11:30am (Asia/Saigon)", 23.5 * 3600),
+                ("You've hit your weekly limit · resets Dec 14, 9am (Asia/Saigon)", 4 * 86400 - 3 * 3600),
+                ("You've hit your limit", None), ("You've hit your Opus limit", None), ('Usage limit reached', None),
+                ("You’ve hit your usage limit. Try again in 3 hours 5 minutes.", 11100),
+                ('{"type":"usage_limit_reached","resets_in_seconds":420}', 420), ('HTTP 429 Too Many Requests, retry-after: 30', 30),
+                (f'usage_limit_reached "resets_at": {int(self.NOW.timestamp()) + 90}', 90)):
+            with self.subTest(text):
+                self.assertEqual(providers.limit(text, self.NOW), (True, seconds))
+
+    def test_other_errors_are_not_limits(self):
+        for text in ('connection refused', 'context window exceeded', 'diff limit is 200 KB', 'Invalid model'):
+            self.assertEqual(providers.limit(text), (False, None), text)
+
+    def test_answer_parsing(self):
+        good = '{"verdict":"PASS","findings":[]}'
+        self.assertEqual(providers.parse(good, providers.VERDICT)['verdict'], 'PASS')
+        self.assertEqual(providers.parse(f'```json\n{good}\n```', providers.VERDICT)['verdict'], 'PASS')
+        for bad in ('PASS', '[]', '{"verdict":"PASS"}', ''):
+            with self.assertRaises(ValueError):
+                providers.parse(bad, providers.VERDICT)
+
+
+class EditTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.tree = Path(temp.name).resolve()
+
+    def rejected(self, name, content='x', scope=('src', '.env.example')):
+        with self.subTest(name=name, content=content[:12] if content else content), self.assertRaises(worker.Candidate):
+            worker.apply_files(self.tree, {name: content}, list(scope))
+
+    def test_paths(self):
+        for name in ('../x', '/etc/x', 'src/../../x', 'lib/x', '.git/config', 'src/.git/config', 'src/.gitattributes', 'src/.env', 'src/.ENV.local',
+                     'src/secrets.json', 'src/id_ecdsa', 'src/x.pfx', 'src/.pypirc', 'src/a\nb', ''):
+            self.rejected(name)
+        for name in worker.PROTECTED + ('automation/worker.py', 'Automation/worker.py', 'tests/automation/x.py', 'docs/agent/TASKS.json'):
+            self.rejected(name, scope=('automation', 'Automation', 'tests', 'docs', 'scripts', 'lab', 'AGENTS.md', 'CLAUDE.md', '.github'))
+        self.rejected('apps/web/package-lock.json', scope=('apps',))
+        self.rejected('src/missing', None)
+        (self.tree / 'src').mkdir()
+        (self.tree / 'src/link').symlink_to('/tmp')
+        self.rejected('src/link/x')
+
+    def test_credentials(self):
+        a = 'a1B2c3D4e5F6g7H8i9J0'
+        for secret in ('ghp_' + a * 2, 'github_pat_' + a * 2, 'sk-ant-api03-' + a * 2, 'AKIA' + 'ABCDEFGH12345678', 'AIza' + a * 2, 'xoxb-1234567890-' + a,
+                       'npm_' + a * 2, 'postgres://user:hunter2pass@host/db', '-----BEGIN RSA PRIVATE KEY-----'):
+            self.rejected('src/x', f'key = "{secret}"')
+
+    def test_nothing_is_written_when_one_edit_is_invalid(self):
+        with self.assertRaises(worker.Candidate):
+            worker.apply_files(self.tree, {'src/a': '1', 'src/.env': '2'}, ['src'])
+        self.assertFalse((self.tree / 'src').exists())
+
+    def test_valid_edits(self):
+        worker.apply_files(self.tree, {'src/a/b.py': 'x', '.env.example': 'PORT=1'}, ['src', '.env.example'])
+        worker.apply_files(self.tree, {'src/a/b.py': None}, ['src'])
+        self.assertFalse((self.tree / 'src/a/b.py').exists())
+
+
+@unittest.skipUnless(sandbox.supported(), 'macOS sandbox')
+class SandboxTest(unittest.TestCase):
+    def setUp(self):
+        self.box = Path(tempfile.mkdtemp(prefix='lab-test-')).resolve()
+        self.addCleanup(subprocess.run, ['rm', '-rf', str(self.box)])
+        for name in ('work', 'home', 'tmp'):
+            (self.box / name).mkdir()
+
+    def run_code(self, code, **options):
+        status, out, err = sandbox.execute([sys.executable, '-c', code], self.box / 'work', self.box, timeout=20, **options)
+        return status, out + err
+
+    def denied(self, code, **options):
+        status, output = self.run_code(code, **options)
+        self.assertNotEqual(status, 0, output)
+        self.assertRegex(output, 'PermissionError|Operation not permitted|not permitted')
+
+    def test_filesystem(self):
+        self.assertEqual(self.run_code("open('a','w').write('x'); open('/dev/null','w').write('x')")[0], 0)
+        self.denied(f"import os; os.listdir({str(Path.home())!r})")
+        self.denied(f"open({str(Path.home() / 'lab-escape')!r}, 'w')")
+        outside = Path(tempfile.mkdtemp()).resolve()
+        (outside / 'state').write_text('s')
+        self.denied(f"open({str(outside / 'state')!r}, 'a')")
+        self.denied(f"open({str(outside / 'state')!r}).read()", hidden=[outside])
+
+    def test_network_is_loopback_only(self):
+        self.denied("import socket; socket.create_connection(('1.1.1.1', 443), 3)")
+        server = socket.create_server(('127.0.0.1', 0))
+        threading.Thread(target=lambda: server.accept()[0].close(), daemon=True).start()
+        status, output = self.run_code(f"import socket; socket.create_connection(('127.0.0.1', {server.getsockname()[1]}), 3)")
+        self.assertEqual(status, 0, output)
+        server.close()
+
+    def test_process_escape(self):
+        victim = subprocess.Popen(['sleep', '30'])
+        self.denied(f'import os; os.kill({victim.pid}, 9)')
+        self.denied("import subprocess; subprocess.run(['/bin/launchctl', 'list'], check=True)")
+        self.assertIsNone(victim.poll())
+        victim.kill()
+        victim.wait()
+
+    def test_detached_child_stays_confined(self):
+        target = Path.home() / 'lab-escape'
+        self.run_code(f"import subprocess, sys; subprocess.Popen([sys.executable, '-c', 'open({str(target)!r}, \"w\")'], start_new_session=True).wait()")
+        self.assertFalse(target.exists())
+
+
+class ProcessTest(unittest.TestCase):
+    def test_timeout_stops_the_whole_tree(self):
+        with tempfile.TemporaryDirectory() as temp:
+            mark = Path(temp) / 'pid'
+            code = f"import subprocess,time; p=subprocess.Popen(['sleep','60'],start_new_session=True); open({str(mark)!r},'w').write(str(p.pid)); time.sleep(60)"
+            with self.assertRaises(subprocess.TimeoutExpired):
+                processes.run([sys.executable, '-c', code], temp, timeout=2)
+            self.assertEqual(processes.started(int(mark.read_text())), '')
+
+    def test_reaper_ignores_reused_pid(self):
+        with tempfile.TemporaryDirectory() as temp:
+            registry = processes.Registry(Path(temp) / 'child.json')
+            registry.path.write_text('{"pid": %d, "started": "Thu Jan  1 00:00:00 1970"}' % os.getpid())
+            self.assertFalse(registry.reap())
+
+
+@unittest.skipUnless(os.environ.get('LAB_TEST_NETWORK') == '1' and sandbox.supported(), 'needs network: LAB_TEST_NETWORK=1 ./lab test')
+class DependencyTest(unittest.TestCase):
+    def test_locks_are_generated_and_installed_offline_for_tests(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root, cache = (Path(temp) / 'r').resolve(), (Path(temp) / 'c').resolve()
+            (root / 'apps/api').mkdir(parents=True)
+            (root / 'apps/web').mkdir(parents=True)
+            (root / 'apps/api/requirements.in').write_text('pytest==8.4.2\n')
+            (root / 'apps/api/test_it.py').write_text('def test_it(): pass\n')
+            (root / 'apps/web/package.json').write_text('{"name":"x","version":"1.0.0","dependencies":{"chess.js":"1.4.0"},"scripts":{"test":"node -e \\"require(\'chess.js\')\\""}}')
+            for kind in ('python', 'npm'):
+                sandbox.generate_lock(kind, root, cache)
+            self.assertIn('--hash=sha256', (root / 'apps/api/requirements.lock').read_text())
+            git = lambda *a: subprocess.run(['git', '-c', 'user.name=T', '-c', 'user.email=t@example.invalid', *a], cwd=root, check=True, capture_output=True)
+            git('init', '-q')
+            git('add', '.')
+            git('commit', '-qm', 'x')
+            for command, kind in ((['python3', '-m', 'pytest', '-q', 'apps/api/test_it.py'], 'python'), (['npm', '--prefix', 'apps/web', 'run', 'test'], 'npm')):
+                code, output = sandbox.verify(root, 'HEAD', command, [kind], cache, [root])
+                self.assertEqual(code, 0, output)
+
+
+if __name__ == '__main__':
+    unittest.main()

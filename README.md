@@ -4,27 +4,38 @@ Milestone 0 provides a local development coordinator. The product roadmap and re
 
 ## Operate the coordinator
 
-Use a clean dedicated checkout on the intended integration branch. Setup records that branch in the private journal. Requires Python 3.9+, Git with a configured commit identity, Codex CLI with ChatGPT login and Claude Code with a first-party subscription login. Use subscription accounts with additional paid usage turned off. Setup checks the installed commands and login method. No API keys or pip packages are needed for M0.
+Use a clean dedicated checkout. Requires macOS for unattended work (agent-written code runs in the macOS sandbox), Python 3.9+, Git with a commit identity, Codex CLI with ChatGPT login and Claude Code with a subscription login. Turn off additional paid usage on both accounts. No API keys are needed.
 
 | Command | Effect |
 |---|---|
-| `./lab setup` | Check local capabilities and initialize or reopen state. |
-| `./lab start` | Run eligible tasks serially in the foreground until the next gate, cooldown or blocker. |
-| `./lab status` | Display milestone, mode, jobs, attempts and integrated revisions. |
-| `./lab pause` / `./lab stop` | Suspend dispatch at the next checkpoint. The current bounded operation can finish. |
-| `./lab resume` | Continue from saved state. Cooldown deadlines still apply. |
-| `./lab approve N` | Owner reviews evidence for completed milestone N and types APPROVE MN in a terminal. Unlocks the next milestone. |
-| `./lab reject N` | Owner types REJECT MN and records rejection at the current gate. |
-| `./lab logs` | Read the timestamped decision and integration journal. |
-| `./lab test` | Run offline scheduler, worker, manifest and service tests in disposable repositories. |
-| `./lab dev` | Start scripts/dev through sh once the M1 server is delivered. During bootstrap this command reports availability. |
+| `./lab setup [--branch NAME]` | Check the CLIs, create local state and set the integration branch. |
+| `./lab start` / `./lab resume` | Run eligible tasks until the next gate, cooldown or blocker. After a block, type RETRY and the task ID for a fresh repair budget. |
+| `./lab status` / `./lab logs` | Show milestone, mode, the reason for any stall, provider availability, owed reviews and the decision journal. |
+| `./lab pause` / `./lab stop` | Suspend dispatch after the current stage. |
+| `./lab discard TASK` | Owner drops a stuck candidate. Its `work/` branches remain. |
+| `./lab verify N` | Run the milestone checks and write `docs/agent/evidence/mN.json`. Commit the file. |
+| `./lab review N --by codex` | Ask one provider for an independent release review. Commit the updated evidence. |
+| `./lab approve N` / `./lab reject N` | Owner decision in a terminal. Approval needs matching evidence for the committed code. A missing provider review must be accepted by name in the typed phrase. |
+| `./lab test` | Offline tests of the coordinator. `LAB_TEST_NETWORK=1` adds dependency installs and `LAB_TEST_LAUNCHD=1` adds a temporary real service. |
+| `./lab dev` | Start the application (Milestone 1). |
 
-Run setup before enabling unattended execution. To preview the macOS LaunchAgent use `python3 scripts/launch_agent.py print`. The optional `install` and `uninstall` arguments register or remove it for the current login session. It checks every minute, honors persistent pause and stop, and waits at gates. Run `python3 scripts/live_smoke.py` for the disposable real CLI round trip. Each live invocation consumes normal subscription usage.
+### How a task runs
 
-## Recovery and review
+1. The owner of the task proposes file edits in a disposable worktree. Agents have read-only tools. The coordinator validates paths, secrets and scope, and generates lock files.
+2. The exact commit is exported to a temporary folder. Locked dependencies are installed, then verification runs without internet, home folder, keychain or coordinator access.
+3. The counterpart reads the commit and the verification output and returns a structured verdict.
+4. A pass is fast-forwarded. Any defect goes back to the implementer with the reason, at most three times.
 
-Git's common directory contains chess-lab/queue.sqlite, the runner lock and workers/<task>/ checkpoints, worktrees and verified.json evidence. Keep this local directory private. Back up the entire checkout including Git metadata while stopped. A fresh clone starts gated at M0. Running status reports task commits, and git show displays each accepted change. Intermediate branches preserve failed work for diagnosis.
+### When an agent is unavailable
 
-After an interruption, use resume on the same checkout. The coordinator reconciles verified commits and fast-forwards once. Provider limit responses defer the current stage for at least one hour. Automatic retries require periodic service ticks. Three failed attempts block the task. Inspect the task checkpoint, reviewer feedback and failing command before using resume and typing RETRY followed by the task ID to grant a fresh bounded budget. Verification commands run as the local operator. Review the versioned queue and use a dedicated development account for unattended work. Keep diagnostics and provider output out of Git. Worktrees support text edits and review diffs up to 200 KB.
+A usage limit marks only that provider as away until its reset time. The other agent continues from the same checkpoint and covers both roles in separate sessions. Such tasks are listed under `cross_reviews_owed`. When the provider returns, it reviews them before new work starts, and a finding reopens the task. If both are limited, the coordinator sleeps until the first reset. This works the same in both directions.
 
-The release operator integrates reviewed changes into main under section 11 of the spec. Automatic dispatch never pushes, deploys or approves a release.
+### Background service
+
+`python3 scripts/launch_agent.py install` checks every minute, confirms one real tick, and removes itself if that fails. macOS blocks background jobs from Documents, Desktop, Downloads and iCloud, so clone the repository elsewhere first, for example `~/Developer`. `uninstall` removes the service. Errors go to `chess-lab/service.log` inside the Git directory.
+
+### Recovery
+
+State lives in `chess-lab/` inside the Git common directory: the queue, checkpoints and one record of the running child process. After a crash, run `./lab resume`. It stops any leftover agent, then continues from the last finished stage. Three interruptions without a result block the queue. If the integration branch moves during a task, the task restarts on the new base. Tasks completed by hand are listed in `docs/agent/completed.json` and are not repeated.
+
+Dispatch never pushes, deploys, or approves a milestone.
