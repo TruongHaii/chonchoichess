@@ -29,6 +29,12 @@ The first independent review rejected `e3da20f` (`reviews/M0-REVIEW.md`). The co
 - Sleep and reboot recovery of the service have not been tested on a real machine.
 - The older coordinator in `bootstrap/m0` cannot open a queue that this version has upgraded.
 
+## Checkpoint, 2026-12-10 17:30 (Asia/Ho_Chi_Minh)
+
+Both agents are at their usage limits: Codex until about 19:17, Claude until about 19:20. Code is complete up to `6c096f5` and no finding is open. No passing review exists, so M0 is not accepted and PR #2 must not be merged.
+
+M1 was started too early and is paused. The local worktree `../chess-m1` (branch `m1/integration`) holds uncommitted scoring, classification, opening and phase rules with 35 passing tests. Keep it, and continue there after the gate.
+
 ## Next
 
 1. Independent reviews by Claude and by Codex, the latter once its limit resets.
