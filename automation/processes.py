@@ -25,7 +25,7 @@ MAX_ERRORS = 65_536
 
 def environment(extra=None):
     """Positive list: provider keys, base URLs, profiles and routing flags never pass."""
-    base = {k: os.environ[k] for k in ('HOME', 'PATH', 'USER', 'LANG', 'LC_ALL', 'TMPDIR') if k in os.environ}
+    base = {k: os.environ[k] for k in ('HOME', 'PATH', 'USER', 'LANG', 'LC_ALL', 'TMPDIR', 'GIT_CONFIG_GLOBAL', 'GIT_CONFIG_NOSYSTEM') if k in os.environ}
     return {**base, **NO_HOOKS, **(extra or {})}
 
 

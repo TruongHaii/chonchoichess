@@ -4,6 +4,7 @@ Prints one RESULT line per check: pass, fail, or unavailable when that provider 
 """
 from pathlib import Path
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -13,6 +14,9 @@ sys.path.insert(0, str(ROOT / 'automation'))
 import processes
 import providers
 import worker
+
+# The fixtures use no Git settings of the owner, such as commit signing.
+OWN_GIT = dict(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM='1')
 
 TASK = dict(dependencies=[], scope=['src', 'tests'], verify=['python3', '-m', 'unittest', 'discover', '-s', 'tests', '-t', '.'],
             acceptance='src/clamp.py defines clamp(x, lo, hi) that returns x limited to [lo, hi] and raises ValueError when lo > hi. '
@@ -80,6 +84,8 @@ def review(provider):
 
 
 def main():
+    os.environ.update(OWN_GIT)
+    results = {}
     for provider in providers.PROVIDERS:
         for name, check in ((f'live_{provider}_implements', implement), (f'live_{provider}_reviews', review)):
             try:
@@ -91,6 +97,9 @@ def main():
                 result = 'fail'
                 print(f'{provider}: {error}')
             print(f'RESULT {name} {result}', flush=True)
+            results[name] = result
+            if len(sys.argv) > 1:  # a separate file, because printed diagnostics could imitate a result
+                Path(sys.argv[1]).write_text(json.dumps(results))
 
 
 if __name__ == '__main__':

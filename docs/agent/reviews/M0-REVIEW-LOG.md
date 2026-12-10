@@ -20,6 +20,8 @@ The first review is in `M0-REVIEW.md`. Later rounds reviewed the whole coordinat
 | 11, Codex | `7603488` | FAIL, 7 | Git hooks, incomplete digest and evidence rows, keys passed to preflight, gate ignoring reopened tasks, two tests touching owner state |
 | 12 | `315fb5b` | PASS | None |
 | 12, Codex | `315fb5b` | FAIL, 9 | Evidence rows not checked one by one, checks run from an editable checkout, restored evidence, raw diagnostics, Node directly under home, reused PID in the watcher, login flag |
+| 13 | `11acb04` | PASS | None |
+| 13, Codex | `11acb04` | FAIL, 6 | Owed review before the merge, printed text imitating a result, reviews without verified checks, two probes of the owner's session, owner Git settings in fixtures |
 
 ## Refuted
 

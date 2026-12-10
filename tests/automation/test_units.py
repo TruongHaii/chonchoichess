@@ -206,13 +206,15 @@ print('status', status, b'dummy-value' in buffer.raw)'''
         for mode in ('os.O_RDONLY', 'os.O_WRONLY'):
             self.denied(f'import os; os.open({os.ttyname(slave)!r}, {mode} | os.O_NOCTTY)')
 
-    def test_owner_preferences_are_out_of_reach(self):
-        """Only reads the store. Writes are checked in the profile, since a failed test must not change it."""
-        read = ['/usr/bin/defaults', 'read', 'NSGlobalDomain']
-        status, output = sandbox.execute(read, self.box / 'work', self.box)[:2]
-        self.assertTrue(status or not output.strip(), 'preferences were readable')
-        self.assertIn('(deny user-preference-write)', sandbox.profile([self.box]))
+    def test_session_services_are_denied_by_the_profile(self):
+        """Static on purpose: a probe would touch the owner's session if confinement ever broke."""
+        for network in (False, True):
+            rules = sandbox.profile([self.box], network=network)
+            for rule in ('user-preference-read', 'user-preference-write', 'lsopen', 'job-creation', 'mach-lookup', 'appleevent-send'):
+                self.assertIn(f'(deny {rule})', rules)
+            self.assertNotIn('cfprefsd', rules)
 
+    @unittest.skipUnless(os.environ.get('LAB_TEST_LAUNCHD') == '1', 'uses the login session: LAB_TEST_LAUNCHD=1')
     def test_launch_services_cannot_start_anything_outside(self):
         outside = Path(tempfile.mkdtemp()).resolve() / 'escaped'
         script = self.box / 'work/run.command'

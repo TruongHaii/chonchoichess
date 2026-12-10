@@ -42,6 +42,11 @@ def store(root, milestone, revision, **changes):
     return data
 
 
+def seen(data):
+    """Identity of the check results. A review counts only for the results its reviewer was shown."""
+    return hashlib.sha256(json.dumps(data.get('checks', {}), sort_keys=True).encode()).hexdigest()
+
+
 def same_code(root, revision):
     try:
         return bool(revision) and digest(root, revision) == digest(root)
@@ -69,6 +74,7 @@ def problems(root, milestone, required):
     reviews = data.get('reviews', {})
     found += [f'{name} review: {row["verdict"]}' for name, row in reviews.items() if row['verdict'] != 'PASS']
     found += [f'{name} review is for different code' for name, row in reviews.items() if not same_code(root, row.get('revision'))]
+    found += [f'{name} review has not seen the current checks' for name, row in reviews.items() if row.get('checks') != seen(data)]
     missing = [name for name in ('codex', 'claude') if name not in reviews]
     if len(missing) == 2:
         found.append('no independent review of this code')

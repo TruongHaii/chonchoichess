@@ -144,7 +144,7 @@ def counted(db):
 
 def settle_owed(db, state, online):
     """A returning provider reviews what was accepted without it. Findings reopen the task."""
-    row = next((r for r in db.execute('SELECT * FROM owed ORDER BY rowid') if r['reviewer'] in online), None)
+    row = next((r for r in db.execute("SELECT * FROM owed WHERE task IN (SELECT id FROM jobs WHERE phase='done') ORDER BY rowid") if r['reviewer'] in online), None)
     if row is None:
         return False
     task = next(t for t in tasks() if t['id'] == row['task'])
@@ -322,14 +322,15 @@ def collect(n, state, head, tree, registry):
         return outcome(code, out + err, command=' '.join(command), seconds=round(time.time() - begin), revision=head)
     evidence.store(ROOT, n, head, checks=dict(tests=check(['./lab', 'test'])))
     if n == 0:
-        code, out, err = processes.run([sys.executable, 'automation/live_smoke.py'], tree, timeout=5400, registry=registry)
+        report = state / 'live-results.json'
+        report.unlink(missing_ok=True)
+        code, out, err = processes.run([sys.executable, 'automation/live_smoke.py', str(report)], tree, timeout=5400, registry=registry)
         print(worker.redact(out + err))
         names = [name for name in CHECKS[0] if name.startswith('live_')]
-        found = dict(re.findall(r'^RESULT (live_\w+) (pass|fail|unavailable)', out, re.M))
+        found = json.loads(report.read_text()) if report.exists() else {}
         # A crashed or incomplete run fails every check it did not report.
-        # Only the result lines are kept. Provider diagnostics can quote prompts and do not belong in Git.
-        kept = '\n'.join(re.findall(r'^RESULT .*', out, re.M))
-        live = {k: {**outcome(code, kept, command='automation/live_smoke.py', revision=head),
+        # Output is not kept. Provider diagnostics can quote prompts and do not belong in Git.
+        live = {k: {**outcome(code, '', command='automation/live_smoke.py', revision=head),
                     'result': 'fail' if code else found.get(k, 'fail')} for k in names}
         for name, row in live.items():
             if row['result'] == 'unavailable':
@@ -353,18 +354,22 @@ def release_review(db, state, n, provider):
         raise ValueError('Name the reviewer: codex or claude')
     scope = ('the development coordinator in automation/, tests/automation/, automation/launch_agent.py and lab'
              if n == 0 else f'milestone {n} of CHESS_POSITION_LAB_MASTER_SPEC.md')
+    head, data = git('rev-parse', 'HEAD'), evidence.load(ROOT, n)
+    checks = data.get('checks', {}) if data.get('digest') == evidence.digest(ROOT) else {}
+    if unproven(n).exists() or any(checks.get(name, {}).get('result') not in ('pass', 'unavailable') for name in required(n)):
+        raise ValueError(f'The reviewer needs passing checks of this code. Run ./lab verify {n} and commit the evidence first')
     directory = state / 'workers' / f'release-{n}'
     directory.mkdir(parents=True, exist_ok=True)
-    head = git('rev-parse', 'HEAD')
     try:
         answer = worker.review(ROOT, directory, head, head, f'This is a release review of {scope}. Read that code directly. '
                                'The diff is empty by design. Previous findings are in docs/agent/reviews. Findings recorded there as refuted or '
-                               'accepted were decided with evidence: raise one again only if that reasoning is wrong, and say why.', provider, processes.Registry(state / 'child.json'))
+                               'accepted were decided with evidence: raise one again only if that reasoning is wrong, and say why. '
+                               f'The coordinator verified this commit on this machine with these results:\n{json.dumps(checks, indent=1)}\n', provider, processes.Registry(state / 'child.json'))
     except Quota as error:
         with db:
             provider_limited(db, error)
         raise ValueError(str(error)) from error
-    evidence.store(ROOT, n, head, reviews={provider: dict(answer, revision=head)})
+    evidence.store(ROOT, n, head, reviews={provider: dict(answer, revision=head, checks=evidence.seen(data))})
     print(json.dumps(answer, indent=2))
 
 

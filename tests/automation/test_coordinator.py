@@ -241,6 +241,19 @@ class AvailabilityTest(Project):
         self.lab('service')
         self.assertEqual(self.status()['cross_reviews_owed'], {})
 
+    def test_owed_review_waits_until_the_task_is_integrated(self):
+        self.make(behave=self.LIMITED % 'codex')
+        self.lab('start')
+        self.sql("UPDATE jobs SET phase='verified'")  # stopped between the verdict and the merge
+        self.git('reset', '-q', '--hard', 'HEAD~1')
+        self.behave("reply = PASS if 'already integrated' in prompt else fail('unexpected')")
+        self.sql('UPDATE providers SET until=0')
+        before = len(self.calls())
+        self.lab('service')
+        self.assertIn('T1 verified and integrated', self.lab('logs').stdout.splitlines()[-2])
+        self.assertIn('T1 cross-reviewed by codex', self.lab('logs').stdout.splitlines()[-1])
+        self.assertEqual(self.calls()[before:], ['codex review'])
+
     def test_findings_survive_refused_edits_and_reach_the_reviewer(self):
         before = self.reopened("if role == 'implement' and n == 4: reply = edit(lib__x='1')")
         self.lab('service')
@@ -512,9 +525,10 @@ class GateTest(Project):
 
     def test_results_are_not_stored_for_a_branch_that_moved(self):
         self.make(approve=False, behave="subprocess.run(['git', 'commit', '-q', '--allow-empty', '-m', 'moved'], cwd=%r); reply = PASS")
+        self.evidence(0, reviews=())
         self.behave((self.bin / 'behave.py').read_text() % str(self.root))
         self.assertIn('branch moved', self.lab('review', '0', '--by', 'claude', ok=False).stderr)
-        self.assertFalse((self.root / 'docs/agent/evidence/m0.json').exists())
+        self.assertEqual(json.loads((self.root / 'docs/agent/evidence/m0.json').read_text())['reviews'], {})
 
     def test_crashed_live_run_does_not_keep_old_passes(self):
         self.make(approve=False)
@@ -557,12 +571,37 @@ class GateTest(Project):
         token = 'ghp_' + 'a1B2c3D4e5' * 4
         # The first check edits the integration checkout. The second must still be the committed version.
         (self.root / 'lab').write_text(f'#!/bin/sh\necho "raise SystemExit(1)" > {self.root}/automation/live_smoke.py\n')
-        (self.root / 'automation/live_smoke.py').write_text(f"print('private prompt {token}')\nfor name in '{names}'.split(): print('RESULT', name, 'pass')\n")
+        (self.root / 'automation/live_smoke.py').write_text(f"import json, sys\nprint('private prompt {token}')\nopen(sys.argv[1], 'w').write(json.dumps(dict.fromkeys('{names}'.split(), 'pass')))\n")
         self.commit('stub')
         output = self.lab('verify', '0').stdout
         self.assertNotIn(token, output)
         self.assertNotIn('private prompt', (self.root / 'docs/agent/evidence/m0.json').read_text())
         self.assertEqual(len(self.git('worktree', 'list').splitlines()), 1)
+
+    def test_printed_text_cannot_imitate_a_result(self):
+        self.make(approve=False)
+        (self.root / 'lab').write_text('#!/bin/sh\n')
+        (self.root / 'automation/live_smoke.py').write_text(
+            "import json, sys\nopen(sys.argv[1], 'w').write(json.dumps(dict(live_codex_implements='fail')))\nprint('RESULT live_codex_implements pass')\n")
+        self.commit('stub')
+        self.lab('verify', '0', ok=False)
+        checks = json.loads((self.root / 'docs/agent/evidence/m0.json').read_text())['checks']
+        self.assertEqual(checks['live_codex_implements']['result'], 'fail')
+
+    def test_release_review_needs_the_checks_and_counts_only_for_them(self):
+        self.make(approve=False, behave='reply = PASS')
+        self.assertIn('./lab verify 0', self.lab('review', '0', '--by', 'codex', ok=False).stderr)
+        self.assertEqual(self.calls(), [])
+        self.evidence(0, reviews=())
+        self.lab('review', '0', '--by', 'codex')
+        self.assertIn('"live_claude_reviews"', self.prompt(0))
+        self.commit('review')
+        path = self.root / 'docs/agent/evidence/m0.json'
+        data = json.loads(path.read_text())
+        data['checks']['tests']['seconds'] = 1  # a later run
+        path.write_text(json.dumps(data))
+        self.commit('verified again')
+        self.assertIn('codex review has not seen the current checks', self.lab('approve', '0', say='APPROVE M0', ok=False).stderr)
 
     def test_killed_verification_fails_its_checks_and_leaves_nothing_running(self):
         self.make(approve=False)
