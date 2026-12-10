@@ -350,11 +350,8 @@ def collect(n, state, head, registry):
         found = json.loads(report.read_text()) if report.exists() else {}
         # A crashed or incomplete run fails every check it did not report.
         # Output is not kept. Provider diagnostics can quote prompts and do not belong in Git.
-        live = {k: {**outcome(code, '', command='automation/live_smoke.py', revision=head),
-                    'result': 'fail' if code else found.get(k, 'fail')} for k in names}
-        for name, row in live.items():
-            if row['result'] == 'unavailable':
-                row['provider'] = next(p for p in PROVIDERS if p in name)
+        missing = dict(result='fail')
+        live = {k: {**outcome(code, '', command='automation/live_smoke.py', revision=head), **(missing if code else found.get(k, missing))} for k in names}
         return evidence.store(ROOT, 0, head, checks=live)
     else:
         # This script and its tests are agent-writable, so they get the same confinement as a candidate.
@@ -381,6 +378,7 @@ def release_review(db, state, n, provider):
         raise ValueError(f'The reviewer needs passing checks of this code ({found[0]}). Run ./lab verify {n} and commit the evidence first')
     directory = state / 'workers' / f'release-{n}'
     directory.mkdir(parents=True, exist_ok=True)
+    marker = rejected(n, provider)  # named before the review, so it belongs to the reviewed code even if HEAD moves
     try:
         answer = worker.review(ROOT, directory, head, head, f'This is a release review of {scope}. Read that code directly. '
                                'The diff is empty by design. Previous findings are in docs/agent/reviews. Findings recorded there as refuted or '
@@ -390,7 +388,6 @@ def release_review(db, state, n, provider):
         with db:
             provider_limited(db, error)
         raise ValueError(str(error)) from error
-    marker = rejected(n, provider)
     if answer['verdict'] == 'PASS':
         marker.unlink(missing_ok=True)
     else:

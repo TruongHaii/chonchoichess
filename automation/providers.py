@@ -4,6 +4,7 @@ import json
 import math
 from pathlib import Path
 import re
+import subprocess
 import tempfile
 from zoneinfo import ZoneInfo
 
@@ -125,12 +126,16 @@ def codex_errors(events):
 
 
 def available(name, cwd):
-    if name == 'claude':
-        code, out, _ = run(['claude', 'auth', 'status'], cwd, timeout=30)
-        auth = json.loads(out) if not code else {}
-        return bool(auth.get('loggedIn') and auth.get('authMethod') == 'claude.ai' and auth.get('apiProvider') == 'firstParty')
-    code, out, err = run(['codex', 'login', 'status'], cwd, timeout=30)
-    return not code and 'Logged in using ChatGPT' in out + err
+    """A CLI that is missing, broken or logged out is unavailable, so the counterpart takes over."""
+    try:
+        if name == 'claude':
+            code, out, _ = run(['claude', 'auth', 'status'], cwd, timeout=30)
+            auth = json.loads(out) if not code else {}
+            return bool(auth.get('loggedIn') and auth.get('authMethod') == 'claude.ai' and auth.get('apiProvider') == 'firstParty')
+        code, out, err = run(['codex', 'login', 'status'], cwd, timeout=30)
+        return not code and 'Logged in using ChatGPT' in out + err
+    except (OSError, ValueError, AttributeError, subprocess.SubprocessError):
+        return False
 
 
 def invoke(name, cwd, prompt, shape, registry=None, timeout=1800):
@@ -139,7 +144,7 @@ def invoke(name, cwd, prompt, shape, registry=None, timeout=1800):
         raise ValueError('unknown provider')
     if not available(name, cwd):
         # The counterpart takes over, and the login is checked again later.
-        raise Quota(name, reason='needs its subscription login')
+        raise Quota(name, reason='is not installed or needs its subscription login')
     prompt = READING[name] + prompt
     if name == 'claude':
         code, raw, errors = run(

@@ -1,4 +1,7 @@
 """The live checks decide gate evidence, so their own logic is tested with stand-in providers."""
+import subprocess
+import sys
+import tempfile
 import unittest
 from unittest import mock
 
@@ -29,9 +32,21 @@ class LiveSmokeTest(unittest.TestCase):
 
     def test_repairs_continue_while_the_counterpart_is_limited(self):
         done = dict(candidate='a' * 40, reviewer='claude')
-        result, calls = self.implements(providers.Quota('codex', 60), worker.Candidate('finding'), worker.Candidate('finding'), done)
-        self.assertTrue(result)
-        self.assertEqual(calls, [(1, providers.PROVIDERS), (1, ('claude',)), (2, ('claude',)), (3, ('claude',))])
+        effects = providers.Quota('codex', 60), worker.Candidate('finding'), worker.Candidate('finding'), done
+        with mock.patch.object(worker, 'execute', side_effect=effects) as run, mock.patch('builtins.print'):
+            with self.assertRaises(providers.Quota) as caught:  # self-reviewed, so not a cross-provider pass
+                live_smoke.implement('claude')
+        self.assertEqual(caught.exception.provider, 'codex')
+        self.assertEqual([call.args[3:] for call in run.call_args_list], [(1, providers.PROVIDERS), (1, ('claude',)), (2, ('claude',)), (3, ('claude',))])
+
+    def test_fixture_tests_are_regular_packages(self):
+        with tempfile.TemporaryDirectory() as temp:
+            repo, _, _ = live_smoke.fixture(temp, live_smoke.GOOD)
+            self.assertTrue((repo / 'src/__init__.py').exists() and (repo / 'tests/__init__.py').exists())
+            subprocess.run([sys.executable, *live_smoke.TASK['verify'][1:]], cwd=repo, check=True, capture_output=True)
+
+    def test_round_trip_passes_with_both_agents(self):
+        self.assertTrue(self.implements(dict(candidate='a' * 40, reviewer='codex'))[0])
 
     def test_repairs_are_bounded(self):
         self.assertFalse(self.implements(*[worker.Candidate('finding')] * 3)[0])

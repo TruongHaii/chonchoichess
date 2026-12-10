@@ -1,6 +1,6 @@
 """Exercise the real subscription CLIs on disposable repositories. Uses normal quota.
 
-Prints one RESULT line per check: pass, fail, or unavailable when that provider is limited.
+Prints one RESULT line per check: pass, fail, or unavailable when a provider it needs is limited.
 """
 from pathlib import Path
 import json
@@ -37,6 +37,9 @@ def fixture(folder, files=None):
     git('config', 'user.name', 'Bootstrap Fixture')
     git('config', 'user.email', 'fixture@example.invalid')
     (repo / 'CHESS_POSITION_LAB_MASTER_SPEC.md').write_text('Disposable integration fixture. Fulfill only the assigned task.\n')
+    for name in ('src', 'tests'):  # unittest before Python 3.13 finds tests only in regular packages
+        (repo / name).mkdir()
+        (repo / name / '__init__.py').touch()
     git('add', '.')
     git('commit', '-qm', 'fixture')
     base = git('rev-parse', 'HEAD')
@@ -51,20 +54,22 @@ def implement(provider):
     with tempfile.TemporaryDirectory(prefix='chess-live-') as temp:
         repo, _, _ = fixture(temp)
         state = repo / '.git/chess-lab'
-        attempt, online = 1, providers.PROVIDERS
+        attempt, online, away = 1, providers.PROVIDERS, None
         while attempt <= 3:
             try:
                 point = worker.execute(repo, dict(TASK, id='M0-live', owner=provider), state, attempt, online)
             except providers.Quota as error:
                 if error.provider == provider:
                     raise
-                online = (provider,)  # the counterpart is away: the same provider reviews in a fresh session
+                online, away = (provider,), error  # the same provider reviews in a fresh session
                 continue
             except RuntimeError as error:
                 print(f'{provider} attempt {attempt}: {str(error)[:400]}', flush=True)
                 attempt += 1
                 continue
             print(f"{provider} implemented {point['candidate'][:12]} on attempt {attempt}. Reviewed by {point['reviewer']}", flush=True)
+            if away:
+                raise away  # the fallback works, but this was no cross-provider round trip
             return True
     return False
 
@@ -89,15 +94,15 @@ def main():
     for provider in providers.PROVIDERS:
         for name, check in ((f'live_{provider}_implements', implement), (f'live_{provider}_reviews', review)):
             try:
-                result = 'pass' if check(provider) else 'fail'
+                row = dict(result='pass' if check(provider) else 'fail')
             except providers.Quota as error:
-                result = 'unavailable'
+                row = dict(result='unavailable', provider=error.provider)
                 print(f'{error}. Retry after {error.retry_after} seconds')
             except (RuntimeError, OSError, ValueError, subprocess.SubprocessError) as error:
-                result = 'fail'
+                row = dict(result='fail')
                 print(f'{provider}: {error}')
-            print(f'RESULT {name} {result}', flush=True)
-            results[name] = result
+            print(f"RESULT {name} {row['result']}", flush=True)
+            results[name] = row
             if len(sys.argv) > 1:  # a separate file, because printed diagnostics could imitate a result
                 Path(sys.argv[1]).write_text(json.dumps(results))
 

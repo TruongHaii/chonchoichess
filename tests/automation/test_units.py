@@ -140,7 +140,8 @@ class SandboxTest(unittest.TestCase):
         self.denied(f"open({str(outside / 'state')!r}).read()", hidden=[outside])
 
     def test_network_is_loopback_only(self):
-        self.denied("import socket; socket.create_connection(('192.0.2.1', 443), 3)")
+        # Connecting a datagram socket asks for the same permission and never sends anything.
+        self.denied("import socket; socket.socket(socket.AF_INET, socket.SOCK_DGRAM).connect(('192.0.2.1', 443))")
         server = socket.create_server(('127.0.0.1', 0))
         threading.Thread(target=lambda: server.accept()[0].close(), daemon=True).start()
         status, output = self.run_code(f"import socket; socket.create_connection(('127.0.0.1', {server.getsockname()[1]}), 3)")
@@ -252,6 +253,22 @@ print('status', services.LSOpenCFURLRef(make(None, path, len(path), False), None
         self.assertFalse((outside / 'escape').exists())
 
 
+class AvailableTest(unittest.TestCase):
+    """PATH holds the stand-ins and system tools only, so a real CLI can never be reached."""
+
+    def test_missing_or_broken_cli_is_unavailable(self):
+        with tempfile.TemporaryDirectory() as temp, mock.patch.dict(os.environ, PATH=f'{temp}:/usr/bin:/bin'):
+            for script in (None, '#!/nonexistent/interpreter\n', '#!/bin/sh\necho garbage\n', '#!/bin/sh\necho []\n'):
+                for name in providers.PROVIDERS:
+                    with self.subTest(script=script, name=name):
+                        if script:
+                            (Path(temp) / name).write_text(script)
+                            (Path(temp) / name).chmod(0o755)
+                        self.assertFalse(providers.available(name, temp))
+                        with self.assertRaises(providers.Quota):  # the error that makes the counterpart take over
+                            providers.invoke(name, temp, 'prompt', {})
+
+
 class RuntimeRootTest(unittest.TestCase):
     def test_interpreter_under_home_does_not_open_home(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -265,6 +282,15 @@ class RuntimeRootTest(unittest.TestCase):
                     roots = sandbox.runtime_roots()
                 self.assertNotIn(home, roots)
                 self.assertEqual(node.parents[1] in roots, opened)
+
+
+    def test_linked_browser_cache_does_not_open_home(self):
+        with tempfile.TemporaryDirectory() as temp:
+            home = Path(temp).resolve() / 'home'
+            (home / 'Library/Caches').mkdir(parents=True)
+            (home / 'Library/Caches/ms-playwright').symlink_to(home)
+            with mock.patch.dict(os.environ, HOME=str(home)):
+                self.assertFalse({home, home / 'Library/Caches/ms-playwright'} & sandbox.runtime_roots())
 
 
 class PlainFileTest(unittest.TestCase):
@@ -375,7 +401,8 @@ class ProcessTest(unittest.TestCase):
         member = int(leader.stdout.readline())
         leader.stdout.close()
         leader.wait()
-        self.addCleanup(processes.kill, [member])
+        born = processes.started(member)
+        self.addCleanup(lambda: processes.started(member) == born and processes.kill([member]))
         with tempfile.TemporaryDirectory() as temp:
             registry = processes.Registry(Path(temp) / 'child.json')
             for record in ({'pid': os.getpid(), 'started': old}, {'pid': leader.pid, 'started': old}, {'marker': 'none', 'seen': {str(leader.pid): old, str(member): old}}):

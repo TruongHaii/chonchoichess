@@ -250,7 +250,7 @@ class AvailabilityTest(Project):
         self.assertIn('T1', status['completed'])
         self.assertEqual(self.calls(), ['claude implement', 'claude review'])
         self.assertEqual(status['cross_reviews_owed'], {'T1': 'codex'})
-        self.assertIn('codex needs its subscription login', self.lab('logs').stdout)
+        self.assertIn('codex is not installed or needs its subscription login', self.lab('logs').stdout)
         (self.bin / 'codex').write_text(fake)
         self.sql('UPDATE providers SET until=0')
         self.lab('service')
@@ -560,6 +560,22 @@ class GateTest(Project):
         self.assertIn('branch moved', self.lab('review', '0', '--by', 'claude', ok=False).stderr)
         self.assertEqual(json.loads((self.root / 'docs/agent/evidence/m0.json').read_text())['reviews'], {})
 
+    def test_verdict_on_old_code_keeps_the_rejection_of_new_code(self):
+        """HEAD moves during the review. The PASS belongs to the code the reviewer read."""
+        self.make(approve=False, behave="reply = fail('defect')")
+        old = self.git('rev-parse', 'HEAD')
+        (self.root / 'README.md').write_text('new code')
+        self.commit('new code')
+        self.evidence(0)
+        new = self.git('rev-parse', 'HEAD')
+        self.lab('review', '0', '--by', 'codex')
+        self.git('checkout', '--', '.')
+        self.git('reset', '-q', '--hard', old)
+        self.evidence(0)
+        self.behave(f"subprocess.run(['git', 'reset', '-q', '--hard', {new!r}], cwd={str(self.root)!r}); reply = PASS")
+        self.assertIn('branch moved', self.lab('review', '0', '--by', 'codex', ok=False).stderr)
+        self.assertIn('review of this code by codex did not pass', self.lab('approve', '0', say='APPROVE M0', ok=False).stderr)
+
     def test_crashed_live_run_does_not_keep_old_passes(self):
         self.make(approve=False)
         self.evidence(0)
@@ -607,7 +623,7 @@ class GateTest(Project):
         self.make(approve=False)
         (self.root / 'lab').write_text('#!/bin/sh\necho "raise SystemExit(1)" > automation/live_smoke.py\n')
         names = [n for n in ('live_codex_implements', 'live_claude_implements', 'live_codex_reviews', 'live_claude_reviews')]
-        (self.root / 'automation/live_smoke.py').write_text(f"import json, sys\nopen(sys.argv[1], 'w').write(json.dumps(dict.fromkeys({names!r}, 'pass')))\n")
+        (self.root / 'automation/live_smoke.py').write_text(f"import json, sys\nopen(sys.argv[1], 'w').write(json.dumps(dict.fromkeys({names!r}, dict(result='pass'))))\n")
         self.commit('stub')
         self.lab('verify', '0')
 
@@ -617,7 +633,7 @@ class GateTest(Project):
         token = 'ghp_' + 'a1B2c3D4e5' * 4
         # The first check edits the integration checkout. The second must still be the committed version.
         (self.root / 'lab').write_text(f'#!/bin/sh\necho "raise SystemExit(1)" > {self.root}/automation/live_smoke.py\n')
-        (self.root / 'automation/live_smoke.py').write_text(f"import json, sys\nprint('private prompt {token}')\nopen(sys.argv[1], 'w').write(json.dumps(dict.fromkeys('{names}'.split(), 'pass')))\n")
+        (self.root / 'automation/live_smoke.py').write_text(f"import json, sys\nprint('private prompt {token}')\nopen(sys.argv[1], 'w').write(json.dumps(dict.fromkeys('{names}'.split(), dict(result='pass'))))\n")
         self.commit('stub')
         output = self.lab('verify', '0').stdout
         self.assertNotIn(token, output)
@@ -628,7 +644,7 @@ class GateTest(Project):
         self.make(approve=False)
         (self.root / 'lab').write_text('#!/bin/sh\n')
         (self.root / 'automation/live_smoke.py').write_text(
-            "import json, sys\nopen(sys.argv[1], 'w').write(json.dumps(dict(live_codex_implements='fail')))\nprint('RESULT live_codex_implements pass')\n")
+            "import json, sys\nopen(sys.argv[1], 'w').write(json.dumps(dict(live_codex_implements=dict(result='fail'))))\nprint('RESULT live_codex_implements pass')\n")
         self.commit('stub')
         self.lab('verify', '0', ok=False)
         checks = json.loads((self.root / 'docs/agent/evidence/m0.json').read_text())['checks']
