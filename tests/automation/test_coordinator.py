@@ -241,6 +241,36 @@ class AvailabilityTest(Project):
         self.lab('service')
         self.assertEqual(self.status()['cross_reviews_owed'], {})
 
+    def test_logged_out_agent_is_covered_like_a_limited_one(self):
+        self.make()
+        fake = (self.bin / 'codex').read_text()
+        (self.bin / 'codex').write_text(fake.replace('Logged in using ChatGPT', 'Not logged in'))
+        self.lab('start')
+        status = self.status()
+        self.assertIn('T1', status['completed'])
+        self.assertEqual(self.calls(), ['claude implement', 'claude review'])
+        self.assertEqual(status['cross_reviews_owed'], {'T1': 'codex'})
+        self.assertIn('codex needs its subscription login', self.lab('logs').stdout)
+        (self.bin / 'codex').write_text(fake)
+        self.sql('UPDATE providers SET until=0')
+        self.lab('service')
+        self.assertEqual(self.status()['cross_reviews_owed'], {})
+
+    def test_late_rejections_are_bounded(self):
+        self.make(behave=self.LIMITED % 'codex')
+        self.lab('start')
+        for round_ in range(1, 4):
+            self.assertEqual(self.status()['mode'], 'ready', round_)
+            # Codex rejects the integrated commit, then is limited again, so Claude repairs and accepts alone.
+            self.behave("late = 'already integrated' in prompt; code = int(me == 'codex' and not late)\n"
+                        "reply = 'usage limit reached' if code else fail('late-defect') if late else PASS if role == 'review' else edit(src__answer=str(n))")
+            self.sql('UPDATE providers SET until=0')
+            self.lab('service')
+        self.assertEqual(self.status()['mode'], 'blocked')
+        self.assertIn('reopened 3 times', self.status()['problem'])
+        self.lab('resume', say='RETRY T1')
+        self.assertEqual(self.job()['reopened'], 0)
+
     def test_owed_review_waits_until_the_task_is_integrated(self):
         self.make(behave=self.LIMITED % 'codex')
         self.lab('start')
@@ -621,6 +651,17 @@ class GateTest(Project):
         path.write_text(json.dumps(data))
         self.commit('verified again')
         self.assertIn('codex review has not seen the current checks', self.lab('approve', '0', say='APPROVE M0', ok=False).stderr)
+
+    def test_restored_evidence_does_not_undo_a_failed_review(self):
+        self.make(approve=False, behave="reply = fail('defect')")
+        self.evidence(0)
+        self.lab('review', '0', '--by', 'codex')
+        self.git('checkout', '--', '.')
+        self.assertIn('review of this code by codex did not pass', self.lab('approve', '0', say='APPROVE M0', ok=False).stderr)
+        self.behave('reply = PASS')
+        self.lab('review', '0', '--by', 'codex')
+        self.commit('review')
+        self.lab('approve', '0', say='APPROVE M0')
 
     def test_killed_verification_fails_its_checks_and_leaves_nothing_running(self):
         self.make(approve=False)

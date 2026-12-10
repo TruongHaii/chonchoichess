@@ -140,7 +140,7 @@ class SandboxTest(unittest.TestCase):
         self.denied(f"open({str(outside / 'state')!r}).read()", hidden=[outside])
 
     def test_network_is_loopback_only(self):
-        self.denied("import socket; socket.create_connection(('1.1.1.1', 443), 3)")
+        self.denied("import socket; socket.create_connection(('192.0.2.1', 443), 3)")
         server = socket.create_server(('127.0.0.1', 0))
         threading.Thread(target=lambda: server.accept()[0].close(), daemon=True).start()
         status, output = self.run_code(f"import socket; socket.create_connection(('127.0.0.1', {server.getsockname()[1]}), 3)")

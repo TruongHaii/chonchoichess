@@ -22,6 +22,7 @@ import worker
 ROOT = Path(__file__).resolve().parents[1]
 MAX_ATTEMPTS = 3       # rejected candidates
 MAX_PROVIDER_ERRORS = 3  # consecutive CLI failures that are not limits
+MAX_REOPENED = 3       # late rejections of one integrated task
 MAX_CRASHES = 3        # runs that never reported a result
 MAX_LIMITS = 12          # consecutive limits of one provider without a single answer
 CHECKS = {0: ('tests', 'live_codex_implements', 'live_claude_implements', 'live_codex_reviews', 'live_claude_reviews')}
@@ -57,7 +58,7 @@ def database(state):
     CREATE TABLE IF NOT EXISTS providers(name TEXT PRIMARY KEY, until REAL NOT NULL DEFAULT 0, strikes INTEGER NOT NULL DEFAULT 0);
     CREATE TABLE IF NOT EXISTS owed(task TEXT PRIMARY KEY, base TEXT, revision TEXT, reviewer TEXT);
     """)
-    for table, column, kind in (('scheduler', 'starts', 'INTEGER NOT NULL DEFAULT 0'), ('jobs', 'errors', 'INTEGER NOT NULL DEFAULT 0'),
+    for table, column, kind in (('scheduler', 'starts', 'INTEGER NOT NULL DEFAULT 0'), ('jobs', 'errors', 'INTEGER NOT NULL DEFAULT 0'), ('jobs', 'reopened', 'INTEGER NOT NULL DEFAULT 0'),
                                 ('owed', 'errors', 'INTEGER NOT NULL DEFAULT 0'),
                                 ('scheduler', 'problem', "TEXT NOT NULL DEFAULT ''"), ('scheduler', 'ticked', 'REAL NOT NULL DEFAULT 0')):
         if column not in {row['name'] for row in db.execute(f'PRAGMA table_info({table})')}:
@@ -116,9 +117,9 @@ def provider_limited(db, error):
     wait = error.retry_after if error.retry_after is not None else DEFAULT_WAIT * min(2 ** row['strikes'], 6)
     wait = min(max(wait + 60, 120), MAX_WAIT)
     db.execute('UPDATE providers SET until=?,strikes=strikes+1 WHERE name=?', (time.time() + wait, error.provider))
-    record(db, f'{error.provider} is limited for {round(wait / 60)} minutes')
+    record(db, f'{error}. Next try in {round(wait / 60)} minutes')
     if row['strikes'] + 1 >= MAX_LIMITS:
-        block(db, f'{error.provider} reported a limit {MAX_LIMITS} times in a row')
+        block(db, f'{error}, {MAX_LIMITS} times in a row')
         db.execute('UPDATE providers SET strikes=0 WHERE name=?', (error.provider,))
 
 
@@ -162,9 +163,12 @@ def settle_owed(db, state, online):
         if answer['verdict'] == 'PASS':
             record(db, f"{row['task']} cross-reviewed by {row['reviewer']}")
         else:
-            db.execute("UPDATE jobs SET phase='working',attempt=1,errors=0,base=?,candidate=NULL WHERE id=?", (git('rev-parse', 'HEAD'), row['task']))
+            db.execute("UPDATE jobs SET phase='working',attempt=1,errors=0,reopened=reopened+1,base=?,candidate=NULL WHERE id=?", (git('rev-parse', 'HEAD'), row['task']))
             worker.save(directory / 'checkpoint.json', dict(late='- ' + '\n- '.join(answer['findings'])))
             record(db, f"{row['task']} reopened by late {row['reviewer']} review")
+            # Each reopening grants a fresh repair budget, so the number of reopenings is bounded too.
+            if db.execute('SELECT reopened FROM jobs WHERE id=?', (row['task'],)).fetchone()[0] >= MAX_REOPENED:
+                block(db, f"{row['task']} was reopened {MAX_REOPENED} times by late reviews")
     return True
 
 
@@ -272,11 +276,18 @@ def gate(db, n):
     # Restoring an older evidence file does not undo a later run of the same code that failed or never ended.
     if unproven(n).exists():
         raise ValueError(f'Gate closed: the last verification of this code did not pass. Run: ./lab verify {n}')
+    if names := [p for p in PROVIDERS if rejected(n, p).exists()]:
+        raise ValueError(f'Gate closed: the last review of this code by {" and ".join(names)} did not pass')
     found, missing = evidence.problems(ROOT, n, required(n))
     if found:
         raise ValueError('Gate closed: ' + '; '.join(found))
     missing = sorted(set(missing) | set(s['cross_reviews_owed'].values()))
     return f'APPROVE M{n}' + (f' WITHOUT {" AND ".join(missing).upper()} REVIEW' if missing else '')
+
+
+def rejected(n, provider):
+    """Exists while this provider's last review of the current code was a FAIL, whatever the evidence file says."""
+    return state_dir() / f'rejected-m{n}-{provider}-{evidence.digest(ROOT)[:20]}'
 
 
 def outcome(code, output, **details):
@@ -379,6 +390,11 @@ def release_review(db, state, n, provider):
         with db:
             provider_limited(db, error)
         raise ValueError(str(error)) from error
+    marker = rejected(n, provider)
+    if answer['verdict'] == 'PASS':
+        marker.unlink(missing_ok=True)
+    else:
+        marker.touch()
     evidence.store(ROOT, n, head, reviews={provider: dict(answer, revision=head, checks=evidence.seen(data))})
     print(json.dumps(answer, indent=2))
 
@@ -491,7 +507,7 @@ def run_locked(db, state, action, args):
         failed = db.execute("SELECT id FROM jobs WHERE phase='working'").fetchone()
         confirm('RETRY ' + (failed['id'] if failed else 'REVIEW'))
         with db:
-            db.execute("UPDATE jobs SET attempt=1,errors=0 WHERE phase='working'")
+            db.execute("UPDATE jobs SET attempt=1,errors=0,reopened=0 WHERE phase='working'")
             db.execute('UPDATE owed SET errors=0')
             db.execute("UPDATE scheduler SET mode='ready',problem='',starts=0")
             record(db, 'Owner authorized a fresh repair budget')

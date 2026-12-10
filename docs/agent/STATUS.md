@@ -8,7 +8,7 @@ Updated 2026-12-10.
 | Branch | `m0/hardening` |
 | Workflow | Local-first since 2026-12-10, see ADR 0002. No remote CI |
 | Contract version | 0, planning only |
-| Tests on macOS, network and launchd included | 120 passed, 0 skipped |
+| Tests on macOS, network and launchd included | 123 passed, 0 skipped |
 | Tests on Linux (container, optional) | 76 passed, 16 skipped on `6c096f5`. Not run since |
 | Claude reviews | PASS in rounds 12 and 13. See `reviews/M0-REVIEW-LOG.md`. The official one follows `./lab verify 0` |
 | Codex review | Four full rounds, all FAIL, all findings handled. The official one follows `./lab verify 0` |

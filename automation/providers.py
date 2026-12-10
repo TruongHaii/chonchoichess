@@ -27,8 +27,8 @@ READING = {'codex': 'Read files with read-only shell commands such as cat, sed, 
 class Quota(RuntimeError):
     """The provider is unavailable until a later time. No repair attempt is used."""
 
-    def __init__(self, provider, retry_after=None):
-        super().__init__(f'{provider} reported a provider limit')
+    def __init__(self, provider, retry_after=None, reason='reported a provider limit'):
+        super().__init__(f'{provider} {reason}')
         self.provider, self.retry_after = provider, retry_after
 
 
@@ -138,7 +138,8 @@ def invoke(name, cwd, prompt, shape, registry=None, timeout=1800):
     if name not in PROVIDERS:
         raise ValueError('unknown provider')
     if not available(name, cwd):
-        raise ProviderError(f'{name} subscription login required')
+        # The counterpart takes over, and the login is checked again later.
+        raise Quota(name, reason='needs its subscription login')
     prompt = READING[name] + prompt
     if name == 'claude':
         code, raw, errors = run(

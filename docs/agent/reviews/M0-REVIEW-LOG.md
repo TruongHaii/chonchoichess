@@ -23,6 +23,7 @@ The first review is in `M0-REVIEW.md`. Later rounds reviewed the whole coordinat
 | 13 | `11acb04` | PASS | None |
 | 13, Codex | `11acb04` | FAIL, 6 | Owed review before the merge, printed text imitating a result, reviews without verified checks, two probes of the owner's session, owner Git settings in fixtures |
 | 14, Codex | `ac56899` | FAIL, 6 | Preliminary read. Checks sharing one checkout, failure marker per milestone, reviews of invalid rows, wide process listing, probes of the owner's session |
+| 15, Codex | `f56a53b` | FAIL, 6 | Preliminary read. Logged-out agent not covered, endless late rejections, restored evidence hiding a failed review, wide folder scan, test traffic to a public address, signing in the launchd fixture |
 
 ## Refuted
 

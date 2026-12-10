@@ -48,14 +48,19 @@ def kill(pids):
             pass
 
 
+def recent(since):
+    """PIDs of processes that started after a run did. Nothing older can belong to it."""
+    return [p for p, (_, _, start) in _table().items() if time.mktime(time.strptime(start)) >= since - 5]
+
+
 def marked(marker, since):
     """PIDs whose environment carries this run's marker. Covers children that detached between samples.
     macOS hides the environment of its own system binaries, so those are covered by Watch only.
     Only this user's processes that started after the run did are looked at, and nothing but their PIDs is kept."""
-    recent = [str(p) for p, (_, _, start) in _table().items() if time.mktime(time.strptime(start)) >= since - 5]
-    if not recent:
+    young = recent(since)
+    if not young:
         return []
-    rows = subprocess.run(['ps', 'eww', '-o', 'pid=,command=', '-p', ','.join(recent)], capture_output=True, text=True, errors='replace').stdout
+    rows = subprocess.run(['ps', 'eww', '-o', 'pid=,command=', '-p', ','.join(map(str, young))], capture_output=True, text=True, errors='replace').stdout
     return [int(row.split()[0]) for row in rows.splitlines() if f'LAB_RUN={marker}' in row]
 
 
@@ -155,10 +160,13 @@ def tail(file, size):
 
 
 def kill_inside(folder):
-    """Kill processes still working in a folder, including ones that detached from their parent."""
-    if not shutil.which('lsof'):
+    """Kill processes still working in a disposable folder, including ones that detached from their parent.
+    Only processes younger than the folder are looked at."""
+    info = os.stat(folder)
+    young = recent(getattr(info, 'st_birthtime', 0) or time.time() - 86400)
+    if not shutil.which('lsof') or not young:
         return
-    rows = subprocess.run(['lsof', '-w', '-d', 'cwd', '-Fpn'], capture_output=True, text=True).stdout.splitlines()
+    rows = subprocess.run(['lsof', '-w', '-a', '-d', 'cwd', '-p', ','.join(map(str, young)), '-Fpn'], capture_output=True, text=True).stdout.splitlines()
     pid, prefix = None, str(folder) + os.sep
     for row in rows:
         if row.startswith('p'):

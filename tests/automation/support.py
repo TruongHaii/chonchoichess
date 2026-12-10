@@ -75,6 +75,7 @@ class Project(unittest.TestCase):
         if sys.platform != 'darwin':
             self.env['LAB_ALLOW_UNSANDBOXED'] = '1'
         self.git('init', '-q', '-b', 'work-branch')
+        self.git('config', 'commit.gpgsign', 'false')  # also for a launchd job, which gets only PATH
         self.git('config', 'user.name', 'Simulation')
         self.git('config', 'user.email', 'simulation@example.invalid')
         self.commit('base')
