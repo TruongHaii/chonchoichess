@@ -91,7 +91,7 @@ class Project(unittest.TestCase):
 
     def evidence(self, n, reviews=('codex', 'claude'), checks=None):
         code = ('import sys; sys.path.insert(0,"automation"); import control, evidence; '
-                'names=control.CHECKS.get(%d, ("milestone",)); evidence.store(control.ROOT, %d, control.git("rev-parse", "HEAD"), checks={k: dict(result="pass") for k in names}, '
+                'names=control.required(%d); evidence.store(control.ROOT, %d, control.git("rev-parse", "HEAD"), checks={k: dict(result="pass") for k in names}, '
                 'reviews={k: dict(verdict="PASS", findings=[]) for k in %r})' % (n, n, tuple(reviews)))
         subprocess.run([sys.executable, '-c', code], cwd=self.root, env=self.env, check=True)
         for name, row in (checks or {}).items():

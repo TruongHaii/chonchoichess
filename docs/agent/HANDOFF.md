@@ -17,6 +17,7 @@ The first independent review rejected `e3da20f` (`reviews/M0-REVIEW.md`). The co
 - Usage limits are tracked per provider. The available agent covers both roles and the missing cross-review is owed. It runs when the agent returns, and a rejection reopens the task.
 - A gate needs evidence bound to the exact code, with every check passing. A check fails until it reports. A missing provider review must be accepted by name in the approval phrase.
 - `docs/agent/completed.json` lists tasks finished outside the queue.
+- The owner made the project local-first (ADR 0002, specification section 0.1). The GitHub workflow is gone, and every gate now runs the full coordinator tests on this Mac.
 
 ## How to check it
 
@@ -29,11 +30,9 @@ The first independent review rejected `e3da20f` (`reviews/M0-REVIEW.md`). The co
 - Sleep and reboot recovery of the service have not been tested on a real machine.
 - The older coordinator in `bootstrap/m0` cannot open a queue that this version has upgraded.
 
-## Checkpoint, 2026-12-10 17:30 (Asia/Ho_Chi_Minh)
+## Paused work
 
-Both agents are at their usage limits: Codex until about 19:17, Claude until about 19:20. Code is complete up to `6c096f5` and no finding is open. No passing review exists, so M0 is not accepted and PR #2 must not be merged.
-
-M1 was started too early and is paused. The local worktree `../chess-m1` (branch `m1/integration`) holds uncommitted scoring, classification, opening and phase rules with 35 passing tests. Keep it, and continue there after the gate.
+M1 was started before the M0 gate and is paused. The local worktree `../chess-m1` (branch `m1/integration`) holds uncommitted scoring, classification, opening and phase rules with 35 passing tests. Keep it, and continue there after the gate.
 
 ## Next
 

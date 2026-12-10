@@ -19,7 +19,7 @@ LOCK_FILES = [lock for _, lock in sandbox.LOCKS.values()]
 # The coordinator, its tests, its service and its records are never agent-writable.
 PROTECTED = ('automation', 'lab', 'tests/automation', 'AGENTS.md',
              'CLAUDE.md', 'docs/agent/tasks.json', 'docs/agent/completed.json', 'docs/agent/evidence',
-             'docs/agent/reviews', '.github/workflows/ci.yml')
+             'docs/agent/reviews', '.github')
 SENSITIVE_NAMES = {'.netrc', '.npmrc', '.pypirc', '.envrc', 'credentials.json', 'secrets.json', 'service-account.json',
                    'auth.json', 'id_rsa', 'id_ed25519', 'id_ecdsa', 'id_dsa', '.git-credentials'}
 SENSITIVE_SUFFIXES = ('.pem', '.p12', '.pfx', '.key', '.log', '.sqlite', '.sqlite3', '.keystore', '.mobileprovision')

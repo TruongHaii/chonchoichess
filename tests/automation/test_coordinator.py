@@ -442,6 +442,15 @@ class GateTest(Project):
         self.evidence(0, reviews=())
         self.assertIn('no independent review', self.lab('approve', '0', say='APPROVE M0', ok=False).stderr)
 
+    def test_every_gate_needs_the_local_coordinator_tests(self):
+        self.make()
+        self.lab('start')
+        self.evidence(1, checks={'tests': {'result': 'fail'}})
+        self.assertIn('check tests is fail', self.lab('approve', '1', say='APPROVE M1', ok=False).stderr)
+        self.evidence(1)
+        self.lab('approve', '1', say='APPROVE M1')
+        self.assertEqual(self.status()['milestone'], 2)
+
     def test_milestone_number_alone_does_not_open_a_gate(self):
         self.make(task('T1'), task('N1', 2, deps=['T1']))
         self.lab('start')
@@ -452,7 +461,8 @@ class GateTest(Project):
 
     @unittest.skipUnless(sys.platform == 'darwin', 'verification is sandboxed on macOS')
     def test_milestone_verification_is_confined_too(self):
-        self.make(files={'scripts/verify-milestone': 'ls "$HOME_REAL" "$STATE" 2>&1; cat "$STATE/queue.sqlite" && exit 0; exit 7\n'})
+        # The stand-in for ./lab test records its options and passes.
+        self.make(files={'lab': '#!/bin/sh\necho "options $LAB_TEST_NETWORK $LAB_TEST_LAUNCHD"\n', 'scripts/verify-milestone': 'ls "$HOME_REAL" "$STATE" 2>&1; cat "$STATE/queue.sqlite" && exit 0; exit 7\n'})
         script = (self.root / 'scripts/verify-milestone').read_text().replace('$HOME_REAL', os.environ['HOME']).replace('$STATE', str(self.root / '.git/chess-lab'))
         (self.root / 'scripts/verify-milestone').write_text(script)
         for name, text in {'apps/api/requirements.lock': '', 'apps/web/package.json': '{"name":"x","version":"1.0.0"}',
@@ -462,7 +472,9 @@ class GateTest(Project):
         self.commit('milestone script')
         result = self.lab('verify', '1', ok=False)
         self.assertIn('Operation not permitted', result.stdout)
-        self.assertIn('"result": "fail"', result.stdout)
+        checks = json.loads((self.root / 'docs/agent/evidence/m1.json').read_text())['checks']
+        self.assertEqual({k: v['result'] for k, v in checks.items()}, {'tests': 'pass', 'milestone': 'fail'})
+        self.assertIn('options 1 1', result.stdout)
 
     @unittest.skipUnless(sys.platform == 'darwin', 'verification is sandboxed on macOS')
     def test_candidate_code_cannot_reach_coordinator_state(self):

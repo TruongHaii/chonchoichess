@@ -229,8 +229,7 @@
       "docs/agent",
       "docs/licenses",
       "docs/analysis",
-      "contracts/examples",
-      ".github/workflows"
+      "contracts/examples"
     ],
     "acceptance": "Run sections 5.6 and 9: fresh setup, real Chess.com and Stockfish, cold/warm cache, golden PGNs, desktop/mobile keyboard screenshots and restart. Record representative 20/80/160-ply latency and RSS, orphan checks, credits and benchmark baselines. Record revision, versions, pass/fail/skip counts and counterpart review. Owner approval required after integration.",
     "verify": [
@@ -339,8 +338,7 @@
       "docs/agent",
       "docs/licenses",
       "docs/analysis",
-      "contracts/examples",
-      ".github/workflows"
+      "contracts/examples"
     ],
     "acceptance": "Run section 6.3 and M1 regressions, prove month-boundary archive requests and combined filters against fixture DB, demonstrate refresh, drawer and unchanged cached analysis. Record revision, versions, pass/fail/skip counts and counterpart review. Owner approval required after integration.",
     "verify": [
@@ -548,8 +546,7 @@
       "docs/agent",
       "docs/licenses",
       "docs/analysis",
-      "contracts/examples",
-      ".github/workflows"
+      "contracts/examples"
     ],
     "acceptance": "Run section 7.6, verify every P0 tool on relevant inputs, run installed optional integrations separately, document each unavailable dependency with setup and test paths, run M1/M2 suites. Record revision, versions, pass/fail/skip counts and counterpart review. Owner approval required after integration.",
     "verify": [
@@ -709,8 +706,7 @@
       "docs/agent",
       "docs/licenses",
       "docs/analysis",
-      "contracts/examples",
-      ".github/workflows"
+      "contracts/examples"
     ],
     "acceptance": "Run section 8.5, real local LLM in VI/EN, rubric for at least ten questions, invalid-answer recovery and fallback; complete section 11 fresh install to post-restart walkthrough, all prior regressions and release evidence. Record revision, versions, pass/fail/skip counts and counterpart review. Owner approval required after integration.",
     "verify": [

@@ -13,7 +13,7 @@ Use a clean dedicated checkout. Requires macOS for unattended work (agent-writte
 | `./lab status` / `./lab logs` | Show milestone, mode, the reason for any stall, provider availability, owed reviews and the decision journal. |
 | `./lab pause` / `./lab stop` | Suspend dispatch after the current stage. |
 | `./lab discard TASK` | Owner drops a stuck candidate. Its `work/` branches remain. |
-| `./lab verify N` | Run the milestone checks and write `docs/agent/evidence/mN.json`. Commit the file. |
+| `./lab verify N` | Run every coordinator test and the milestone checks on this Mac, and write `docs/agent/evidence/mN.json`. Commit the file. |
 | `./lab review N --by codex` | Ask one provider for an independent release review. Commit the updated evidence. |
 | `./lab approve N` / `./lab reject N` | Owner decision in a terminal. Approval needs matching evidence for the committed code. A missing provider review must be accepted by name in the typed phrase. |
 | `./lab test` | Offline tests of the coordinator. `LAB_TEST_NETWORK=1` adds dependency installs and `LAB_TEST_LAUNCHD=1` adds a temporary real service. |
@@ -39,3 +39,7 @@ A usage limit marks only that provider as away until its reset time. The other a
 State lives in `chess-lab/` inside the Git common directory: the queue, checkpoints and one record of the running child process. After a crash, run `./lab resume`. It stops any leftover agent, then continues from the last finished stage. Three interruptions without a result block the queue. If the integration branch moves during a task, the task restarts on the new base. Tasks completed by hand are listed in `docs/agent/completed.json` and are not repeated.
 
 Dispatch never pushes, deploys, or approves a milestone.
+
+## Local-first
+
+Everything runs on your Mac. GitHub is only for source control, versions and backup, so no check waits for a remote runner. The gates are local and mandatory: `./lab verify N` runs the full coordinator tests and the milestone checks, `./lab review N` records an independent review, and `./lab approve N` refuses without both. Production deployment is out of scope until all four milestones are approved.

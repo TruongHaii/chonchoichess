@@ -28,6 +28,11 @@ CHECKS = {0: ('tests', 'live_codex_implements', 'live_claude_implements', 'live_
 COMPLETED = 'docs/agent/completed.json'
 
 
+def required(n):
+    """Checks of a gate. All run on this machine, and the coordinator's own tests count every time."""
+    return CHECKS.get(n, ('tests', 'milestone'))
+
+
 def git(*args):
     return subprocess.check_output(['git', *args], cwd=ROOT, text=True, stderr=subprocess.PIPE).strip()
 
@@ -260,7 +265,7 @@ def gate(db, n):
         open_tasks = [t['id'] for t in tasks() if t['milestone'] == n and t['id'] not in s['completed']]
         if open_tasks:
             raise ValueError(f'Open tasks: {", ".join(open_tasks)}')
-    found, missing = evidence.problems(ROOT, n, CHECKS.get(n, ('milestone',)))
+    found, missing = evidence.problems(ROOT, n, required(n))
     if found:
         raise ValueError('Gate closed: ' + '; '.join(found))
     missing = sorted(set(missing) | set(s['cross_reviews_owed'].values()))
@@ -275,14 +280,14 @@ def verify(n, state):
     registry = processes.Registry(state / 'child.json')
     # Every check fails until it reports. A timeout, crash or kill cannot leave an earlier pass behind.
     evidence.store(ROOT, n, head, checks={name: dict(result='fail', reason='did not finish', revision=head)
-                                          for name in CHECKS.get(n, ('milestone',))})
+                                          for name in required(n)})
     def check(command):
         begin = time.time()
-        code, out, err = processes.run(command, ROOT, timeout=5400, env=dict(os.environ), registry=registry)
+        code, out, err = processes.run(command, ROOT, timeout=5400, env={**os.environ, 'LAB_TEST_NETWORK': '1', 'LAB_TEST_LAUNCHD': '1'}, registry=registry)
         print(out[-3000:] + err[-3000:])
         return dict(result='pass' if not code else 'fail', command=' '.join(command), seconds=round(time.time() - begin), revision=head)
+    evidence.store(ROOT, n, head, checks=dict(tests=check(['./lab', 'test'])))
     if n == 0:
-        evidence.store(ROOT, 0, head, checks=dict(tests=check(['./lab', 'test'])))
         code, out, err = processes.run([sys.executable, 'automation/live_smoke.py'], ROOT, timeout=5400, registry=registry)
         print(out + err)
         names = [name for name in CHECKS[0] if name.startswith('live_')]

@@ -9,3 +9,4 @@
 - Let one agent cover both roles while the other is limited (owner request, 2026-12-10). The cross-review stays owed, and an approval without it must say so.
 - Bind gate evidence to a digest of the code. Evidence for another revision does not count.
 - Keep commits and pull requests free of agent attribution (owner request, 2026-12-10).
+- Run everything on the owner's Mac and use GitHub only for source control, versions and backup (owner request, 2026-12-10). See ADR 0002. Production waits for the approval of all four milestones.
