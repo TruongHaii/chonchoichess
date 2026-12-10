@@ -50,11 +50,13 @@ def fixture(folder, files=None):
     return repo, base, git('rev-parse', 'HEAD')
 
 
-def implement(provider):
+def implement(provider, limited=None):
+    """`limited` holds the limit of each provider that is known to be away. Such a provider is not called again."""
     with tempfile.TemporaryDirectory(prefix='chess-live-') as temp:
         repo, _, _ = fixture(temp)
         state = repo / '.git/chess-lab'
-        attempt, online, away = 1, providers.PROVIDERS, None
+        away = next(iter((limited or {}).values()), None)
+        attempt, online = 1, (provider,) if away else providers.PROVIDERS
         while attempt <= 3:
             try:
                 point = worker.execute(repo, dict(TASK, id='M0-live', owner=provider), state, attempt, online)
@@ -74,7 +76,7 @@ def implement(provider):
     return False
 
 
-def review(provider):
+def review(provider, limited=None):
     """Correct code must pass every time. Code that misses an acceptance criterion must fail."""
     with tempfile.TemporaryDirectory(prefix='chess-live-') as temp:
         for number, files in enumerate([GOOD] * REVIEWS + [BAD]):
@@ -90,13 +92,16 @@ def review(provider):
 
 def main():
     os.environ.update(OWN_GIT)
-    results = {}
+    results, limited = {}, {name: providers.Quota(name) for name in sys.argv[2:]}
     for provider in providers.PROVIDERS:
         for name, check in ((f'live_{provider}_implements', implement), (f'live_{provider}_reviews', review)):
             try:
-                row = dict(result='pass' if check(provider) else 'fail')
+                if provider in limited:
+                    raise limited[provider]
+                row = dict(result='pass' if check(provider, limited) else 'fail')
             except providers.Quota as error:
-                row = dict(result='unavailable', provider=error.provider)
+                limited[error.provider] = error
+                row = dict(result='unavailable', provider=error.provider, retry_after=error.retry_after)
                 print(f'{error}. Retry after {error.retry_after} seconds')
             except (RuntimeError, OSError, ValueError, subprocess.SubprocessError) as error:
                 row = dict(result='fail')

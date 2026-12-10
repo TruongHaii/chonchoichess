@@ -79,11 +79,11 @@ def problems(root, milestone, required):
     found = failing(root, data, required)
     reviews = data.get('reviews', {})
     found += [f'{name} review: {row["verdict"]}' for name, row in reviews.items() if row['verdict'] != 'PASS']
-    found += [f'{name} review is for different code' for name, row in reviews.items() if not same_code(root, row.get('revision'))]
-    found += [f'{name} review has not seen the current checks' for name, row in reviews.items() if row.get('checks') != seen(data)]
-    missing = [name for name in ('codex', 'claude') if name not in reviews]
+    # A verdict on other code or on earlier check results is no review of this state. A FAIL still blocks above.
+    current = [name for name, row in reviews.items() if same_code(root, row.get('revision')) and row.get('checks') == seen(data)]
+    missing = [name for name in ('codex', 'claude') if name not in current]
     if len(missing) == 2:
-        found.append('no independent review of this code')
+        found.append('no independent review of this code and its current checks')
     # An unavailable provider never counts as a pass. The owner has to accept the gap by name.
     missing += [row['provider'] for name, row in data['checks'].items() if name in required and row.get('result') == 'unavailable']
     return found, missing

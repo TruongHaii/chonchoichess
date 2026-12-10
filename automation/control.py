@@ -143,11 +143,12 @@ def counted(db):
             db.execute('UPDATE scheduler SET starts=0')
 
 
-def settle_owed(db, state, online):
+def next_owed(db, online):
+    return next((r for r in db.execute("SELECT * FROM owed WHERE task IN (SELECT id FROM jobs WHERE phase='done') ORDER BY rowid") if r['reviewer'] in online), None)
+
+
+def settle_owed(db, state, row):
     """A returning provider reviews what was accepted without it. Findings reopen the task."""
-    row = next((r for r in db.execute("SELECT * FROM owed WHERE task IN (SELECT id FROM jobs WHERE phase='done') ORDER BY rowid") if r['reviewer'] in online), None)
-    if row is None:
-        return False
     task = next(t for t in tasks() if t['id'] == row['task'])
     directory = state / 'workers' / row['task']
     directory.mkdir(parents=True, exist_ok=True)
@@ -169,7 +170,6 @@ def settle_owed(db, state, online):
             # Each reopening grants a fresh repair budget, so the number of reopenings is bounded too.
             if db.execute('SELECT reopened FROM jobs WHERE id=?', (row['task'],)).fetchone()[0] >= MAX_REOPENED:
                 block(db, f"{row['task']} was reopened {MAX_REOPENED} times by late reviews")
-    return True
 
 
 def tick(db, state):
@@ -194,8 +194,10 @@ def tick(db, state):
         with db:
             block(db, f'Interrupted {MAX_CRASHES} times without a result')
         return False
+    owed = next_owed(db, online)
     try:
-        if settle_owed(db, state, online):
+        if owed:
+            settle_owed(db, state, owed)
             return True
     except Quota as error:
         with db:
@@ -204,8 +206,8 @@ def tick(db, state):
     except Exception as error:  # every failure must spend a budget, whatever its type
         with db:
             record(db, f'Late cross-review failed: {type(error).__name__}: {brief(error)}')
-            db.execute('UPDATE owed SET errors=errors+1')
-            if db.execute('SELECT MAX(errors) FROM owed').fetchone()[0] >= MAX_PROVIDER_ERRORS:
+            db.execute('UPDATE owed SET errors=errors+1 WHERE task=?', (owed['task'],))
+            if owed['errors'] + 1 >= MAX_PROVIDER_ERRORS:
                 block(db, f'Late cross-review failed: {brief(error)}')
         return True
     # Earlier milestones only return here when a late review reopened one of their tasks.
@@ -302,7 +304,7 @@ def unproven(n):
     return state_dir() / f'unproven-m{n}-{evidence.digest(ROOT)[:20]}'
 
 
-def verify(n, state):
+def verify(db, state, n):
     """Run the milestone checks now and write evidence for the owner to commit."""
     if git('status', '--porcelain'):
         raise ValueError('Commit all work before collecting evidence')
@@ -313,7 +315,7 @@ def verify(n, state):
     # Every check fails until it reports. A timeout, crash or kill cannot leave an earlier pass behind.
     evidence.store(ROOT, n, head, checks={name: dict(result='fail', reason='did not finish', revision=head)
                                           for name in required(n)})
-    data = collect(n, state, head, registry)
+    data = collect(db, n, state, head, registry)
     print(json.dumps(data, indent=2))
     if any(row['result'] == 'fail' for row in data['checks'].values()):
         raise ValueError('Checks did not pass')
@@ -332,7 +334,7 @@ def checkout(n, state, head):
         processes.run(['git', 'worktree', 'remove', '--force', str(tree)], ROOT)
 
 
-def collect(n, state, head, registry):
+def collect(db, n, state, head, registry):
     def check(command):
         begin = time.time()
         with checkout(n, state, head) as tree:
@@ -343,11 +345,16 @@ def collect(n, state, head, registry):
     if n == 0:
         report = state / 'live-results.json'
         report.unlink(missing_ok=True)
+        away = [p for p in PROVIDERS if p not in available(db)]  # a recorded limit is respected here too
         with checkout(n, state, head) as tree:
-            code, out, err = processes.run([sys.executable, 'automation/live_smoke.py', str(report)], tree, timeout=5400, registry=registry)
+            code, out, err = processes.run([sys.executable, 'automation/live_smoke.py', str(report), *away], tree, timeout=5400, registry=registry)
         print(worker.redact(out + err))
         names = [name for name in CHECKS[0] if name.startswith('live_')]
         found = json.loads(report.read_text()) if report.exists() else {}
+        waits = {row['provider']: row.pop('retry_after', None) for row in found.values() if row.get('provider')}
+        with db:
+            for provider in waits.keys() - set(away):
+                provider_limited(db, Quota(provider, waits[provider]))
         # A crashed or incomplete run fails every check it did not report.
         # Output is not kept. Provider diagnostics can quote prompts and do not belong in Git.
         missing = dict(result='fail')
@@ -369,6 +376,8 @@ def release_review(db, state, n, provider):
         raise ValueError('Commit all work before requesting a review')
     if provider not in PROVIDERS:
         raise ValueError('Name the reviewer: codex or claude')
+    if provider not in available(db):
+        raise ValueError(f'{provider} is at its limit. ./lab status shows when it returns')
     scope = ('the development coordinator in automation/, tests/automation/, automation/launch_agent.py and lab'
              if n == 0 else f'milestone {n} of CHESS_POSITION_LAB_MASTER_SPEC.md')
     head, data = git('rev-parse', 'HEAD'), evidence.load(ROOT, n)
@@ -481,7 +490,7 @@ def run_locked(db, state, action, args):
             record(db, f'Owner {action} M{n} at {head}')
         return
     if action == 'verify':
-        return verify(milestone(args.target), state)
+        return verify(db, state, milestone(args.target))
     if action == 'review':
         return release_review(db, state, milestone(args.target), args.by)
     if action == 'discard':

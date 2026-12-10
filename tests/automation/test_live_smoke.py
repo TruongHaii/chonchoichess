@@ -1,4 +1,7 @@
 """The live checks decide gate evidence, so their own logic is tested with stand-in providers."""
+import json
+import os
+from pathlib import Path
 import subprocess
 import sys
 import tempfile
@@ -47,6 +50,24 @@ class LiveSmokeTest(unittest.TestCase):
 
     def test_round_trip_passes_with_both_agents(self):
         self.assertTrue(self.implements(dict(candidate='a' * 40, reviewer='codex'))[0])
+
+    def test_limited_provider_is_not_called_again(self):
+        good = [dict(verdict='PASS', findings=[])] * 5 + [dict(verdict='FAIL', findings=['x'])]
+        done = dict(candidate='a' * 40, reviewer='codex')
+        for known, executes, expected in (
+                ([], [providers.Quota('codex', 60), done], [('codex', providers.PROVIDERS), ('claude', ('claude',))]),
+                (['codex'], [done], [('claude', ('claude',))])):
+            with self.subTest(known=known), tempfile.TemporaryDirectory() as temp:
+                report = Path(temp) / 'report'
+                with mock.patch.object(worker, 'execute', side_effect=executes) as execute, mock.patch.object(worker, 'review', side_effect=good) as review, \
+                        mock.patch.object(sys, 'argv', ['live', str(report), *known]), mock.patch('builtins.print'), mock.patch.dict(os.environ):
+                    live_smoke.main()
+                self.assertEqual([(c.args[1]['owner'], c.args[4]) for c in execute.call_args_list], expected)
+                self.assertEqual({c.args[5] for c in review.call_args_list}, {'claude'})
+                rows = json.loads(report.read_text())
+                self.assertEqual({k: v['result'] for k, v in rows.items()}, dict(live_codex_implements='unavailable', live_codex_reviews='unavailable',
+                                                                                 live_claude_implements='unavailable', live_claude_reviews='pass'))
+                self.assertEqual({v['provider'] for v in rows.values() if 'provider' in v}, {'codex'})
 
     def test_repairs_are_bounded(self):
         self.assertFalse(self.implements(*[worker.Candidate('finding')] * 3)[0])

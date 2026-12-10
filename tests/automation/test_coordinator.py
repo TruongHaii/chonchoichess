@@ -368,6 +368,17 @@ class AvailabilityTest(Project):
         self.assertEqual(self.status()['mode'], 'blocked')
         self.assertIn('Late cross-review', self.status()['problem'])
 
+    def test_owed_reviews_have_their_own_error_budgets(self):
+        self.make(behave=self.LIMITED % 'codex')
+        self.lab('start')
+        head = self.git('rev-parse', 'HEAD')
+        self.sql(f"INSERT OR REPLACE INTO jobs(id,base,attempt,phase,candidate) VALUES('T2','{head}',1,'done','{head}')")
+        self.sql(f"INSERT OR REPLACE INTO owed(task,base,revision,reviewer) VALUES('T2','{head}','{head}','claude')")
+        self.behave("reply = 'nonsense'")
+        self.sql('UPDATE providers SET until=0')
+        self.lab('service')
+        self.assertEqual(dict(self.sql('SELECT task,errors FROM owed')), {'T1': 3, 'T2': 0})
+
     def test_limit_during_review_keeps_the_candidate(self):
         self.make(behave="code = int(role == 'review'); reply = 'usage limit reached' if code else edit(src__answer='1')")
         self.lab('start')
@@ -666,7 +677,28 @@ class GateTest(Project):
         data['checks']['tests']['seconds'] = 1  # a later run
         path.write_text(json.dumps(data))
         self.commit('verified again')
-        self.assertIn('codex review has not seen the current checks', self.lab('approve', '0', say='APPROVE M0', ok=False).stderr)
+        self.assertIn('no independent review', self.lab('approve', '0', say='APPROVE M0', ok=False).stderr)
+        # A fresh review by one agent leaves the other one missing, which the owner can accept by name.
+        self.lab('review', '0', '--by', 'claude')
+        self.commit('reviewed again')
+        self.lab('approve', '0', say='APPROVE M0', ok=False)
+        self.lab('approve', '0', say='APPROVE M0 WITHOUT CODEX REVIEW')
+
+    def test_recorded_limits_hold_for_release_commands(self):
+        self.make(approve=False, behave='reply = PASS')
+        (self.root / 'lab').write_text('#!/bin/sh\n')
+        (self.root / 'automation/live_smoke.py').write_text(
+            "import json, sys\nrow = dict(result='unavailable', provider='claude', retry_after=600)\n"
+            "names = 'live_codex_implements live_claude_implements live_codex_reviews live_claude_reviews'.split()\n"
+            "open(sys.argv[1], 'w').write(json.dumps(dict.fromkeys(names, row)))\nprint('AWAY', sys.argv[2:])\n")
+        self.commit('stub')
+        self.sql(f'UPDATE providers SET until={time.time() + 900} WHERE name="codex"')
+        self.assertIn("AWAY ['codex']", self.lab('verify', '0').stdout)
+        self.assertFalse(self.status()['providers']['claude']['available'])  # the limit met during the run is recorded
+        self.commit('evidence')
+        for name in ('codex', 'claude'):
+            self.assertIn(f'{name} is at its limit', self.lab('review', '0', '--by', name, ok=False).stderr)
+        self.assertEqual(self.calls(), [])
 
     def test_restored_evidence_does_not_undo_a_failed_review(self):
         self.make(approve=False, behave="reply = fail('defect')")

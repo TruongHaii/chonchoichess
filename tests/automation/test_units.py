@@ -265,6 +265,9 @@ class AvailableTest(unittest.TestCase):
                             (Path(temp) / name).write_text(script)
                             (Path(temp) / name).chmod(0o755)
                         self.assertFalse(providers.available(name, temp))
+                        registry = mock.Mock()
+                        providers.available(name, temp, registry)
+                        self.assertTrue(registry.set.called)  # a crash during the probe leaves a record
                         with self.assertRaises(providers.Quota):  # the error that makes the counterpart take over
                             providers.invoke(name, temp, 'prompt', {})
 
@@ -288,9 +291,16 @@ class RuntimeRootTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             home = Path(temp).resolve() / 'home'
             (home / 'Library/Caches').mkdir(parents=True)
-            (home / 'Library/Caches/ms-playwright').symlink_to(home)
+            (home / 'private').mkdir()
+            cache = home / 'Library/Caches/ms-playwright'
+            for target in (home, home / 'private'):
+                cache.symlink_to(target)
+                with mock.patch.dict(os.environ, HOME=str(home)):
+                    self.assertFalse({home, target, cache} & sandbox.runtime_roots())
+                cache.unlink()
+            cache.mkdir()
             with mock.patch.dict(os.environ, HOME=str(home)):
-                self.assertFalse({home, home / 'Library/Caches/ms-playwright'} & sandbox.runtime_roots())
+                self.assertIn(cache, sandbox.runtime_roots())
 
 
 class PlainFileTest(unittest.TestCase):

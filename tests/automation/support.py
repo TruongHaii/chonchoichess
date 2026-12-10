@@ -145,8 +145,9 @@ class Project(unittest.TestCase):
     def sql(self, query):
         db = sqlite3.connect(self.root / '.git/chess-lab/queue.sqlite')
         with db:
-            db.execute(query)
+            rows = db.execute(query).fetchall()
         db.close()
+        return rows
 
     def checkpoint(self, key='T1'):
         return json.loads((self.root / f'.git/chess-lab/workers/{key}/checkpoint.json').read_text())

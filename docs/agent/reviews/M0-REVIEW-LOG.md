@@ -25,6 +25,8 @@ The first review is in `M0-REVIEW.md`. Later rounds reviewed the whole coordinat
 | 14, Codex | `ac56899` | FAIL, 6 | Preliminary read. Checks sharing one checkout, failure marker per milestone, reviews of invalid rows, wide process listing, probes of the owner's session |
 | 15, Codex | `f56a53b` | FAIL, 6 | Preliminary read. Logged-out agent not covered, endless late rejections, restored evidence hiding a failed review, wide folder scan, test traffic to a public address, signing in the launchd fixture |
 | 16, Codex | `7bf8ac3` | FAIL, 7 | Preliminary read. Verdict recorded for a moved HEAD, missing CLI not covered, self-review counted as a live round trip, live fixture on Python 3.11 and 3.12, linked browser cache, raw PID in a test cleanup, TCP probe |
+| 17 | `993a84c` | PASS | Official. Saw the recorded checks: 128 tests (2 opt-in skipped) and all four live checks passed |
+| 17, Codex | `993a84c` | FAIL, 5 | Official. Browser cache linked to a private folder, login probe outside the crash record, release commands ignoring a recorded limit, older PASS blocking a newer exception, one error counter for all owed reviews |
 
 ## Refuted
 

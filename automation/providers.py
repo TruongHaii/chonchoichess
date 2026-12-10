@@ -125,14 +125,14 @@ def codex_errors(events):
     return '\n'.join(found)
 
 
-def available(name, cwd):
+def available(name, cwd, registry=None):
     """A CLI that is missing, broken or logged out is unavailable, so the counterpart takes over."""
     try:
         if name == 'claude':
-            code, out, _ = run(['claude', 'auth', 'status'], cwd, timeout=30)
+            code, out, _ = run(['claude', 'auth', 'status'], cwd, timeout=30, registry=registry)
             auth = json.loads(out) if not code else {}
             return bool(auth.get('loggedIn') and auth.get('authMethod') == 'claude.ai' and auth.get('apiProvider') == 'firstParty')
-        code, out, err = run(['codex', 'login', 'status'], cwd, timeout=30)
+        code, out, err = run(['codex', 'login', 'status'], cwd, timeout=30, registry=registry)
         return not code and 'Logged in using ChatGPT' in out + err
     except (OSError, ValueError, AttributeError, subprocess.SubprocessError):
         return False
@@ -142,7 +142,7 @@ def invoke(name, cwd, prompt, shape, registry=None, timeout=1800):
     """Ask one provider for one structured answer. It can read its checkout and nothing else."""
     if name not in PROVIDERS:
         raise ValueError('unknown provider')
-    if not available(name, cwd):
+    if not available(name, cwd, registry):
         # The counterpart takes over, and the login is checked again later.
         raise Quota(name, reason='is not installed or needs its subscription login')
     prompt = READING[name] + prompt

@@ -40,11 +40,13 @@ def _quote(path):
 
 def runtime_roots():
     """Interpreter installs that may live under the hidden home directory."""
-    roots = {Path(sys.base_prefix).resolve(), (Path.home() / 'Library/Caches/ms-playwright').resolve()}
+    roots, cache = {Path(sys.base_prefix).resolve()}, Path.home().resolve() / 'Library/Caches/ms-playwright'
+    if cache.resolve() == cache:  # a link could point at anything private
+        roots.add(cache)
     node = shutil.which('node')
     if node:
         roots.add(Path(node).resolve().parents[1])
-    # An interpreter straight under the home folder (~/bin/node) or a linked cache must not open all of it.
+    # An interpreter straight under the home folder (~/bin/node) must not open all of it.
     return {root for root in roots if not Path.home().resolve().is_relative_to(root)}
 
 
