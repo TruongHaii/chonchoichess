@@ -11,13 +11,19 @@
       "docs/licenses",
       ".env.example"
     ],
-    "acceptance": "Freeze v1 schemas and examples for health, errors, pagination, game, saved moves, analysis and SSE (sections 4.2–4.4). Pin compatible backend dependencies, test generation against the checked-in contract and document license provenance.",
+    "acceptance": "Freeze v1 schemas and examples for health, errors, pagination, game, saved moves, analysis and SSE (sections 4.2–4.4). Pin compatible backend dependencies, test generation against the checked-in contract and document license provenance. Declare backend and test dependencies in apps/api/requirements.in; the coordinator generates apps/api/requirements.lock.",
     "verify": [
       "python3",
       "-m",
       "pytest",
       "-q",
       "apps/api/tests/integration/test_contract.py"
+    ],
+    "environments": [
+      "python"
+    ],
+    "generate_locks": [
+      "python"
     ]
   },
   {
@@ -42,6 +48,9 @@
       "pytest",
       "-q",
       "apps/api/tests/integration/test_storage.py"
+    ],
+    "environments": [
+      "python"
     ]
   },
   {
@@ -66,6 +75,9 @@
       "pytest",
       "-q",
       "apps/api/tests/integration/test_import.py"
+    ],
+    "environments": [
+      "python"
     ]
   },
   {
@@ -79,7 +91,7 @@
       "apps/web",
       "tests/e2e"
     ],
-    "acceptance": "Pin frontend packages and board asset licenses. Implement VI/EN entry, accessible three-panel shell, public profile switching, completed history, PGN import, all loading/error/empty states and mobile drawer as specified in section 2.",
+    "acceptance": "Pin frontend packages and board asset licenses. Implement VI/EN entry, accessible three-panel shell, public profile switching, completed history, PGN import, all loading/error/empty states and mobile drawer as specified in section 2. Declare web and test dependencies in apps/web/package.json; the coordinator generates apps/web/package-lock.json.",
     "verify": [
       "npm",
       "--prefix",
@@ -89,6 +101,12 @@
       "--",
       "--run",
       "tests/workspace.test.tsx"
+    ],
+    "environments": [
+      "npm"
+    ],
+    "generate_locks": [
+      "npm"
     ]
   },
   {
@@ -113,6 +131,9 @@
       "--",
       "--run",
       "tests/board.test.tsx"
+    ],
+    "environments": [
+      "npm"
     ]
   },
   {
@@ -138,6 +159,9 @@
       "pytest",
       "-q",
       "apps/api/tests/integration/test_engine.py"
+    ],
+    "environments": [
+      "python"
     ]
   },
   {
@@ -159,6 +183,9 @@
       "pytest",
       "-q",
       "apps/api/tests/unit/test_scoring.py"
+    ],
+    "environments": [
+      "python"
     ]
   },
   {
@@ -183,6 +210,9 @@
       "--",
       "--run",
       "tests/review.test.tsx"
+    ],
+    "environments": [
+      "npm"
     ]
   },
   {
@@ -207,6 +237,10 @@
       "sh",
       "scripts/verify-milestone",
       "1"
+    ],
+    "environments": [
+      "python",
+      "npm"
     ]
   },
   {
@@ -231,6 +265,9 @@
       "pytest",
       "-q",
       "apps/api/tests/unit/test_dates.py"
+    ],
+    "environments": [
+      "python"
     ]
   },
   {
@@ -255,6 +292,9 @@
       "pytest",
       "-q",
       "apps/api/tests/integration/test_calendar.py"
+    ],
+    "environments": [
+      "python"
     ]
   },
   {
@@ -278,6 +318,9 @@
       "--",
       "--run",
       "tests/calendar.test.tsx"
+    ],
+    "environments": [
+      "npm"
     ]
   },
   {
@@ -302,6 +345,10 @@
       "sh",
       "scripts/verify-milestone",
       "2"
+    ],
+    "environments": [
+      "python",
+      "npm"
     ]
   },
   {
@@ -326,6 +373,9 @@
       "pytest",
       "-q",
       "apps/api/tests/integration/test_registry.py"
+    ],
+    "environments": [
+      "python"
     ]
   },
   {
@@ -347,6 +397,9 @@
       "pytest",
       "-q",
       "apps/api/tests/unit/test_metric_tools.py"
+    ],
+    "environments": [
+      "python"
     ]
   },
   {
@@ -368,6 +421,9 @@
       "pytest",
       "-q",
       "apps/api/tests/unit/test_position_tools.py"
+    ],
+    "environments": [
+      "python"
     ]
   },
   {
@@ -390,6 +446,9 @@
       "pytest",
       "-q",
       "apps/api/tests/integration/test_history_tools.py"
+    ],
+    "environments": [
+      "python"
     ]
   },
   {
@@ -412,6 +471,9 @@
       "pytest",
       "-q",
       "apps/api/tests/integration/test_optional_adapters.py"
+    ],
+    "environments": [
+      "python"
     ]
   },
   {
@@ -433,6 +495,9 @@
       "pytest",
       "-q",
       "apps/api/tests/unit/test_calibration.py"
+    ],
+    "environments": [
+      "python"
     ]
   },
   {
@@ -460,6 +525,9 @@
       "--",
       "--run",
       "tests/lab.test.tsx"
+    ],
+    "environments": [
+      "npm"
     ]
   },
   {
@@ -484,6 +552,10 @@
       "sh",
       "scripts/verify-milestone",
       "3"
+    ],
+    "environments": [
+      "python",
+      "npm"
     ]
   },
   {
@@ -508,6 +580,9 @@
       "pytest",
       "-q",
       "apps/api/tests/unit/test_coach_context.py"
+    ],
+    "environments": [
+      "python"
     ]
   },
   {
@@ -530,6 +605,9 @@
       "pytest",
       "-q",
       "apps/api/tests/integration/test_coach_provider.py"
+    ],
+    "environments": [
+      "python"
     ]
   },
   {
@@ -553,6 +631,9 @@
       "pytest",
       "-q",
       "apps/api/tests/unit/test_coach_validation.py"
+    ],
+    "environments": [
+      "python"
     ]
   },
   {
@@ -577,6 +658,9 @@
       "pytest",
       "-q",
       "apps/api/tests/integration/test_training.py"
+    ],
+    "environments": [
+      "python"
     ]
   },
   {
@@ -600,6 +684,9 @@
       "--",
       "--run",
       "tests/coach.test.tsx"
+    ],
+    "environments": [
+      "npm"
     ]
   },
   {
@@ -624,6 +711,10 @@
       "sh",
       "scripts/verify-milestone",
       "4"
+    ],
+    "environments": [
+      "python",
+      "npm"
     ]
   }
 ]

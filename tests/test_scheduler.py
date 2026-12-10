@@ -133,6 +133,30 @@ class SchedulerTest(unittest.TestCase):
         self.assertEqual(self.git("log", "-1", "--format=%s"), "M1-A")
         self.assertEqual([line.split()[0] for line in self.calls()], ["M1-A"])
 
+    def test_gate_checks_integrated_commit_is_still_reachable(self):
+        self.open_gate()
+        approved = self.git("rev-parse", "HEAD")
+        self.command("start")
+        self.git("reset", "--hard", approved)
+        self.command("approve", "1", confirm="APPROVE M1", check=False)
+        self.assertEqual(self.status()["milestone"], 1)
+
+    def test_gate_requires_current_verified_tip(self):
+        self.open_gate()
+        self.command("start")
+        self.git("commit", "--allow-empty", "-qm", "later change")
+        self.command("approve", "1", confirm="APPROVE M1", check=False)
+        self.assertEqual(self.status()["milestone"], 1)
+
+    def test_retry_accepts_owner_repaired_base(self):
+        self.open_gate()
+        self.env["LAB_TEST_BEHAVIOR"] = "fail"
+        self.command("start")
+        self.git("commit", "--allow-empty", "-qm", "repair setup")
+        del self.env["LAB_TEST_BEHAVIOR"]
+        self.command("resume", confirm="RETRY M1-A")
+        self.assertIn("M1-A", self.status()["completed"])
+
     def test_crash_resumes_from_persistent_task(self):
         self.open_gate()
         self.env["LAB_TEST_BEHAVIOR"] = "crash"

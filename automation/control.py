@@ -13,6 +13,7 @@ from worker import execute, Quota
 
 ROOT = Path(__file__).resolve().parents[1]
 MAX_ATTEMPTS = 3
+MAX_QUOTA_DEFERRALS = 6
 
 
 def git(*args):
@@ -33,6 +34,9 @@ def database(state):
         phase TEXT, candidate TEXT);
     CREATE TABLE IF NOT EXISTS events(ts TEXT DEFAULT CURRENT_TIMESTAMP, message TEXT);
     """)
+    columns = {row["name"] for row in db.execute("PRAGMA table_info(jobs)")}
+    if "deferrals" not in columns:
+        db.execute("ALTER TABLE jobs ADD COLUMN deferrals INTEGER NOT NULL DEFAULT 0")
     return db
 
 
@@ -48,6 +52,13 @@ def status(db):
     return result
 
 
+def require_integrated(completed):
+    for task_id, revision in completed.items():
+        result = subprocess.run(["git", "merge-base", "--is-ancestor", revision, "HEAD"], cwd=ROOT)
+        if result.returncode:
+            raise ValueError(f"Restore verified revision for {task_id} before proceeding")
+
+
 def gate(db, n):
     if n == 0:
         path = "docs/agent/m0-verified.json"
@@ -55,7 +66,10 @@ def gate(db, n):
         return all(evidence.get(k) == "pass" for k in
                    ("simulation", "codex", "claude", "recovery", "gate"))
     group = [t for t in tasks() if t["milestone"] == n]
-    return group and all(t["id"] in status(db)["completed"] for t in group)
+    completed = status(db)["completed"]
+    require_integrated(completed)
+    return (group and all(t["id"] in completed for t in group)
+            and completed[group[-1]["id"]] == git("rev-parse", "HEAD"))
 
 
 def tick(db, state):
@@ -68,6 +82,7 @@ def tick(db, state):
         return False
     if git("symbolic-ref", "--short", "HEAD") != s["branch"] or git("status", "--porcelain"):
         raise ValueError("Restore the clean integration branch before running")
+    require_integrated(s["completed"])
     group = [t for t in tasks() if t["milestone"] == s["milestone"] and t["id"] not in s["completed"]]
     if not group:
         return False
@@ -76,19 +91,26 @@ def tick(db, state):
         raise ValueError("Dependency graph has no eligible task")
     key = task["id"]
     with db:
-        db.execute("INSERT OR IGNORE INTO jobs VALUES(?,?,1,'working',NULL)", (key, git("rev-parse", "HEAD")))
+        db.execute("INSERT OR IGNORE INTO jobs(id,base,attempt,phase,candidate) VALUES(?,?,1,'working',NULL)", (key, git("rev-parse", "HEAD")))
     job = db.execute("SELECT * FROM jobs WHERE id=?", (key,)).fetchone()
     if job["phase"] == "working":
         if git("rev-parse", "HEAD") != job["base"]:
-            raise ValueError("Integration base moved during task")
+            with db:
+                db.execute("UPDATE scheduler SET mode='blocked'")
+                record(db, key + " integration base moved; owner retry required")
+            return False
         try:
             sha = execute(ROOT, task, state, job["attempt"])
         except Quota as error:
             # Resume the same checkpoint after a conservative cooldown.
+            count = job["deferrals"] + 1
             delay = max(3600, getattr(error, "retry_after", 0) or 0)
+            mode = "blocked" if count >= MAX_QUOTA_DEFERRALS else "quota"
             with db:
-                db.execute("UPDATE scheduler SET mode=CASE WHEN mode='ready' THEN 'quota' ELSE mode END,wake=?", (time.time()+delay,))
-                record(db, key + " provider limit")
+                db.execute("UPDATE jobs SET deferrals=? WHERE id=?", (count, key))
+                db.execute("UPDATE scheduler SET mode=CASE WHEN mode='ready' OR ?='blocked' THEN ? ELSE mode END,wake=?",
+                           (mode, mode, time.time() + delay))
+                record(db, f"{key} provider limit, deferral {count}/{MAX_QUOTA_DEFERRALS}")
             return False
         except RuntimeError as error:
             with db:
@@ -99,7 +121,7 @@ def tick(db, state):
                     db.execute("UPDATE jobs SET attempt=attempt+1 WHERE id=?", (key,))
             return True
         with db:
-            db.execute("UPDATE jobs SET phase='verified',candidate=? WHERE id=?", (sha, key))
+            db.execute("UPDATE jobs SET phase='verified',deferrals=0,candidate=? WHERE id=?", (sha, key))
         return True
     sha = job["candidate"]
     head = git("rev-parse", "HEAD")
@@ -151,20 +173,27 @@ def main():
                 if action == "approve" and not gate(db, n):
                     raise ValueError("Missing verified milestone evidence")
                 with db:
+                    if action == "reject" and s["mode"] == "blocked":
+                        record(db, f"Owner reject M{n} at {git('rev-parse','HEAD')}")
+                        return
                     db.execute("UPDATE scheduler SET milestone=?,mode=?",
                                (n+1 if action=="approve" else n, "ready" if action=="approve" else "paused"))
                     record(db, f"Owner {action} M{n} at {git('rev-parse','HEAD')}")
                 return
             if action == "resume" and s["mode"] == "blocked":
-                failed = db.execute("SELECT id FROM jobs WHERE phase='working' AND attempt>=?", (MAX_ATTEMPTS,)).fetchone()
+                if git("symbolic-ref", "--short", "HEAD") != s["branch"] or git("status", "--porcelain"):
+                    raise ValueError("Retry requires the clean integration branch")
+                require_integrated(s["completed"])
+                failed = db.execute("SELECT id FROM jobs WHERE phase='working'").fetchone()
                 if not failed or not sys.stdin.isatty():
                     raise ValueError("Inspect the failed checkpoint and resume from an owner terminal")
                 phrase = "RETRY " + failed["id"]
                 if input(f"After diagnosing the failure, type {phrase}: ") != phrase:
                     raise ValueError("Fresh repair budget requires owner confirmation")
                 with db:
-                    db.execute("UPDATE jobs SET attempt=1 WHERE id=?", (failed["id"],))
-                    db.execute("UPDATE scheduler SET mode='ready'")
+                    db.execute("UPDATE jobs SET attempt=1,deferrals=0,base=?,candidate=NULL WHERE id=?",
+                               (git("rev-parse", "HEAD"), failed["id"]))
+                    db.execute("UPDATE scheduler SET mode=CASE WHEN wake>? THEN 'quota' ELSE 'ready' END", (time.time(),))
                     record(db, "Owner authorized fresh repair budget for " + failed["id"])
             if action == "resume":
                 with db:
