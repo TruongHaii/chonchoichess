@@ -21,7 +21,7 @@ home = Path(__file__).resolve().parent; me = Path(__file__).name; args = sys.arg
 if me == 'codex' and args[:2] == ['login', 'status']: print('Logged in using ChatGPT'); sys.exit()
 if me == 'claude' and args[:2] == ['auth', 'status']:
     print(json.dumps(dict(loggedIn=True, authMethod='claude.ai', apiProvider='firstParty'))); sys.exit()
-prompt = sys.stdin.read(); role = 'review' if prompt.startswith('Independently review') else 'implement'
+prompt = sys.stdin.read(); role = 'review' if prompt.splitlines()[1].startswith('Independently review') else 'implement'
 n = len(list(home.glob('prompt-*'))); (home / f'prompt-{n}').write_text(prompt)
 with (home / 'calls').open('a') as f: f.write(f'{me} {role}\n')
 (home / 'pid').write_text(str(os.getpid()))

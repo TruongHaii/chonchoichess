@@ -283,7 +283,7 @@ def verify(n, state):
                                           for name in required(n)})
     def check(command):
         begin = time.time()
-        code, out, err = processes.run(command, ROOT, timeout=5400, env={**os.environ, 'LAB_TEST_NETWORK': '1', 'LAB_TEST_LAUNCHD': '1'}, registry=registry)
+        code, out, err = processes.run(command, ROOT, timeout=5400, env={**os.environ, 'LAB_TEST_NETWORK': '1', 'LAB_TEST_LAUNCHD': '0'}, registry=registry)
         print(out[-3000:] + err[-3000:])
         return dict(result='pass' if not code else 'fail', command=' '.join(command), seconds=round(time.time() - begin), revision=head)
     evidence.store(ROOT, n, head, checks=dict(tests=check(['./lab', 'test'])))

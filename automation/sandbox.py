@@ -9,7 +9,7 @@ import subprocess
 import sys
 import tempfile
 
-from processes import kill_inside, run
+from processes import end, kill_inside, run
 
 PIP_TOOLS = ('pip==25.3', 'pip-tools==7.5.2')  # pip-tools uses pip internals, so both are pinned
 LOCKS = {'python': ('apps/api/requirements.in', 'apps/api/requirements.lock'),
@@ -123,7 +123,7 @@ def _step(argv, box, hidden, registry, writable=(), readable=()):
     code, out, err = execute(argv, box / 'work', box, readable, hidden, True, 900, registry=registry, writable=writable,
                              env=dict(npm_config_cache=str(box / 'npm'), npm_config_update_notifier='false', PIP_NO_CACHE_DIR='1'))
     if code:
-        raise RuntimeError('dependency step failed: ' + (out + err)[-1500:])
+        raise RuntimeError('dependency step failed: ' + end(out + err, 1500))
 
 
 def _venv(cache, key, install, registry, box, hidden):

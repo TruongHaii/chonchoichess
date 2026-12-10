@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import signal
 import subprocess
@@ -59,9 +60,10 @@ def kill_tree(pid):
 class Watch(threading.Thread):
     """Remember descendants while their parents live, so daemons can be stopped after a normal exit."""
 
-    def __init__(self, pid):
+    def __init__(self, pid, changed=lambda seen: None):
         super().__init__(daemon=True)
         self.pid, self.start_time, self.seen, self.done = pid, started(pid), {}, threading.Event()
+        self.changed = changed
 
     def sample(self):
         rows = _table()
@@ -69,7 +71,10 @@ class Watch(threading.Thread):
             del rows[self.pid]
         # A recorded PID counts only while its start time matches, so a reused PID is never touched.
         known = [p for p, start in self.seen.items() if p in rows and rows[p][2] == start]
-        self.seen.update({p: rows[p][2] for p in family(rows, self.pid, known) if p in rows and p != os.getpid()})
+        found = {p: rows[p][2] for p in family(rows, self.pid, known) if p in rows and p != os.getpid()}
+        if not found.items() <= self.seen.items():
+            self.seen.update(found)
+            self.changed(self.seen)
 
     def run(self):
         while not self.done.wait(.2):
@@ -93,9 +98,11 @@ class Registry:
     def __init__(self, path):
         self.path = Path(path)
 
-    def set(self, marker, pid=None):
+    def set(self, marker, seen=None):
         """Called before the start with the marker alone, so a crash right after it is covered too."""
-        self.path.write_text(json.dumps(dict(marker=marker, pid=pid, started=started(pid) if pid else '')))
+        draft = self.path.with_name(self.path.name + '.new')
+        draft.write_text(json.dumps(dict(marker=marker, seen=seen or {})))
+        draft.replace(self.path)  # a crash never leaves half a record
 
     def clear(self):
         self.path.unlink(missing_ok=True)
@@ -105,24 +112,33 @@ class Registry:
             row = json.loads(self.path.read_text())
         except (OSError, ValueError):
             return False
-        stale, left = False, marked(row['marker']) if row.get('marker') else []  # older files have no marker
-        if row['pid']:
-            alive = started(row['pid'])
-            members = [p for p, (_, group, _) in _table().items() if group == row['pid']]
-            # A reused PID has a different start time. An orphaned group keeps its ID reserved.
-            stale = alive == row['started'] if alive else bool(members)
-            if stale:
-                kill_tree(row['pid'])
+        left = set(marked(row['marker'])) if row.get('marker') else set()
+        # Only an exact PID and start time counts. After a reboot or a reused PID nothing matches.
+        seen = {int(p): start for p, start in row.get('seen', {}).items()}
+        if row.get('pid'):  # written by an older version
+            seen[row['pid']] = row['started']
+        rows = _table()
+        for pid in (p for p, start in seen.items() if p in rows and rows[p][2] == start):
+            left |= family(rows, pid)
         kill(left)
         self.clear()
-        return stale or bool(left)
+        return bool(left)
+
+
+def end(text, size):
+    """The last part of a text, starting at a word: half a credential would escape redaction."""
+    if len(text) <= size:
+        return text
+    text = text[-size:]
+    cut = re.search(r'\s', text[:500]) or re.search(r'[^\w-]', text[:500])
+    return text[cut.end():] if cut else text
 
 
 def tail(file, size):
     """The end holds the result or the error, so long output loses its beginning."""
-    end = file.seek(0, os.SEEK_END)
-    file.seek(max(0, end - size))
-    return file.read().decode(errors='replace')
+    length = file.seek(0, os.SEEK_END)
+    file.seek(max(0, length - size - 1))
+    return end(file.read().decode(errors='replace'), size)
 
 
 def kill_inside(folder):
@@ -146,10 +162,9 @@ def run(argv, cwd, prompt=None, timeout=900, env=None, registry=None):
             registry.set(marker)
         proc = subprocess.Popen(argv, cwd=cwd, stdin=subprocess.PIPE, stdout=out, stderr=err,
                                 env=env, start_new_session=True)
-        watch = Watch(proc.pid)
+        watch = Watch(proc.pid, (lambda seen: registry.set(marker, seen)) if registry else lambda seen: None)
         try:
-            if registry:
-                registry.set(marker, proc.pid)
+            watch.sample()
             watch.start()
             proc.communicate(prompt.encode() if prompt is not None else None, timeout=timeout)
         except BaseException:
@@ -168,5 +183,5 @@ def run(argv, cwd, prompt=None, timeout=900, env=None, registry=None):
 def checked(argv, cwd, **kwargs):
     code, output, errors = run(argv, cwd, timeout=300, **kwargs)
     if code:
-        raise RuntimeError(f'{argv[0]} {argv[1]} exited {code}: {errors.strip()[-300:]}')
+        raise RuntimeError(f'{argv[0]} {argv[1]} exited {code}: {end(errors.strip(), 300)}')
     return output.strip()

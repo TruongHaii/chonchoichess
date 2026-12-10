@@ -7,16 +7,21 @@ import re
 import tempfile
 from zoneinfo import ZoneInfo
 
-from processes import run
+from processes import end, run
 
 PROVIDERS = ('codex', 'claude')
 OTHER = {'codex': 'claude', 'claude': 'codex'}
 DEFAULT_WAIT, MAX_WAIT = 3600, 7 * 86400
 
 
-# Read-only, and limited to the checkout and system tools. `-s read-only` alone would expose the home folder.
-CODEX_READS = ('-c', 'default_permissions="lab"',
+# Read-only, limited to the checkout and system tools, and never asking for more: nobody is there to answer. `-s read-only` alone would expose the home folder.
+CODEX_READS = ('-c', 'approval_policy="never"', '-c', 'default_permissions="lab"',
                '-c', 'permissions.lab.filesystem={":minimal"="read",":workspace_roots"="read"}')
+
+
+# How each CLI reads files. Codex has only a shell: told that it cannot run commands, it reads nothing at all.
+READING = {'codex': 'Read files with read-only shell commands such as cat, sed, ls and rg. Git, writes and the internet are not available.\n',
+           'claude': 'Read files with your Read, Glob and Grep tools. You have no shell.\n'}
 
 
 class Quota(RuntimeError):
@@ -134,6 +139,7 @@ def invoke(name, cwd, prompt, shape, registry=None, timeout=1800):
         raise ValueError('unknown provider')
     if not available(name, cwd):
         raise ProviderError(f'{name} subscription login required')
+    prompt = READING[name] + prompt
     if name == 'claude':
         code, raw, errors = run(
             ['claude', '-p', '--restricted', '--strict-mcp-config', '--no-session-persistence', '--permission-mode',
@@ -145,7 +151,7 @@ def invoke(name, cwd, prompt, shape, registry=None, timeout=1800):
             envelope = {}
         failed = bool(code or not isinstance(envelope, dict) or envelope.get('is_error') or envelope.get('subtype') != 'success')
         result = '' if failed else json.dumps(envelope.get('structured_output') or {}) if envelope.get('structured_output') else envelope.get('result') or ''
-        diagnostic = str(envelope.get('result') or '') if isinstance(envelope, dict) and envelope else errors[-1000:]
+        diagnostic = str(envelope.get('result') or '') if isinstance(envelope, dict) and envelope else end(errors, 1000)
     else:
         with tempfile.TemporaryDirectory() as temp:
             reply, shape_file = Path(temp) / 'reply', Path(temp) / 'schema.json'
@@ -160,7 +166,7 @@ def invoke(name, cwd, prompt, shape, registry=None, timeout=1800):
         limited, wait = limit(diagnostic)
         if limited:
             raise Quota(name, wait)
-        raise ProviderError(f'{name} did not complete the request (exit {code}): {diagnostic[:200]}')
+        raise ProviderError(f'{name} did not complete the request (exit {code}): {diagnostic}')
     try:
         return parse(result, shape)
     except ValueError as error:

@@ -21,7 +21,7 @@ The first independent review rejected `e3da20f` (`reviews/M0-REVIEW.md`). The co
 
 ## How to check it
 
-`./lab test` runs the suite. `LAB_TEST_NETWORK=1 LAB_TEST_LAUNCHD=1 ./lab test` adds real dependency installs and a real launchd service. `./lab verify 0` also calls both real CLIs. `./lab review 0 --by codex` asks for a review. Results are in `evidence/m0.json` once collected.
+`./lab test` runs the suite. `LAB_TEST_NETWORK=1 LAB_TEST_LAUNCHD=1 ./lab test` adds real dependency installs and a real launchd service. `./lab verify 0` includes the network cases and also calls both real CLIs. `./lab review 0 --by codex` asks for a review. Results are in `evidence/m0.json` once collected.
 
 ## Known limits
 

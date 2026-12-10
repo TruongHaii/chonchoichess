@@ -12,6 +12,8 @@ The first review is in `M0-REVIEW.md`. Later rounds reviewed the whole coordinat
 | 6 | `6deba13` | FAIL, 6 | npm shrinkwrap, lock timeouts, hidden wrong verdicts, stale worktrees and owed reviews |
 | 7 | `cd4115e` | FAIL, 3 | Folders replaced by links, links above a lock file |
 | 8 | `f1c6d54` | FAIL, 4 | Three minor: half-made setup, service tick behind a running coordinator, unredacted journal. One refuted, below |
+| 9 | `70eab23` | FAIL, 3 | launchd test forced into every gate, reaping by group ID alone, text cut before redaction |
+| 9, Codex | `70eab23` | No result | Codex read nothing: the prompt forbade all commands, and Codex reads through its shell. Prompt fixed |
 
 ## Refuted
 

@@ -33,6 +33,16 @@ class FlowTest(Project):
         self.assertEqual(self.calls(), ['codex implement', 'codex implement', 'claude review'])
         self.assertIn('T1', self.status()['completed'])
 
+    def test_each_agent_is_told_how_it_can_read(self):
+        """Codex reads through its shell. Forbidding commands outright made it review nothing."""
+        self.make(task('T1'), task('T2', owner='claude', deps=['T1']))
+        self.lab('start')
+        for n, call in enumerate(self.calls()):
+            prompt = self.prompt(n)
+            self.assertIn('read-only shell commands' if call.startswith('codex') else 'Read, Glob and Grep', prompt.splitlines()[0])
+            self.assertNotIn('cannot run commands', prompt)
+        self.assertEqual(len(self.calls()), 4)
+
     def test_review_findings_reach_the_repair_prompt(self):
         self.make(behave="reply = (PASS if n > 1 else fail('src/answer:1 defect-xyz')) if role == 'review' else edit(src__answer='xyz' if 'defect-xyz' in prompt else 'bad')")
         self.lab('start')
@@ -349,6 +359,14 @@ class OperatorTest(Project):
         self.assertIn('[redacted]', shown)
         self.assertNotIn(token[:20], shown)
 
+    def test_credential_across_the_cut_is_not_shown_in_part(self):
+        filler = 6000 - 20  # the last 6000 characters start inside the token
+        self.make(task(verify=['sh', '-c', f'printf "ghp_"; printf "a1B2c3D4e5%.0s" 1 2 3 4; printf " "; head -c {filler} /dev/zero | tr "\\0" "."; exit 1']))
+        self.lab('start', ok=None)
+        everything = self.lab('logs').stdout + self.lab('status').stdout + json.dumps(self.checkpoint()) + self.prompt(1)
+        self.assertIn('exited 1', everything)
+        self.assertNotIn('D4e5a1B2', everything)  # spans two repeats, so the printed command cannot match
+
     def test_completions_recorded_by_the_integrator_are_not_repeated(self):
         self.make(task('T1'), task('T2', deps=['T1'], verify=['true']))
         (self.root / 'docs/agent/completed.json').write_text(json.dumps({'T1': {'commit': self.git('rev-parse', 'HEAD')}}))
@@ -462,7 +480,7 @@ class GateTest(Project):
     @unittest.skipUnless(sys.platform == 'darwin', 'verification is sandboxed on macOS')
     def test_milestone_verification_is_confined_too(self):
         # The stand-in for ./lab test records its options and passes.
-        self.make(files={'lab': '#!/bin/sh\necho "options $LAB_TEST_NETWORK $LAB_TEST_LAUNCHD"\n', 'scripts/verify-milestone': 'ls "$HOME_REAL" "$STATE" 2>&1; cat "$STATE/queue.sqlite" && exit 0; exit 7\n'})
+        self.make(files={'lab': '#!/bin/sh\necho "network $LAB_TEST_NETWORK launchd $LAB_TEST_LAUNCHD"\n', 'scripts/verify-milestone': 'ls "$HOME_REAL" "$STATE" 2>&1; cat "$STATE/queue.sqlite" && exit 0; exit 7\n'})
         script = (self.root / 'scripts/verify-milestone').read_text().replace('$HOME_REAL', os.environ['HOME']).replace('$STATE', str(self.root / '.git/chess-lab'))
         (self.root / 'scripts/verify-milestone').write_text(script)
         for name, text in {'apps/api/requirements.lock': '', 'apps/web/package.json': '{"name":"x","version":"1.0.0"}',
@@ -474,7 +492,8 @@ class GateTest(Project):
         self.assertIn('Operation not permitted', result.stdout)
         checks = json.loads((self.root / 'docs/agent/evidence/m1.json').read_text())['checks']
         self.assertEqual({k: v['result'] for k, v in checks.items()}, {'tests': 'pass', 'milestone': 'fail'})
-        self.assertIn('options 1 1', result.stdout)
+        # A killed run could leave a launchd job behind, so that test stays with the owner.
+        self.assertIn('network 1 launchd 0', result.stdout)
 
     @unittest.skipUnless(sys.platform == 'darwin', 'verification is sandboxed on macOS')
     def test_candidate_code_cannot_reach_coordinator_state(self):

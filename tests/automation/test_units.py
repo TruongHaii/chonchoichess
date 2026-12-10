@@ -1,5 +1,6 @@
 """Validators, limit parsing, sandbox rules and dependency locks."""
 from datetime import datetime, timezone
+import json
 import os
 from pathlib import Path
 import pty
@@ -8,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 
 from support import SOURCE  # noqa: F401  (adds automation/ to the path)
@@ -314,11 +316,33 @@ class ProcessTest(unittest.TestCase):
         code, out, err = processes.run([sys.executable, '-c', "import sys; print('x'*3_000_000+'END'); sys.stderr.write('y'*100_000+'LIMIT')"], '/')
         self.assertTrue(out.endswith('END\n') and err.endswith('LIMIT'))
 
+    def test_cut_text_starts_at_a_word(self):
+        self.assertEqual(processes.end('aaa bbb ccc', 6), 'ccc')
+        self.assertEqual(processes.end('short', 10), 'short')
+        self.assertEqual(processes.end('x' * 900, 600), 'x' * 600)
+
     def test_reaper_ignores_reused_pid(self):
+        old = 'Thu Jan  1 00:00:00 1970'
+        # A live group whose leader has gone, as a reused group ID after a reboot would look.
+        leader = subprocess.Popen(['sh', '-c', 'sleep 60 & echo $!'], stdout=subprocess.PIPE, text=True, start_new_session=True)
+        member = int(leader.stdout.readline())
+        leader.stdout.close()
+        leader.wait()
+        self.addCleanup(processes.kill, [member])
         with tempfile.TemporaryDirectory() as temp:
             registry = processes.Registry(Path(temp) / 'child.json')
-            registry.path.write_text('{"pid": %d, "started": "Thu Jan  1 00:00:00 1970"}' % os.getpid())
-            self.assertFalse(registry.reap())
+            for record in ({'pid': os.getpid(), 'started': old}, {'pid': leader.pid, 'started': old}, {'marker': 'none', 'seen': {str(leader.pid): old, str(member): old}}):
+                registry.path.write_text(json.dumps(record))
+                self.assertFalse(registry.reap())
+                self.assertNotEqual(processes.started(member), '')
+            registry.set('none', {member: processes.started(member)})
+            self.assertTrue(registry.reap())
+            self.assertFalse(registry.path.exists())
+            for _ in range(50):
+                if not processes.started(member):
+                    break
+                time.sleep(.1)
+            self.assertEqual(processes.started(member), '')
 
 
 @unittest.skipUnless(os.environ.get('LAB_TEST_NETWORK') == '1' and sandbox.supported(), 'needs network: LAB_TEST_NETWORK=1 ./lab test')
