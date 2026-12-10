@@ -54,16 +54,11 @@ def same_code(root, revision):
         return False
 
 
-def problems(root, milestone, required):
-    """(blocking problems, providers whose review is missing)."""
-    data = load(root, milestone)
-    if not data:
-        return [f'no committed evidence for M{milestone}. Run: ./lab verify {milestone}'], []
-    if data.get('digest') != digest(root):
-        return [f'M{milestone} evidence is for different code. Run: ./lab verify {milestone}'], []
+def failing(root, data, required):
+    """Why the recorded checks do not prove the current code. Empty when they do."""
     found = []
     for name in required:
-        row = data['checks'].get(name, {})
+        row = data.get('checks', {}).get(name, {})
         # Only a provider check can be unavailable. Everything else has to pass with exit status 0.
         if row.get('result') not in (('pass', 'unavailable') if name.startswith('live_') else ('pass',)):
             found.append(f'check {name} is {row.get("result", "missing")}')
@@ -71,6 +66,17 @@ def problems(root, milestone, required):
             found.append(f'check {name} has exit status {row.get("exit")}')
         elif not same_code(root, row.get('revision')):
             found.append(f'check {name} ran on different code')
+    return found
+
+
+def problems(root, milestone, required):
+    """(blocking problems, providers whose review is missing)."""
+    data = load(root, milestone)
+    if not data:
+        return [f'no committed evidence for M{milestone}. Run: ./lab verify {milestone}'], []
+    if data.get('digest') != digest(root):
+        return [f'M{milestone} evidence is for different code. Run: ./lab verify {milestone}'], []
+    found = failing(root, data, required)
     reviews = data.get('reviews', {})
     found += [f'{name} review: {row["verdict"]}' for name, row in reviews.items() if row['verdict'] != 'PASS']
     found += [f'{name} review is for different code' for name, row in reviews.items() if not same_code(root, row.get('revision'))]

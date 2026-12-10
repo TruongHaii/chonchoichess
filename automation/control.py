@@ -270,7 +270,7 @@ def gate(db, n):
         if open_tasks:
             raise ValueError(f'Open tasks: {", ".join(open_tasks)}')
     # Restoring an older evidence file does not undo a later run of the same code that failed or never ended.
-    if (pending := unproven(n)).exists() and pending.read_text() == evidence.digest(ROOT):
+    if unproven(n).exists():
         raise ValueError(f'Gate closed: the last verification of this code did not pass. Run: ./lab verify {n}')
     found, missing = evidence.problems(ROOT, n, required(n))
     if found:
@@ -287,7 +287,8 @@ def outcome(code, output, **details):
 
 
 def unproven(n):
-    return state_dir() / f'unproven-m{n}'
+    """Exists while the last verification of the current code has not passed. One marker per version of the code."""
+    return state_dir() / f'unproven-m{n}-{evidence.digest(ROOT)[:20]}'
 
 
 def verify(n, state):
@@ -296,35 +297,43 @@ def verify(n, state):
         raise ValueError('Commit all work before collecting evidence')
     head = git('rev-parse', 'HEAD')
     registry = processes.Registry(state / 'child.json')
-    unproven(n).write_text(evidence.digest(ROOT))
+    pending = unproven(n)
+    pending.touch()
     # Every check fails until it reports. A timeout, crash or kill cannot leave an earlier pass behind.
     evidence.store(ROOT, n, head, checks={name: dict(result='fail', reason='did not finish', revision=head)
                                           for name in required(n)})
-    # A separate checkout of the commit: edits made here during the run cannot change what is tested.
+    data = collect(n, state, head, registry)
+    print(json.dumps(data, indent=2))
+    if any(row['result'] == 'fail' for row in data['checks'].values()):
+        raise ValueError('Checks did not pass')
+    pending.unlink()
+
+
+@contextlib.contextmanager
+def checkout(n, state, head):
+    """A fresh copy of the commit for one check. Neither edits here nor an earlier check can change what runs."""
     tree = state / 'workers' / f'release-{n}' / ('review-' + os.urandom(5).hex())
     tree.parent.mkdir(parents=True, exist_ok=True)
     git('worktree', 'add', '--detach', str(tree), head)
     try:
-        data = collect(n, state, head, tree, registry)
+        yield tree
     finally:
         processes.run(['git', 'worktree', 'remove', '--force', str(tree)], ROOT)
-    print(json.dumps(data, indent=2))
-    if any(row['result'] == 'fail' for row in data['checks'].values()):
-        raise ValueError('Checks did not pass')
-    unproven(n).unlink()
 
 
-def collect(n, state, head, tree, registry):
+def collect(n, state, head, registry):
     def check(command):
         begin = time.time()
-        code, out, err = processes.run(command, tree, timeout=5400, env={**os.environ, 'LAB_TEST_NETWORK': '1', 'LAB_TEST_LAUNCHD': '0'}, registry=registry)
+        with checkout(n, state, head) as tree:
+            code, out, err = processes.run(command, tree, timeout=5400, env={**os.environ, 'LAB_TEST_NETWORK': '1', 'LAB_TEST_LAUNCHD': '0'}, registry=registry)
         print(processes.end(worker.redact(out + err), 6000))
         return outcome(code, out + err, command=' '.join(command), seconds=round(time.time() - begin), revision=head)
     evidence.store(ROOT, n, head, checks=dict(tests=check(['./lab', 'test'])))
     if n == 0:
         report = state / 'live-results.json'
         report.unlink(missing_ok=True)
-        code, out, err = processes.run([sys.executable, 'automation/live_smoke.py', str(report)], tree, timeout=5400, registry=registry)
+        with checkout(n, state, head) as tree:
+            code, out, err = processes.run([sys.executable, 'automation/live_smoke.py', str(report)], tree, timeout=5400, registry=registry)
         print(worker.redact(out + err))
         names = [name for name in CHECKS[0] if name.startswith('live_')]
         found = json.loads(report.read_text()) if report.exists() else {}
@@ -356,8 +365,9 @@ def release_review(db, state, n, provider):
              if n == 0 else f'milestone {n} of CHESS_POSITION_LAB_MASTER_SPEC.md')
     head, data = git('rev-parse', 'HEAD'), evidence.load(ROOT, n)
     checks = data.get('checks', {}) if data.get('digest') == evidence.digest(ROOT) else {}
-    if unproven(n).exists() or any(checks.get(name, {}).get('result') not in ('pass', 'unavailable') for name in required(n)):
-        raise ValueError(f'The reviewer needs passing checks of this code. Run ./lab verify {n} and commit the evidence first')
+    found = ['the last verification did not pass'] if unproven(n).exists() else evidence.failing(ROOT, dict(checks=checks), required(n))
+    if found:
+        raise ValueError(f'The reviewer needs passing checks of this code ({found[0]}). Run ./lab verify {n} and commit the evidence first')
     directory = state / 'workers' / f'release-{n}'
     directory.mkdir(parents=True, exist_ok=True)
     try:

@@ -564,6 +564,22 @@ class GateTest(Project):
         self.lab('verify', '0', ok=False)
         self.git('checkout', '--', '.')
         self.assertIn('did not pass', self.lab('approve', '0', say='APPROVE M0', ok=False).stderr)
+        # A later failure of other code does not make this one forgotten.
+        tested = self.git('rev-parse', 'HEAD')
+        (self.root / 'README.md').write_text('other code')
+        self.commit('other code')
+        self.lab('verify', '0', ok=False)
+        self.git('checkout', '--', '.')
+        self.git('reset', '-q', '--hard', tested)
+        self.assertIn('did not pass', self.lab('approve', '0', say='APPROVE M0', ok=False).stderr)
+
+    def test_one_check_cannot_change_the_next(self):
+        self.make(approve=False)
+        (self.root / 'lab').write_text('#!/bin/sh\necho "raise SystemExit(1)" > automation/live_smoke.py\n')
+        names = [n for n in ('live_codex_implements', 'live_claude_implements', 'live_codex_reviews', 'live_claude_reviews')]
+        (self.root / 'automation/live_smoke.py').write_text(f"import json, sys\nopen(sys.argv[1], 'w').write(json.dumps(dict.fromkeys({names!r}, 'pass')))\n")
+        self.commit('stub')
+        self.lab('verify', '0')
 
     def test_checks_run_on_the_commit_and_keep_diagnostics_private(self):
         self.make(approve=False)
@@ -592,7 +608,10 @@ class GateTest(Project):
         self.make(approve=False, behave='reply = PASS')
         self.assertIn('./lab verify 0', self.lab('review', '0', '--by', 'codex', ok=False).stderr)
         self.assertEqual(self.calls(), [])
-        self.evidence(0, reviews=())
+        self.evidence(0, reviews=(), checks=dict(tests=dict(exit=1)))
+        self.assertIn('exit status 1', self.lab('review', '0', '--by', 'codex', ok=False).stderr)
+        self.assertEqual(self.calls(), [])
+        self.evidence(0, reviews=(), checks=dict(tests=dict(exit=0)))
         self.lab('review', '0', '--by', 'codex')
         self.assertIn('"live_claude_reviews"', self.prompt(0))
         self.commit('review')

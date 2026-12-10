@@ -210,6 +210,8 @@ print('status', status, b'dummy-value' in buffer.raw)'''
         """Static on purpose: a probe would touch the owner's session if confinement ever broke."""
         for network in (False, True):
             rules = sandbox.profile([self.box], network=network)
+            for command in sandbox.BLOCKED:
+                self.assertIn(f'(literal "{command}")', rules.split('(deny process-exec ')[1])
             for rule in ('user-preference-read', 'user-preference-write', 'lsopen', 'job-creation', 'mach-lookup', 'appleevent-send'):
                 self.assertIn(f'(deny {rule})', rules)
             self.assertNotIn('cfprefsd', rules)
@@ -235,7 +237,7 @@ print('status', services.LSOpenCFURLRef(make(None, path, len(path), False), None
     def test_process_escape(self):
         victim = subprocess.Popen(['sleep', '30'])
         self.denied(f'import os; os.kill({victim.pid}, 9)')
-        self.denied("import subprocess; subprocess.run(['/bin/launchctl', 'list'], check=True)")
+        self.denied("import subprocess; subprocess.run(['/usr/bin/open', '--help'], check=True)")
         self.assertIsNone(victim.poll())
         victim.kill()
         victim.wait()
@@ -337,6 +339,20 @@ class ProcessTest(unittest.TestCase):
     def test_long_output_keeps_its_end(self):
         code, out, err = processes.run([sys.executable, '-c', "import sys; print('x'*3_000_000+'END'); sys.stderr.write('y'*100_000+'LIMIT')"], '/')
         self.assertTrue(out.endswith('END\n') and err.endswith('LIMIT'))
+
+    def test_cleanup_only_looks_at_processes_younger_than_the_run(self):
+        child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'], env={'PATH': os.environ['PATH'], 'LAB_RUN': 'older'})
+        self.addCleanup(child.wait)
+        self.addCleanup(child.kill)
+        self.wait_for(lambda: child.pid in processes.marked('older', time.time()))
+        self.assertEqual(processes.marked('older', time.time() + 60), [])
+
+    def wait_for(self, condition):
+        for _ in range(50):
+            if condition():
+                return
+            time.sleep(.1)
+        self.fail('condition never held')
 
     def test_watch_ignores_the_family_of_a_reused_pid(self):
         leader = subprocess.Popen(['sleep', '60'], start_new_session=True)

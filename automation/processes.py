@@ -8,6 +8,7 @@ import signal
 import subprocess
 import tempfile
 import threading
+import time
 import uuid
 
 # These point Git at another repository whatever the working directory is, for example inside a Git hook.
@@ -47,10 +48,14 @@ def kill(pids):
             pass
 
 
-def marked(marker):
+def marked(marker, since):
     """PIDs whose environment carries this run's marker. Covers children that detached between samples.
-    macOS hides the environment of its own system binaries, so those are covered by Watch only."""
-    rows = subprocess.run(['ps', 'axeww', '-o', 'pid=,command='], capture_output=True, text=True, errors='replace').stdout
+    macOS hides the environment of its own system binaries, so those are covered by Watch only.
+    Only this user's processes that started after the run did are looked at, and nothing but their PIDs is kept."""
+    recent = [str(p) for p, (_, _, start) in _table().items() if time.mktime(time.strptime(start)) >= since - 5]
+    if not recent:
+        return []
+    rows = subprocess.run(['ps', 'eww', '-o', 'pid=,command=', '-p', ','.join(recent)], capture_output=True, text=True, errors='replace').stdout
     return [int(row.split()[0]) for row in rows.splitlines() if f'LAB_RUN={marker}' in row]
 
 
@@ -104,12 +109,12 @@ class Registry:
     """One JSON file naming the live child, so a restart can stop what a crash left."""
 
     def __init__(self, path):
-        self.path = Path(path)
+        self.path, self.since = Path(path), time.time()
 
     def set(self, marker, seen=None):
         """Called before the start with the marker alone, so a crash right after it is covered too."""
         draft = self.path.with_name(self.path.name + '.new')
-        draft.write_text(json.dumps(dict(marker=marker, seen=seen or {})))
+        draft.write_text(json.dumps(dict(marker=marker, since=self.since, seen=seen or {})))
         draft.replace(self.path)  # a crash never leaves half a record
 
     def clear(self):
@@ -120,7 +125,7 @@ class Registry:
             row = json.loads(self.path.read_text())
         except (OSError, ValueError):
             return False
-        left = set(marked(row['marker'])) if row.get('marker') else set()
+        left = set(marked(row['marker'], row.get('since', 0))) if row.get('marker') else set()
         # Only an exact PID and start time counts. After a reboot or a reused PID nothing matches.
         seen = {int(p): start for p, start in row.get('seen', {}).items()}
         if row.get('pid'):  # written by an older version
@@ -164,7 +169,7 @@ def kill_inside(folder):
 
 def run(argv, cwd, prompt=None, timeout=900, env=None, registry=None):
     with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
-        marker = uuid.uuid4().hex
+        marker, since = uuid.uuid4().hex, time.time()
         env = {**(env if env is not None else environment()), 'LAB_RUN': marker}
         if registry:
             registry.set(marker)
@@ -182,7 +187,7 @@ def run(argv, cwd, prompt=None, timeout=900, env=None, registry=None):
         finally:
             if watch.ident:
                 watch.stop()
-            kill(marked(marker))
+            kill(marked(marker, since))
             if registry:
                 registry.clear()
         return proc.returncode, tail(out, MAX_OUTPUT), tail(err, MAX_ERRORS)

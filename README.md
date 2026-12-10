@@ -14,9 +14,9 @@ Use a clean dedicated checkout. Requires macOS for unattended work (agent-writte
 | `./lab pause` / `./lab stop` | Suspend dispatch after the current stage. |
 | `./lab discard TASK` | Owner drops a stuck candidate. Its `work/` branches remain. |
 | `./lab verify N` | Run every coordinator test and the milestone checks on this Mac, and write `docs/agent/evidence/mN.json`. Commit the file. |
-| `./lab review N --by codex` | Ask one provider for an independent release review. Commit the updated evidence. |
+| `./lab review N --by codex` | Ask one provider for an independent release review of the code and its recorded checks. Run `verify` and commit first. Commit the updated evidence. |
 | `./lab approve N` / `./lab reject N` | Owner decision in a terminal. Approval needs matching evidence for the committed code. A missing provider review must be accepted by name in the typed phrase. |
-| `./lab test` | Offline tests of the coordinator. `LAB_TEST_NETWORK=1` adds dependency installs and `LAB_TEST_LAUNCHD=1` adds a temporary real service. No gate uses that option: if you kill it midway, remove `local.chess-position-lab.test-*` with `launchctl bootout` and delete its file in `~/Library/LaunchAgents`. |
+| `./lab test` | Offline tests of the coordinator. `LAB_TEST_NETWORK=1` adds dependency installs and `LAB_TEST_LAUNCHD=1` adds the checks that touch your login session: a temporary real service and an attempt to open a script from the sandbox. No gate uses that option: if you kill it midway, remove `local.chess-position-lab.test-*` with `launchctl bootout` and delete its file in `~/Library/LaunchAgents`. |
 | `./lab dev` | Start the application (Milestone 1). |
 
 ### How a task runs

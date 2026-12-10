@@ -22,6 +22,7 @@ The first review is in `M0-REVIEW.md`. Later rounds reviewed the whole coordinat
 | 12, Codex | `315fb5b` | FAIL, 9 | Evidence rows not checked one by one, checks run from an editable checkout, restored evidence, raw diagnostics, Node directly under home, reused PID in the watcher, login flag |
 | 13 | `11acb04` | PASS | None |
 | 13, Codex | `11acb04` | FAIL, 6 | Owed review before the merge, printed text imitating a result, reviews without verified checks, two probes of the owner's session, owner Git settings in fixtures |
+| 14, Codex | `ac56899` | FAIL, 6 | Preliminary read. Checks sharing one checkout, failure marker per milestone, reviews of invalid rows, wide process listing, probes of the owner's session |
 
 ## Refuted
 
@@ -30,3 +31,7 @@ Round 8 suspected that sandboxed code could hard-link or clone a hidden file int
 ## Accepted
 
 `test_real_service_completes_a_task_and_uninstalls` loads a real job into the owner's login session, and killing it midway can leave that job behind (round 9, Codex rounds 10 to 12). It is the only check of a real launchd service. No gate runs it, it needs `LAB_TEST_LAUNCHD=1` typed by the owner, its label is random, and the README says how to remove a leftover.
+
+`test_launch_services_cannot_start_anything_outside` asks the real LaunchServices to open a script from inside the sandbox (Codex rounds 13 and 14). If confinement broke, Terminal would run a script that only creates a file in a temporary folder. It is the only check that the rule works and not just that it is present. No gate runs it, and it needs the same `LAB_TEST_LAUNCHD=1` typed by the owner. The profile rules themselves are checked in every run.
+
+`processes.marked` reads the command line and environment of this user's processes that started after the run did, and keeps only matching PIDs in memory (Codex round 14). Without it, a child that detaches between two samples keeps running. Nothing read is stored, printed or sent.
