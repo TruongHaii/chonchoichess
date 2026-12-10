@@ -7,6 +7,7 @@ import signal
 import subprocess
 import tempfile
 import threading
+import uuid
 
 MAX_OUTPUT = 2_000_000
 MAX_ERRORS = 65_536
@@ -34,6 +35,13 @@ def kill(pids):
             os.kill(pid, signal.SIGKILL)
         except (ProcessLookupError, PermissionError):
             pass
+
+
+def marked(marker):
+    """PIDs whose environment carries this run's marker. Covers children that detached between samples.
+    macOS hides the environment of its own system binaries, so those are covered by Watch only."""
+    rows = subprocess.run(['ps', 'axeww', '-o', 'pid=,command='], capture_output=True, text=True, errors='replace').stdout
+    return [int(row.split()[0]) for row in rows.splitlines() if f'LAB_RUN={marker}' in row]
 
 
 def family(rows, pid, known=()):
@@ -128,8 +136,10 @@ def kill_inside(folder):
 
 def run(argv, cwd, prompt=None, timeout=900, env=None, registry=None):
     with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
+        marker = uuid.uuid4().hex
+        env = {**(env if env is not None else environment()), 'LAB_RUN': marker}
         proc = subprocess.Popen(argv, cwd=cwd, stdin=subprocess.PIPE, stdout=out, stderr=err,
-                                env=env if env is not None else environment(), start_new_session=True)
+                                env=env, start_new_session=True)
         watch = Watch(proc.pid)
         try:
             if registry:
@@ -143,6 +153,7 @@ def run(argv, cwd, prompt=None, timeout=900, env=None, registry=None):
         finally:
             if watch.ident:
                 watch.stop()
+            kill(marked(marker))
             if registry:
                 registry.clear()
         return proc.returncode, tail(out, MAX_OUTPUT), tail(err, MAX_ERRORS)

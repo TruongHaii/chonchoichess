@@ -1,8 +1,11 @@
 """Inspect local CLI capabilities without storing provider responses."""
 import json
+from pathlib import Path
 import platform
 import shutil
 import subprocess
+
+from providers import CODEX_READS
 
 
 def output(*command):
@@ -15,7 +18,7 @@ def check():
         print('Note: agent-written code is sandboxed on macOS only. Task verification is disabled here.')
     for name, args, flags in (
         ("git", ["worktree", "-h"], ["add"]),
-        ("codex", ["exec", "--help"], ["--ephemeral", "--ignore-user-config", "--sandbox", "--output-schema", "--json"]),
+        ("codex", ["exec", "--help"], ["--ephemeral", "--ignore-user-config", "--config", "--output-schema", "--json"]),
         ("claude", ["--help"], ["--restricted", "--strict-mcp-config", "--permission-mode", "--json-schema", "--tools"]),
     ):
         if not shutil.which(name):
@@ -24,6 +27,10 @@ def check():
         if any(flag not in help_text for flag in flags):
             raise ValueError(f"{name} CLI interface is incompatible")
         print(output(name, "--version")[1].splitlines()[-1])
+    if platform.system() == 'Darwin':
+        probe = ("codex", "sandbox", *CODEX_READS, "--", "/bin/ls")
+        if output(*probe, str(Path.home()))[0] == 0 or output(*probe, "/usr/bin")[0] != 0:
+            raise ValueError("Codex does not enforce the checkout-only read profile")
     code, status = output("codex", "login", "status")
     if code or "Logged in using ChatGPT" not in status:
         raise ValueError("Codex requires ChatGPT login")

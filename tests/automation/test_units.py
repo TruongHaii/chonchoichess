@@ -77,6 +77,9 @@ class EditTest(unittest.TestCase):
                        'npm_' + a * 2, 'postgres://user:hunter2pass@host/db', '-----BEGIN RSA PRIVATE KEY-----'):
             self.rejected('src/x', f'key = "{secret}"')
 
+    def test_quoted_credentials_are_redacted(self):
+        self.assertEqual(worker.redact('found ghp_' + 'a1B2c3D4e5' * 4 + ' here'), 'found [redacted] here')
+
     def test_nothing_is_written_when_one_edit_is_invalid(self):
         with self.assertRaises(worker.Candidate):
             worker.apply_files(self.tree, {'src/a': '1', 'src/.env': '2'}, ['src'])
@@ -131,6 +134,13 @@ class SandboxTest(unittest.TestCase):
             self.denied(f"import socket; socket.socket(socket.AF_UNIX).connect({str(folder / 's')!r})", network=network)
         status, output = self.run_code("import socket; s = socket.socket(socket.AF_UNIX); s.bind('own'); s.listen(); socket.socket(socket.AF_UNIX).connect('own')")
         self.assertEqual(status, 0, output)
+
+    def test_owner_preferences_are_out_of_reach(self):
+        domain = 'local.chess-position-lab.test'
+        status, output = sandbox.execute(['/usr/bin/defaults', 'write', domain, 'escaped', 'yes'], self.box / 'work', self.box)[:2]
+        outside = subprocess.run(['defaults', 'read', domain], capture_output=True, text=True)
+        subprocess.run(['defaults', 'delete', domain], capture_output=True)
+        self.assertNotEqual(outside.returncode, 0, outside.stdout)
 
     def test_launch_services_cannot_start_anything_outside(self):
         outside = Path(tempfile.mkdtemp()).resolve() / 'escaped'
@@ -193,6 +203,10 @@ class ProcessTest(unittest.TestCase):
     def test_daemon_that_left_the_folder_is_stopped(self):
         with tempfile.TemporaryDirectory() as temp:
             mark = Path(temp).resolve() / 'pid'
+            fast = (f"import subprocess, sys; p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'], cwd='/', start_new_session=True, "
+                    f"stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); open({str(mark)!r}, 'w').write(str(p.pid))")
+            self.assertEqual(processes.run([sys.executable, '-c', fast], temp)[0], 0)
+            self.assertEqual(processes.started(int(mark.read_text())), '')
             middle = f"import subprocess, time; p = subprocess.Popen(['sleep', '60'], cwd='/', start_new_session=True); open({str(mark)!r}, 'w').write(str(p.pid)); time.sleep(.6)"
             outer = f"import subprocess, sys; subprocess.Popen([sys.executable, '-c', {middle!r}], cwd='/', start_new_session=True).wait()"
             bystander = subprocess.Popen(['sleep', '60'])

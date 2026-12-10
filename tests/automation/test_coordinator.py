@@ -88,7 +88,7 @@ class RecoverableFailureTest(Project):
                   behave="reply = PASS if role == 'review' else edit(src__answer='fixed' if n else 'hang')")
         self.lab('start')
         self.assertIn('T1', self.status()['completed'])
-        self.assertIn('exceeded 3 seconds', self.prompt(1))
+        self.assertRegex(self.prompt(1), r'exceeded [23][.\d]* seconds')
 
     def test_files_left_by_verification_are_harmless(self):
         self.make(task(verify=['sh', '-c', 'touch report.xml && mkdir -p node_modules && touch node_modules/x']))

@@ -14,6 +14,11 @@ OTHER = {'codex': 'claude', 'claude': 'codex'}
 DEFAULT_WAIT, MAX_WAIT = 3600, 7 * 86400
 
 
+# Read-only, and limited to the checkout and system tools. `-s read-only` alone would expose the home folder.
+CODEX_READS = ('-c', 'default_permissions="lab"',
+               '-c', 'permissions.lab.filesystem={":minimal"="read",":workspace_roots"="read"}')
+
+
 class Quota(RuntimeError):
     """The provider is unavailable until a later time. No repair attempt is used."""
 
@@ -146,7 +151,7 @@ def invoke(name, cwd, prompt, shape, registry=None, timeout=1800):
             reply, shape_file = Path(temp) / 'reply', Path(temp) / 'schema.json'
             shape_file.write_text(json.dumps(shape))
             code, raw, errors = run(
-                ['codex', 'exec', '--ignore-user-config', '--ephemeral', '-s', 'read-only', '--json', '--output-schema',
+                ['codex', 'exec', '--ignore-user-config', '--ephemeral', *CODEX_READS, '--json', '--output-schema',
                  str(shape_file), '-o', str(reply), '-'], cwd, prompt, timeout, registry=registry)
             result = reply.read_text() if reply.exists() else ''
         failed = bool(code or not result.strip())

@@ -23,7 +23,7 @@ BLOCKED = ('/bin/launchctl', '/usr/bin/osascript', '/usr/bin/open', '/usr/bin/cr
 SERVICES = ('com.apple.system.opendirectoryd.libinfo', 'com.apple.system.opendirectoryd.membership', 'com.apple.system.notification_center',
             'com.apple.system.logger', 'com.apple.logd', 'com.apple.diagnosticd', 'com.apple.SystemConfiguration.configd',
             'com.apple.SystemConfiguration.DNSConfiguration', 'com.apple.trustd', 'com.apple.trustd.agent', 'com.apple.dnssd.service',
-            'com.apple.networkd', 'com.apple.nehelper', 'com.apple.cfprefsd.daemon', 'com.apple.cfprefsd.agent', 'com.apple.fonts',
+            'com.apple.networkd', 'com.apple.nehelper', 'com.apple.fonts',
             'com.apple.FontObjectsServer', 'com.apple.system.DirectoryService.libinfo_v1', 'com.apple.bsd.dirhelper', 'com.apple.PowerManagement.control')
 
 
@@ -52,7 +52,7 @@ def profile(writable, readable=(), hidden=(), network=False):
              f'(deny file-read-data {paths([Path.home(), *hidden])})',
              f'(allow file-read-data {paths([*writable, *readable, *runtime_roots()])})',
              '(deny signal)', '(allow signal (target same-sandbox))', '(deny appleevent-send)',
-             '(deny lsopen)', '(deny job-creation)', '(deny mach-lookup)',
+             '(deny lsopen)', '(deny job-creation)', '(deny user-preference-read)', '(deny user-preference-write)', '(deny mach-lookup)',
              '(allow mach-lookup ' + ' '.join(f'(global-name "{name}")' for name in SERVICES) + ')',
              # Chromium's own processes find each other under this prefix.
              '(allow mach-lookup (global-name-regex #"^org\\.chromium\\."))', '(allow mach-register)',
