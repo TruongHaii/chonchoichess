@@ -16,7 +16,13 @@ The first review is in `M0-REVIEW.md`. Later rounds reviewed the whole coordinat
 | 9, Codex | `70eab23` | No result | Codex read nothing: the prompt forbade all commands, and Codex reads through its shell. Prompt fixed |
 | 10 | `2d30a95` | FAIL, 2 | Findings forgotten after refused edits or a moved branch |
 | 10, Codex | `2d30a95` | FAIL, 10 | Tests touching real preferences, launchd and Git variables, owed reviews dropped at approval, work off the approved revision, requirements missing from the evidence |
+| 11 | `7603488` | FAIL, 4 | Gate ignored reopened earlier tasks, owed reviews after M4, findings lost after failed tests or a discard |
+| 11, Codex | `7603488` | FAIL, 7 | Git hooks, incomplete digest and evidence rows, keys passed to preflight, gate ignoring reopened tasks, two tests touching owner state |
 
 ## Refuted
 
 Round 8 suspected that sandboxed code could hard-link or clone a hidden file into its own folder, because `file-link` and `file-clone` are not named in the profile. It marked this as unconfirmed. On macOS (Darwin 25.6.0) `link`, `clonefile`, `copyfile` with `COPYFILE_CLONE`, `rename` and `renamex_np` with `RENAME_SWAP` are all refused, with and without internet access. `test_hidden_files_cannot_be_linked_cloned_or_swapped_in` repeats this.
+
+## Accepted
+
+`test_real_service_completes_a_task_and_uninstalls` loads a real job into the owner's login session, and killing it midway can leave that job behind (round 9 and Codex round 11). It is the only check of a real launchd service. No gate runs it, it needs `LAB_TEST_LAUNCHD=1` typed by the owner, its label is random, and the README says how to remove a leftover.

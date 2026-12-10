@@ -5,11 +5,12 @@ import platform
 import shutil
 import subprocess
 
+from processes import environment
 from providers import CODEX_READS
 
 
 def output(*command):
-    result = subprocess.run(command, capture_output=True, text=True, timeout=20)
+    result = subprocess.run(command, capture_output=True, text=True, timeout=20, env=environment())
     return result.returncode, result.stdout + result.stderr
 
 

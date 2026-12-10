@@ -49,6 +49,7 @@ class ServiceTest(Project):
 
     @unittest.skipUnless(sys.platform == 'darwin' and os.environ.get('LAB_TEST_LAUNCHD') == '1', 'uses the login session: LAB_TEST_LAUNCHD=1')
     def test_real_service_completes_a_task_and_uninstalls(self):
+        """Owner-invoked only. No gate runs it, because killing it can leave `local.chess-position-lab.test-*` loaded."""
         self.make()
         self.env['LAB_SERVICE_LABEL'] = label = f'local.chess-position-lab.test-{os.urandom(6).hex()}'
         try:

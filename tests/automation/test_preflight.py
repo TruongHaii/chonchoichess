@@ -5,6 +5,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 from support import SOURCE
 import sandbox
@@ -48,6 +49,12 @@ class PreflightTest(unittest.TestCase):
 
     def test_supported_clis_pass(self):
         status, output = self.check()
+        self.assertEqual(status, 0, output)
+
+    def test_provider_keys_are_not_passed_on(self):
+        keys = 'test -z "$ANTHROPIC_API_KEY$OPENAI_API_KEY$ANTHROPIC_BASE_URL" || exit 9\ncase'
+        with mock.patch.dict(os.environ, ANTHROPIC_API_KEY='dummy', OPENAI_API_KEY='dummy', ANTHROPIC_BASE_URL='http://x'):
+            status, output = self.check(codex=self.change(CODEX, 'case', keys), claude=self.change(CLAUDE, 'case', keys))
         self.assertEqual(status, 0, output)
 
     def test_missing_flags_are_refused(self):

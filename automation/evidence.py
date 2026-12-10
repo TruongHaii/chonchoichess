@@ -4,21 +4,19 @@ import json
 from pathlib import Path
 import subprocess
 
-from worker import PROTECTED, within
+from worker import within
 
 FOLDER = 'docs/agent/evidence'
-# What M0 was verified and reviewed against, besides the coordinator itself.
-BASIS = ('CHESS_POSITION_LAB_MASTER_SPEC.md', 'docs/adr', 'docs/agent/M0-REQUIREMENTS.md')
 RECORDS = ('docs/agent/evidence', 'docs/agent/reviews', 'docs/agent/completed.json', 'docs/agent/STATUS.md', 'docs/agent/HANDOFF.md')
 
 
-def digest(root, milestone, revision='HEAD'):
-    """M0 covers the coordinator and its requirements. Later milestones cover every file except agent records."""
+def digest(root, revision='HEAD'):
+    """Every committed file except agent records. Any of them can change what a check runs or a reviewer reads."""
     tree = subprocess.check_output(['git', 'ls-tree', '-r', '-z', '--full-tree', revision], cwd=root)
     keep = []
     for entry in filter(None, tree.split(b'\0')):
         name = entry.split(b'\t', 1)[1].decode()
-        if not within(name, RECORDS) and (milestone or within(name, PROTECTED + BASIS)):
+        if not within(name, RECORDS):
             keep.append(entry)
     return hashlib.sha256(b'\0'.join(keep)).hexdigest()
 
@@ -33,7 +31,7 @@ def store(root, milestone, revision, **changes):
     head = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=root, text=True).strip()
     if head != revision:
         raise ValueError(f'The branch moved from {revision[:12]} to {head[:12]} during the run. Results were not stored')
-    path, current = Path(root) / FOLDER / f'm{milestone}.json', digest(root, milestone, revision)
+    path, current = Path(root) / FOLDER / f'm{milestone}.json', digest(root, revision)
     data = json.loads(path.read_text()) if path.exists() else {}
     if data.get('digest') != current:
         data = dict(digest=current, checks={}, reviews={})
@@ -49,7 +47,7 @@ def problems(root, milestone, required):
     data = load(root, milestone)
     if not data:
         return [f'no committed evidence for M{milestone}. Run: ./lab verify {milestone}'], []
-    if data.get('digest') != digest(root, milestone):
+    if data.get('digest') != digest(root):
         return [f'M{milestone} evidence is for different code. Run: ./lab verify {milestone}'], []
     found = [f'check {name} is {data["checks"].get(name, {}).get("result", "missing")}' for name in required
              if data['checks'].get(name, {}).get('result') not in ('pass', 'unavailable')]

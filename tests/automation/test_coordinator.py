@@ -223,6 +223,24 @@ class AvailabilityTest(Project):
         self.sql('UPDATE providers SET until=0')
         return len(self.calls())
 
+    def test_reopened_earlier_task_closes_the_gate_and_is_finished_after_the_last_one(self):
+        self.make(task('T1'), task('N1', 4, deps=['T1'], verify=['true']))
+        self.lab('start')
+        self.evidence(1)
+        self.lab('approve', '1', say='APPROVE M1')
+        self.sql("INSERT INTO approvals(milestone,revision) SELECT 3,revision FROM approvals WHERE milestone=1")
+        self.sql('UPDATE scheduler SET milestone=4')
+        self.lab('start')
+        self.sql("UPDATE jobs SET phase='working' WHERE id='T1'")
+        self.evidence(4)
+        self.assertIn('Open tasks: T1', self.lab('approve', '4', say='APPROVE M4', ok=False).stderr)
+        self.sql("UPDATE jobs SET phase='done' WHERE id='T1'")
+        self.lab('approve', '4', say='APPROVE M4')
+        job = self.git('rev-parse', 'HEAD')
+        self.sql(f"INSERT INTO owed(task,base,revision,reviewer) VALUES('T1','{job}','{job}','codex')")
+        self.lab('service')
+        self.assertEqual(self.status()['cross_reviews_owed'], {})
+
     def test_findings_survive_refused_edits_and_reach_the_reviewer(self):
         before = self.reopened("if role == 'implement' and n == 4: reply = edit(lib__x='1')")
         self.lab('service')
@@ -230,6 +248,29 @@ class AvailabilityTest(Project):
         for n in range(before + 1, before + 4):
             self.assertIn('late-defect', self.prompt(n))
         self.assertIn('outside the permitted scope', self.prompt(before + 2))
+        self.assertIn('T1', self.status()['completed'])
+
+    def test_findings_survive_a_discarded_candidate(self):
+        before = self.reopened("if role == 'implement': reply = edit(lib__x='1')")
+        self.lab('service')
+        self.assertEqual(self.status()['mode'], 'blocked')
+        self.lab('discard', 'T1', say='DISCARD T1')
+        self.behave(GOOD)
+        self.sql("UPDATE scheduler SET mode='ready'")
+        count = len(self.calls())
+        self.assertGreater(count, before)
+        self.lab('service')
+        self.assertIn('late-defect', self.prompt(count))
+        self.assertIn('late-defect', self.prompt(count + 1))
+
+    def test_findings_survive_a_failed_verification(self):
+        self.make(task(verify=['sh', '-c', '! grep -q broken src/answer || { echo test-output; exit 1; }']),
+                  behave="reply = (fail('defect-A') if n == 1 else PASS) if role == 'review' else edit(src__answer='broken' if n == 2 else str(n))")
+        self.lab('start')
+        self.assertEqual(self.calls(), ['codex implement', 'claude review', 'codex implement', 'codex implement', 'claude review'])
+        for n in (2, 3, 4):
+            self.assertIn('defect-A', self.prompt(n))
+        self.assertIn('test-output', self.prompt(3))
         self.assertIn('T1', self.status()['completed'])
 
     def test_findings_survive_a_moved_branch(self):
@@ -454,7 +495,7 @@ class GateTest(Project):
         self.assertIn('different code', self.lab('approve', '0', say='APPROVE M0', ok=False).stderr)
 
     def test_changed_requirements_need_new_evidence(self):
-        for name in ('CHESS_POSITION_LAB_MASTER_SPEC.md', 'docs/adr/0001-x.md', 'docs/agent/M0-REQUIREMENTS.md'):
+        for name in ('CHESS_POSITION_LAB_MASTER_SPEC.md', 'docs/adr/0001-x.md', 'docs/agent/M0-REQUIREMENTS.md', 'unittest.py'):
             with self.subTest(name=name):
                 self.make(approve=False)
                 self.evidence(0)
@@ -570,6 +611,8 @@ class GateTest(Project):
         self.assertEqual({k: v['result'] for k, v in checks.items()}, {'tests': 'pass', 'milestone': 'fail'})
         # A killed run could leave a launchd job behind, so that test stays with the owner.
         self.assertIn('network 1 launchd 0', result.stdout)
+        self.assertEqual((checks['milestone']['exit'], checks['tests']['exit']), (7, 0))
+        self.assertIn('HOME-CLOSED', checks['milestone']['output'])
 
     @unittest.skipUnless(sys.platform == 'darwin', 'verification is sandboxed on macOS')
     def test_candidate_code_cannot_reach_coordinator_state(self):
@@ -604,6 +647,19 @@ class EnvironmentTest(Project):
         self.lab('start')
         self.assertIn('T1', self.status()['completed'])
         self.assertFalse((other / '.git/chess-lab').exists())
+
+    def test_git_hooks_never_run(self):
+        self.make()
+        mark = self.root.parent / 'hook-ran'
+        hooks = self.root.parent / 'hooks'
+        hooks.mkdir()
+        for name in ('pre-commit', 'post-checkout', 'post-commit', 'post-merge', 'reference-transaction'):
+            (hooks / name).write_text(f'#!/bin/sh\necho {name} >> {mark}\n')
+            (hooks / name).chmod(0o755)
+        self.git('config', 'core.hooksPath', str(hooks))
+        self.lab('start')
+        self.assertIn('T1', self.status()['completed'])
+        self.assertFalse(mark.exists(), mark.read_text() if mark.exists() else '')
 
     def test_state_is_private(self):
         self.make()

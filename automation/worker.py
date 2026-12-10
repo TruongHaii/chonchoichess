@@ -53,6 +53,10 @@ def save(path, data):
     os.replace(temp, path)
 
 
+class Rejected(Candidate):
+    """A reviewer's findings. Only a later review can replace them."""
+
+
 def within(name, roots):
     return any(name == r.rstrip('/') or name.startswith(r.rstrip('/') + '/') for r in roots)
 
@@ -115,7 +119,8 @@ def brief(task, point):
     """What every reviewer is told, including one who returns after the task was integrated."""
     ran = (f"The coordinator ran {point['command']} on this commit: exit {point['exit']}, output tail:\n{processes.end(point['output'], 2000)}\n"
            if 'exit' in point else 'The verification output of this commit is no longer available.\n')
-    late = f"An earlier review found these defects. Report each one that remains:\n{point['late']}\n" if point.get('late') else ''
+    known = '\n'.join(point[key] for key in ('late', 'findings') if point.get(key))
+    late = f'Earlier reviews found these defects. Report each one that remains:\n{known}\n' if known else ''
     return f"Task {task['id']}. Acceptance: {task['acceptance']}. Permitted scope: {task['scope']}. {ran}{late}"
 
 
@@ -172,9 +177,9 @@ def _execute(root, task, state, directory, attempt, available):
     old = json.loads(pointer.read_text()) if pointer.exists() else {}
     point = old if old.get('base') == base and old.get('task_hash') == digest else dict(
         base=base, task_hash=digest, candidate=base, phase='implement',
-        # feedback: defects of the last candidate. late: defects of integrated code, shown to every reviewer too.
-        # Neither is cleared when edits arrive: if the branch moves, the new base still has those defects.
-        feedback=old.get('feedback', ''), late=old.get('late', ''))
+        # late: defects of integrated code. findings: the last cross-review. Reviewers see both, until a review replaces them.
+        # feedback: why the last candidate failed otherwise. Nothing is cleared when edits arrive, because the branch may move.
+        **{key: old.get(key, '') for key in ('late', 'findings', 'feedback')})
 
     def advance(**changes):
         changes = {k: redact(v) if isinstance(v, str) else v for k, v in changes.items()}
@@ -206,14 +211,15 @@ def _execute(root, task, state, directory, attempt, available):
             reviewer = choose(providers.OTHER[point['implementer']], available)
             answer = review(root, directory, sha, base, brief(task, point), reviewer, registry)
             if answer['verdict'] != 'PASS':
-                raise Candidate('Cross-review findings:\n- ' + '\n- '.join(answer['findings']))
+                raise Rejected('- ' + '\n- '.join(answer['findings']))
             advance(phase='accepted', reviewer=reviewer)
         return dict(point)
     except Candidate as error:
         # Every candidate defect returns to the implementer, so no failure can repeat unchanged.
         text = redact(str(error))[:8000]
         # Refused edits made no candidate, so what was wrong before them still is.
-        advance(**(dict(refused=text) if point['phase'] == 'implement' else dict(phase='implement', feedback=text)))
+        advance(**(dict(refused=text) if point['phase'] == 'implement' else
+                   dict(phase='implement', findings=text, feedback='') if isinstance(error, Rejected) else dict(phase='implement', feedback=text)))
         raise
 
 
@@ -224,6 +230,7 @@ def _implement(root, task, state, directory, point, attempt, implementer, regist
     try:
         feedback = ''.join(f'\n{title}:\n{point[key]}' for key, title in (
             ('late', 'A late review of the integrated code found these defects. They must be fixed'),
+            ('findings', 'The last cross-review found these defects. Fix them and keep them fixed'),
             ('feedback', 'The previous candidate failed. Find the cause before editing'),
             ('refused', 'Your last edits were refused and nothing was changed')) if point.get(key))
         answer = providers.invoke(implementer, tree, (

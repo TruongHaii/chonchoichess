@@ -202,11 +202,12 @@ print('status', status, b'dummy-value' in buffer.raw)'''
             self.denied(f'import os; os.open({os.ttyname(slave)!r}, {mode} | os.O_NOCTTY)')
 
     def test_owner_preferences_are_out_of_reach(self):
-        domain = 'local.chess-position-lab.test-' + os.urandom(6).hex()  # never one of the owner's
-        status, output = sandbox.execute(['/usr/bin/defaults', 'write', domain, 'escaped', 'yes'], self.box / 'work', self.box)[:2]
-        outside = subprocess.run(['defaults', 'read', domain], capture_output=True, text=True)
-        subprocess.run(['defaults', 'delete', domain], capture_output=True)
-        self.assertNotEqual(outside.returncode, 0, outside.stdout)
+        """Only reads the store. Writes are checked in the profile, since a failed test must not change it."""
+        read = ['/usr/bin/defaults', 'read', 'NSGlobalDomain']
+        self.assertEqual(subprocess.run(read, capture_output=True).returncode, 0)
+        status, output = sandbox.execute(read, self.box / 'work', self.box)[:2]
+        self.assertTrue(status or not output.strip(), 'preferences were readable')
+        self.assertIn('(deny user-preference-write)', sandbox.profile([self.box]))
 
     def test_launch_services_cannot_start_anything_outside(self):
         outside = Path(tempfile.mkdtemp()).resolve() / 'escaped'

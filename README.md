@@ -16,7 +16,7 @@ Use a clean dedicated checkout. Requires macOS for unattended work (agent-writte
 | `./lab verify N` | Run every coordinator test and the milestone checks on this Mac, and write `docs/agent/evidence/mN.json`. Commit the file. |
 | `./lab review N --by codex` | Ask one provider for an independent release review. Commit the updated evidence. |
 | `./lab approve N` / `./lab reject N` | Owner decision in a terminal. Approval needs matching evidence for the committed code. A missing provider review must be accepted by name in the typed phrase. |
-| `./lab test` | Offline tests of the coordinator. `LAB_TEST_NETWORK=1` adds dependency installs and `LAB_TEST_LAUNCHD=1` adds a temporary real service. |
+| `./lab test` | Offline tests of the coordinator. `LAB_TEST_NETWORK=1` adds dependency installs and `LAB_TEST_LAUNCHD=1` adds a temporary real service. No gate uses that option: if you kill it midway, remove `local.chess-position-lab.test-*` with `launchctl bootout` and delete its file in `~/Library/LaunchAgents`. |
 | `./lab dev` | Start the application (Milestone 1). |
 
 ### How a task runs

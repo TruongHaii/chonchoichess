@@ -15,6 +15,10 @@ for _name in ('GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'G
               'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_NAMESPACE', 'GIT_PREFIX'):
     os.environ.pop(_name, None)
 
+# No Git hooks in any child. A hooks path inside the project would run agent-written files outside the sandbox.
+NO_HOOKS = {'GIT_CONFIG_COUNT': '1', 'GIT_CONFIG_KEY_0': 'core.hooksPath', 'GIT_CONFIG_VALUE_0': os.devnull}
+os.environ.update(NO_HOOKS)
+
 MAX_OUTPUT = 2_000_000
 MAX_ERRORS = 65_536
 
@@ -22,7 +26,7 @@ MAX_ERRORS = 65_536
 def environment(extra=None):
     """Positive list: provider keys, base URLs, profiles and routing flags never pass."""
     base = {k: os.environ[k] for k in ('HOME', 'PATH', 'USER', 'LANG', 'LC_ALL', 'TMPDIR') if k in os.environ}
-    return {**base, **(extra or {})}
+    return {**base, **NO_HOOKS, **(extra or {})}
 
 
 def _table():

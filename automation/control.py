@@ -174,7 +174,8 @@ def tick(db, state):
         with db:
             db.execute("UPDATE scheduler SET mode='ready',wake=0 WHERE mode='quota'")
         return True
-    if s['mode'] != 'ready' or not 1 <= s['milestone'] <= 4:
+    # After M4 is approved (5) only owed reviews and what they reopen are left.
+    if s['mode'] != 'ready' or not 1 <= s['milestone'] <= 5:
         return False
     if s['milestone'] - 1 not in s['approvals']:
         raise ValueError(f"M{s['milestone'] - 1} has no recorded owner approval")
@@ -265,7 +266,7 @@ def gate(db, n):
     s = status(db)
     require_ready(s)
     if n:
-        open_tasks = [t['id'] for t in tasks() if t['milestone'] == n and t['id'] not in s['completed']]
+        open_tasks = [t['id'] for t in tasks() if t['milestone'] <= n and t['id'] not in s['completed']]  # late reviews reopen earlier ones
         if open_tasks:
             raise ValueError(f'Open tasks: {", ".join(open_tasks)}')
     found, missing = evidence.problems(ROOT, n, required(n))
@@ -273,6 +274,13 @@ def gate(db, n):
         raise ValueError('Gate closed: ' + '; '.join(found))
     missing = sorted(set(missing) | set(s['cross_reviews_owed'].values()))
     return f'APPROVE M{n}' + (f' WITHOUT {" AND ".join(missing).upper()} REVIEW' if missing else '')
+
+
+def outcome(code, output, **details):
+    """One evidence row. Skipped tests are named, so a pass never hides them."""
+    output = worker.redact(output)
+    return dict(result='fail' if code else 'pass', exit=code, skipped=re.findall(r'^(.*?) \.\.\. skipped', output, re.M),
+                output=processes.end(output.strip(), 1500), **details)
 
 
 def verify(n, state):
@@ -288,7 +296,7 @@ def verify(n, state):
         begin = time.time()
         code, out, err = processes.run(command, ROOT, timeout=5400, env={**os.environ, 'LAB_TEST_NETWORK': '1', 'LAB_TEST_LAUNCHD': '0'}, registry=registry)
         print(out[-3000:] + err[-3000:])
-        return dict(result='pass' if not code else 'fail', command=' '.join(command), seconds=round(time.time() - begin), revision=head)
+        return outcome(code, out + err, command=' '.join(command), seconds=round(time.time() - begin), revision=head)
     evidence.store(ROOT, n, head, checks=dict(tests=check(['./lab', 'test'])))
     if n == 0:
         code, out, err = processes.run([sys.executable, 'automation/live_smoke.py'], ROOT, timeout=5400, registry=registry)
@@ -296,8 +304,8 @@ def verify(n, state):
         names = [name for name in CHECKS[0] if name.startswith('live_')]
         found = dict(re.findall(r'^RESULT (live_\w+) (pass|fail|unavailable)', out, re.M))
         # A crashed or incomplete run fails every check it did not report.
-        live = {k: dict(result='fail' if code else found.get(k, 'fail'), command='automation/live_smoke.py', revision=head)
-                for k in names}
+        live = {k: {**outcome(code, out + err, command='automation/live_smoke.py', revision=head),
+                    'result': 'fail' if code else found.get(k, 'fail')} for k in names}
         for name, row in live.items():
             if row['result'] == 'unavailable':
                 row['provider'] = next(p for p in PROVIDERS if p in name)
@@ -308,8 +316,8 @@ def verify(n, state):
         begin, command = time.time(), ['sh', 'scripts/verify-milestone', str(n)]
         code, output = sandbox.verify(ROOT, head, command, ['python', 'npm'], state / 'cache', [ROOT, state], registry=registry, network=True, timeout=5400)
         print(output[-6000:])
-        data = evidence.store(ROOT, n, head, checks=dict(milestone=dict(
-            result='fail' if code else 'pass', command=' '.join(command), seconds=round(time.time() - begin), revision=head)))
+        data = evidence.store(ROOT, n, head, checks=dict(milestone=outcome(
+            code, output, command=' '.join(command), seconds=round(time.time() - begin), revision=head)))
     print(json.dumps(data, indent=2))
     if any(row['result'] == 'fail' for row in data['checks'].values()):
         raise ValueError('Checks did not pass')
@@ -431,7 +439,12 @@ def run_locked(db, state, action, args):
             raise ValueError('Name an unfinished task')
         confirm('DISCARD ' + args.target)
         with db:
-            (state / 'workers' / args.target / 'checkpoint.json').unlink(missing_ok=True)
+            pointer = state / 'workers' / args.target / 'checkpoint.json'
+            late = json.loads(pointer.read_text()).get('late') if pointer.exists() else ''
+            if late:  # about integrated code, not about the candidate being dropped
+                worker.save(pointer, dict(late=late))
+            else:
+                pointer.unlink(missing_ok=True)
             db.execute('DELETE FROM jobs WHERE id=?', (args.target,))
             db.execute('DELETE FROM owed WHERE task=?', (args.target,))
             record(db, f'Owner discarded the {args.target} candidate. Its work/ branches remain')
