@@ -67,7 +67,7 @@ def apply_files(tree, files, scope):
             raise Candidate(f'{name}: path is not allowed')
         if within(low, [p.casefold() for p in PROTECTED]):
             raise Candidate(f'{name}: coordinator-owned file')
-        if name in LOCK_FILES:
+        if low in LOCK_FILES:
             raise Candidate(f'{name}: lock files are generated. Declare the dependency instead')
         if not within(name, scope):
             raise Candidate(f'{name}: outside the permitted scope {scope}')
@@ -163,7 +163,9 @@ def _execute(root, task, state, directory, attempt, available):
                 code, output = sandbox.verify(root, sha, command, task.get('environments', ()), state / 'cache', [root, state],
                                               registry, task.get('network', False), task.get('timeout', 900))
             except subprocess.TimeoutExpired as error:
-                raise Candidate(f'Verification {command} exceeded {error.timeout} seconds') from error
+                raise Candidate(f'Verification or its dependency install exceeded {error.timeout} seconds: {command}') from error
+            except RuntimeError as error:
+                raise Candidate(str(error)) from error
             if code:
                 raise Candidate(f'Verification {command} exited {code}:\n{output[-6000:]}')
             advance(phase='review', exit=code, command=command, output=output[-4000:],
@@ -197,7 +199,8 @@ def _implement(root, task, state, directory, point, attempt, implementer, regist
             'verification without network access.' + feedback), providers.EDITS, registry)
         files = {f['path']: f['content'] for f in answer['files']}
         apply_files(tree, files, task['scope'])
-        for kind in task.get('generate_locks', ()):
+        changed = [kind for kind, (source, _) in sandbox.LOCKS.items() if files.get(source) is not None]
+        for kind in dict.fromkeys([*task.get('generate_locks', ()), *changed]):
             try:
                 sandbox.generate_lock(kind, tree, state / 'cache', registry)
             except RuntimeError as error:

@@ -31,7 +31,9 @@ def fail(*found): return dict(verdict='FAIL', findings=list(found))
 code = 0; scope = dict(globals()); exec((home / 'behave.py').read_text(), scope); reply, code = scope['reply'], scope['code']
 text = reply if isinstance(reply, str) else json.dumps(reply)
 if me == 'codex':
-    if code: print(text, file=sys.stderr)
+    # The real CLI logs the prompt too. Only error events may be read as provider errors.
+    print(json.dumps(dict(type='item.completed', text=prompt))); print(prompt, file=sys.stderr)
+    if code: print(json.dumps(dict(type='turn.failed', error=dict(message=text))))
     else: Path(args[args.index('-o') + 1]).write_text(text)
 else:
     print(json.dumps(dict(type='result', subtype='success', is_error=bool(code), result=text,

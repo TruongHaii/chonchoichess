@@ -2,11 +2,13 @@
 import json
 import os
 from pathlib import Path
+import shutil
 import signal
 import subprocess
 import tempfile
 
 MAX_OUTPUT = 2_000_000
+MAX_ERRORS = 65_536
 
 
 def environment(extra=None):
@@ -68,6 +70,26 @@ class Registry:
         return stale
 
 
+def tail(file, size):
+    """The end holds the result or the error, so long output loses its beginning."""
+    end = file.seek(0, os.SEEK_END)
+    file.seek(max(0, end - size))
+    return file.read().decode(errors='replace')
+
+
+def kill_inside(folder):
+    """Kill processes still working in a folder, including ones that detached from their parent."""
+    if not shutil.which('lsof'):
+        return
+    rows = subprocess.run(['lsof', '-w', '-d', 'cwd', '-Fpn'], capture_output=True, text=True).stdout.splitlines()
+    pid, prefix = None, str(folder) + os.sep
+    for row in rows:
+        if row.startswith('p'):
+            pid = int(row[1:])
+        elif row.startswith('n') and (row[1:] + os.sep).startswith(prefix) and pid != os.getpid():
+            kill_tree(pid)
+
+
 def run(argv, cwd, prompt=None, timeout=900, env=None, registry=None):
     with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
         proc = subprocess.Popen(argv, cwd=cwd, stdin=subprocess.PIPE, stdout=out, stderr=err,
@@ -81,14 +103,15 @@ def run(argv, cwd, prompt=None, timeout=900, env=None, registry=None):
             proc.wait()
             raise
         finally:
+            for pid, _, group in _table():
+                if group == proc.pid:  # background children left by a normal exit
+                    try:
+                        os.kill(pid, signal.SIGKILL)
+                    except (ProcessLookupError, PermissionError):
+                        pass
             if registry:
                 registry.clear()
-        out.seek(0)
-        err.seek(0)
-        output = out.read(MAX_OUTPUT + 1)
-        if len(output) > MAX_OUTPUT:
-            raise RuntimeError('subprocess output too large')
-        return proc.returncode, output.decode(errors='replace'), err.read(65_536).decode(errors='replace')
+        return proc.returncode, tail(out, MAX_OUTPUT), tail(err, MAX_ERRORS)
 
 
 def checked(argv, cwd, **kwargs):

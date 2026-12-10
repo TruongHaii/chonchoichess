@@ -14,7 +14,8 @@ import time
 
 import evidence
 import processes
-from providers import DEFAULT_WAIT, MAX_WAIT, OTHER, PROVIDERS, ProviderError, Quota
+from providers import DEFAULT_WAIT, MAX_WAIT, OTHER, PROVIDERS, Quota
+import sandbox
 import worker
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -50,6 +51,7 @@ def database(state):
     CREATE TABLE IF NOT EXISTS owed(task TEXT PRIMARY KEY, base TEXT, revision TEXT, reviewer TEXT);
     """)
     for table, column, kind in (('scheduler', 'starts', 'INTEGER NOT NULL DEFAULT 0'), ('jobs', 'errors', 'INTEGER NOT NULL DEFAULT 0'),
+                                ('owed', 'errors', 'INTEGER NOT NULL DEFAULT 0'),
                                 ('scheduler', 'problem', "TEXT NOT NULL DEFAULT ''"), ('scheduler', 'ticked', 'REAL NOT NULL DEFAULT 0')):
         if column not in {row['name'] for row in db.execute(f'PRAGMA table_info({table})')}:
             db.execute(f'ALTER TABLE {table} ADD COLUMN {column} {kind}')
@@ -174,10 +176,13 @@ def tick(db, state):
         with db:
             provider_limited(db, error)
         return True
-    except (ProviderError, worker.Candidate) as error:
+    except (RuntimeError, OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
         with db:
-            block(db, f'Late cross-review failed: {str(error)[:240]}')
-        return False
+            record(db, f'Late cross-review failed: {type(error).__name__}: {str(error)[:240]}')
+            db.execute('UPDATE owed SET errors=errors+1')
+            if db.execute('SELECT MAX(errors) FROM owed').fetchone()[0] >= MAX_PROVIDER_ERRORS:
+                block(db, f'Late cross-review failed: {str(error)[:240]}')
+        return True
     group = [t for t in tasks() if t['milestone'] == s['milestone'] and t['id'] not in s['completed']]
     if not group:
         return False
@@ -223,7 +228,7 @@ def tick(db, state):
         answered(db, point['implementer'], point['reviewer'])
         db.execute("UPDATE jobs SET phase='verified',errors=0,candidate=? WHERE id=?", (point['candidate'], key))
         if point['reviewer'] == point['implementer']:
-            db.execute('INSERT OR REPLACE INTO owed VALUES(?,?,?,?)', (key, point['base'], point['candidate'], OTHER[point['implementer']]))
+            db.execute('INSERT OR REPLACE INTO owed(task,base,revision,reviewer) VALUES(?,?,?,?)', (key, point['base'], point['candidate'], OTHER[point['implementer']]))
             record(db, f"{key} covered by {point['implementer']} alone. {OTHER[point['implementer']]} review is owed")
     return True
 
@@ -248,7 +253,7 @@ def gate(db, n):
     return f'APPROVE M{n}' + (f' WITHOUT {" AND ".join(missing).upper()} REVIEW' if missing else '')
 
 
-def verify(n):
+def verify(n, state):
     """Run the milestone checks now and write evidence for the owner to commit."""
     if git('status', '--porcelain'):
         raise ValueError('Commit all work before collecting evidence')
@@ -269,7 +274,13 @@ def verify(n):
                 row['provider'] = next(p for p in PROVIDERS if p in name)
         data = evidence.store(ROOT, 0, checks=live)
     else:
-        data = evidence.store(ROOT, n, checks=dict(milestone=check(['sh', 'scripts/verify-milestone', str(n)])))
+        # This script and its tests are agent-writable, so they get the same confinement as a candidate.
+        # They need the public API and the engine, so the internet is available to them.
+        begin, command = time.time(), ['sh', 'scripts/verify-milestone', str(n)]
+        code, output = sandbox.verify(ROOT, 'HEAD', command, ['python', 'npm'], state / 'cache', [ROOT, state], network=True, timeout=5400)
+        print(output[-6000:])
+        data = evidence.store(ROOT, n, checks=dict(milestone=dict(
+            result='fail' if code else 'pass', command=' '.join(command), seconds=round(time.time() - begin), revision=git('rev-parse', 'HEAD'))))
     print(json.dumps(data, indent=2))
     if any(row['result'] == 'fail' for row in data['checks'].values()):
         raise ValueError('Checks did not pass')
@@ -325,7 +336,7 @@ def main():
             record(db, action + ' requested. The current stage finishes first')
         return
     if action == 'verify':
-        return verify(milestone(args.target))
+        return verify(milestone(args.target), state)
     with (state / 'runner.lock').open('a') as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -391,6 +402,7 @@ def run_locked(db, state, action, args):
         confirm('RETRY ' + (failed['id'] if failed else 'REVIEW'))
         with db:
             db.execute("UPDATE jobs SET attempt=1,errors=0 WHERE phase='working'")
+            db.execute('UPDATE owed SET errors=0')
             db.execute("UPDATE scheduler SET mode='ready',problem='',starts=0")
             record(db, 'Owner authorized a fresh repair budget')
     elif action in ('resume', 'start'):

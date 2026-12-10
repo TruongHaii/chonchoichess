@@ -82,6 +82,19 @@ def parse(text, shape):
     return data
 
 
+def codex_errors(events):
+    """Messages of error events. Prompts and file contents in the log are never searched."""
+    found = []
+    for line in events.splitlines():
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(event, dict) and event.get('type') in ('error', 'turn.failed'):
+            found.append(str(event.get('message') or (event.get('error') or {}).get('message') or ''))
+    return '\n'.join(found)
+
+
 def available(name, cwd):
     if name == 'claude':
         code, out, _ = run(['claude', 'auth', 'status'], cwd, timeout=30)
@@ -108,22 +121,22 @@ def invoke(name, cwd, prompt, shape, registry=None, timeout=1800):
             envelope = {}
         failed = bool(code or not isinstance(envelope, dict) or envelope.get('is_error') or envelope.get('subtype') != 'success')
         result = '' if failed else json.dumps(envelope.get('structured_output') or {}) if envelope.get('structured_output') else envelope.get('result') or ''
-        diagnostic = errors + raw
+        diagnostic = str(envelope.get('result') or '') if isinstance(envelope, dict) and envelope else errors[-1000:]
     else:
         with tempfile.TemporaryDirectory() as temp:
             reply, shape_file = Path(temp) / 'reply', Path(temp) / 'schema.json'
             shape_file.write_text(json.dumps(shape))
             code, raw, errors = run(
-                ['codex', 'exec', '--ignore-user-config', '--ephemeral', '-s', 'read-only', '--output-schema',
+                ['codex', 'exec', '--ignore-user-config', '--ephemeral', '-s', 'read-only', '--json', '--output-schema',
                  str(shape_file), '-o', str(reply), '-'], cwd, prompt, timeout, registry=registry)
             result = reply.read_text() if reply.exists() else ''
         failed = bool(code or not result.strip())
-        diagnostic = errors + raw
+        diagnostic = codex_errors(raw)
     if failed:
         limited, wait = limit(diagnostic)
         if limited:
             raise Quota(name, wait)
-        raise ProviderError(f'{name} did not complete the request (exit {code})')
+        raise ProviderError(f'{name} did not complete the request (exit {code}): {diagnostic[:200]}')
     try:
         return parse(result, shape)
     except ValueError as error:

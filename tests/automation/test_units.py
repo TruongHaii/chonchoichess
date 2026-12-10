@@ -64,6 +64,7 @@ class EditTest(unittest.TestCase):
         for name in worker.PROTECTED + ('automation/worker.py', 'Automation/worker.py', 'tests/automation/x.py', 'docs/agent/TASKS.json'):
             self.rejected(name, scope=('automation', 'Automation', 'tests', 'docs', 'scripts', 'lab', 'AGENTS.md', 'CLAUDE.md', '.github'))
         self.rejected('apps/web/package-lock.json', scope=('apps',))
+        self.rejected('apps/web/Package-Lock.json', scope=('apps',))
         self.rejected('src/missing', None)
         (self.tree / 'src').mkdir()
         (self.tree / 'src/link').symlink_to('/tmp')
@@ -106,7 +107,6 @@ class SandboxTest(unittest.TestCase):
     def test_filesystem(self):
         self.assertEqual(self.run_code("open('a','w').write('x'); open('/dev/null','w').write('x')")[0], 0)
         self.denied(f"import os; os.listdir({str(Path.home())!r})")
-        self.denied(f"open({str(Path.home() / 'lab-escape')!r}, 'w')")
         outside = Path(tempfile.mkdtemp()).resolve()
         (outside / 'state').write_text('s')
         self.denied(f"open({str(outside / 'state')!r}, 'a')")
@@ -129,9 +129,13 @@ class SandboxTest(unittest.TestCase):
         victim.wait()
 
     def test_detached_child_stays_confined(self):
-        target = Path.home() / 'lab-escape'
-        self.run_code(f"import subprocess, sys; subprocess.Popen([sys.executable, '-c', 'open({str(target)!r}, \"w\")'], start_new_session=True).wait()")
-        self.assertFalse(target.exists())
+        outside = Path(tempfile.mkdtemp()).resolve()
+        child = f"open('ran', 'w').write('1'); open({str(outside / 'escape')!r}, 'w')"
+        status, output = self.run_code(f"import subprocess, sys; sys.exit(subprocess.Popen([sys.executable, '-c', {child!r}], start_new_session=True).wait())")
+        self.assertTrue((self.box / 'work/ran').exists(), output)
+        self.assertIn('PermissionError', output)
+        self.assertNotEqual(status, 0)
+        self.assertFalse((outside / 'escape').exists())
 
 
 class ProcessTest(unittest.TestCase):
@@ -142,6 +146,19 @@ class ProcessTest(unittest.TestCase):
             with self.assertRaises(subprocess.TimeoutExpired):
                 processes.run([sys.executable, '-c', code], temp, timeout=2)
             self.assertEqual(processes.started(int(mark.read_text())), '')
+
+    def test_background_children_of_a_normal_exit_are_stopped(self):
+        with tempfile.TemporaryDirectory() as temp:
+            mark = Path(temp).resolve() / 'pid'
+            for detached in (False, True):
+                code = f"import subprocess; p=subprocess.Popen(['sleep','60'],start_new_session={detached}); open({str(mark)!r},'w').write(str(p.pid))"
+                self.assertEqual(processes.run([sys.executable, '-c', code], mark.parent)[0], 0)
+                processes.kill_inside(mark.parent)
+                self.assertEqual(processes.started(int(mark.read_text())), '')
+
+    def test_long_output_keeps_its_end(self):
+        code, out, err = processes.run([sys.executable, '-c', "import sys; print('x'*3_000_000+'END'); sys.stderr.write('y'*100_000+'LIMIT')"], '/')
+        self.assertTrue(out.endswith('END\n') and err.endswith('LIMIT'))
 
     def test_reaper_ignores_reused_pid(self):
         with tempfile.TemporaryDirectory() as temp:

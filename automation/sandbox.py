@@ -8,7 +8,7 @@ import subprocess
 import sys
 import tempfile
 
-from processes import run
+from processes import kill_inside, run
 
 PIP_TOOLS = ('pip==25.3', 'pip-tools==7.5.2')  # pip-tools uses pip internals, so both are pinned
 LOCKS = {'python': ('apps/api/requirements.in', 'apps/api/requirements.lock'),
@@ -56,7 +56,7 @@ def execute(argv, cwd, box, readable=(), hidden=(), network=False, timeout=900, 
     if supported():
         argv = ['/usr/bin/sandbox-exec', '-p', profile([box, *writable], readable, hidden, network), *argv]
     elif os.environ.get('LAB_ALLOW_UNSANDBOXED') != '1':
-        raise RuntimeError('No sandbox on this platform. Set LAB_ALLOW_UNSANDBOXED=1 only on a disposable machine')
+        raise OSError('No sandbox on this platform. Set LAB_ALLOW_UNSANDBOXED=1 only on a disposable machine')
     return run(argv, cwd, timeout=timeout, env=clean, registry=registry)
 
 
@@ -74,6 +74,7 @@ def workspace(tree, sha):
             raise RuntimeError('candidate export failed')
         yield box
     finally:
+        kill_inside(box)
         shutil.rmtree(box, ignore_errors=True)
 
 

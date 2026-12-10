@@ -90,6 +90,12 @@ class RecoverableFailureTest(Project):
         self.assertEqual(self.calls(), ['codex implement', 'claude review'])
         self.assertIn('T1', self.status()['completed'])
 
+    def test_failed_dependency_step(self):
+        self.make(task(environments=['npm']), behave="reply = PASS if role == 'review' else edit(src__answer='1')")
+        self.lab('start')
+        self.assertEqual(self.calls(), ['codex implement'] * 3)
+        self.assertIn('package-lock.json is missing', self.prompt(1))
+
     def test_rejected_edit_is_explained(self):
         self.make(behave="reply = PASS if role == 'review' else (edit(lib__x='1') if n == 0 else edit(src__answer='1'))")
         self.lab('start')
@@ -161,6 +167,24 @@ class AvailabilityTest(Project):
         self.assertEqual(self.status()['mode'], 'blocked')
         self.assertTrue(self.status()['providers']['claude']['available'])
         self.assertIn('ignores HTTP 429', self.prompt(2))
+
+    def test_other_codex_failures_are_not_limits(self):
+        self.make(task(acceptance='handle HTTP 429 and rate limit reached'), behave="code = int(me == 'codex'); reply = 'network unreachable' if code else PASS")
+        self.lab('start')
+        self.assertTrue(self.status()['providers']['codex']['available'])
+        self.assertIn('network unreachable', self.status()['problem'])
+
+    def test_failing_owed_review_is_bounded(self):
+        self.make(behave=self.LIMITED % 'codex')
+        self.lab('start')
+        self.behave("reply = 'nonsense'")
+        self.sql('UPDATE providers SET until=0')
+        before = len(self.calls())
+        for _ in range(3):
+            self.lab('service')
+        self.assertEqual(len(self.calls()) - before, 3)
+        self.assertEqual(self.status()['mode'], 'blocked')
+        self.assertIn('Late cross-review', self.status()['problem'])
 
     def test_limit_during_review_keeps_the_candidate(self):
         self.make(behave="code = int(role == 'review'); reply = 'usage limit reached' if code else edit(src__answer='1')")
@@ -320,6 +344,20 @@ class GateTest(Project):
         self.sql('UPDATE scheduler SET milestone=2')
         self.assertIn('no recorded owner approval', self.lab('service', ok=False).stderr)
         self.assertEqual(len(self.calls()), before)
+
+    @unittest.skipUnless(sys.platform == 'darwin', 'verification is sandboxed on macOS')
+    def test_milestone_verification_is_confined_too(self):
+        self.make(files={'scripts/verify-milestone': 'ls "$HOME_REAL" "$STATE" 2>&1; cat "$STATE/queue.sqlite" && exit 0; exit 7\n'})
+        script = (self.root / 'scripts/verify-milestone').read_text().replace('$HOME_REAL', os.environ['HOME']).replace('$STATE', str(self.root / '.git/chess-lab'))
+        (self.root / 'scripts/verify-milestone').write_text(script)
+        for name, text in {'apps/api/requirements.lock': '', 'apps/web/package.json': '{"name":"x","version":"1.0.0"}',
+                           'apps/web/package-lock.json': '{"name":"x","version":"1.0.0","lockfileVersion":3,"packages":{"":{"name":"x","version":"1.0.0"}}}'}.items():
+            (self.root / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.root / name).write_text(text)
+        self.commit('milestone script')
+        result = self.lab('verify', '1', ok=False)
+        self.assertIn('Operation not permitted', result.stdout)
+        self.assertIn('"result": "fail"', result.stdout)
 
     @unittest.skipUnless(sys.platform == 'darwin', 'verification is sandboxed on macOS')
     def test_candidate_code_cannot_reach_coordinator_state(self):
