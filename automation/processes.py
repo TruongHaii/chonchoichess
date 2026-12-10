@@ -93,8 +93,9 @@ class Registry:
     def __init__(self, path):
         self.path = Path(path)
 
-    def set(self, pid):
-        self.path.write_text(json.dumps(dict(pid=pid, started=started(pid))))
+    def set(self, marker, pid=None):
+        """Called before the start with the marker alone, so a crash right after it is covered too."""
+        self.path.write_text(json.dumps(dict(marker=marker, pid=pid, started=started(pid) if pid else '')))
 
     def clear(self):
         self.path.unlink(missing_ok=True)
@@ -104,14 +105,17 @@ class Registry:
             row = json.loads(self.path.read_text())
         except (OSError, ValueError):
             return False
-        alive = started(row['pid'])
-        members = [p for p, (_, group, _) in _table().items() if group == row['pid']]
-        # A reused PID has a different start time. An orphaned group keeps its ID reserved.
-        stale = alive == row['started'] if alive else bool(members)
-        if stale:
-            kill_tree(row['pid'])
+        stale, left = False, marked(row['marker']) if row.get('marker') else []  # older files have no marker
+        if row['pid']:
+            alive = started(row['pid'])
+            members = [p for p, (_, group, _) in _table().items() if group == row['pid']]
+            # A reused PID has a different start time. An orphaned group keeps its ID reserved.
+            stale = alive == row['started'] if alive else bool(members)
+            if stale:
+                kill_tree(row['pid'])
+        kill(left)
         self.clear()
-        return stale
+        return stale or bool(left)
 
 
 def tail(file, size):
@@ -138,12 +142,14 @@ def run(argv, cwd, prompt=None, timeout=900, env=None, registry=None):
     with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
         marker = uuid.uuid4().hex
         env = {**(env if env is not None else environment()), 'LAB_RUN': marker}
+        if registry:
+            registry.set(marker)
         proc = subprocess.Popen(argv, cwd=cwd, stdin=subprocess.PIPE, stdout=out, stderr=err,
                                 env=env, start_new_session=True)
         watch = Watch(proc.pid)
         try:
             if registry:
-                registry.set(proc.pid)
+                registry.set(marker, proc.pid)
             watch.start()
             proc.communicate(prompt.encode() if prompt is not None else None, timeout=timeout)
         except BaseException:

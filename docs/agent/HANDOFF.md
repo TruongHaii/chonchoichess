@@ -1,29 +1,36 @@
-# Milestone 0 implementation and testing report
+# Milestone 0 handoff
 
-Review branch `bootstrap/m0` against baseline `0ce34ac`. Obtain the exact review SHA with `git rev-parse bootstrap/m0`. Ownership rests with the bootstrap coordinator. No product schemas, database migrations or website features have shipped.
-
-## Implementation
-
-| Area | Implementation and evidence |
+| | |
 |---|---|
-| Architecture and workflow | ADR 0001, identical contributor instructions, 27 dependency-ordered tasks, each with an assigned agent, allowed paths, acceptance and a verification command. |
-| Dispatch and approvals | automation/control.py stores job stages and timestamped operator decisions in SQLite. Only interactive approval of the current milestone can advance dispatch. Owner reviews the completed milestone before using this command. |
-| Agent isolation | automation/worker.py runs read-only Codex and restricted Claude through supported CLIs. The coordinator applies scoped text changes in a dedicated branch and asks the other agent to review the candidate diff. |
-| Verification and recovery | Candidate commit, base, task hash, review phase, verification argv, result and output digest are recorded. Restart can resume a candidate awaiting review and reconcile fast-forward integration. Failed reviews and tests feed the next repair attempt. |
-| Operations | The root lab entry point provides setup, start, status, pause, resume, approve, reject, stop, logs, test and dev. Optional user launchd configuration and Linux/macOS GitHub Actions workflow are included. |
+| Task | M0, development coordinator. Requirements in `M0-REQUIREMENTS.md` |
+| Branch | `m0/hardening`, from `bootstrap/m0` at `e3da20f` |
+| Agents | Codex wrote `e3da20f` and part of the hardening, then reached its usage limit. Claude Code took over as backup on 2026-12-10 |
+| Contracts and migrations | None. No website code |
 
-## Executed checks
+## What changed since `e3da20f`
 
-- Read the supplied spec and inspected the initial checkout. Only the spec was tracked. The five reference screenshots and prototype archive were unavailable.
-- Confirmed Git 2.50.1, Python 3.14.6, codex-cli 0.175.0 and Claude Code 2.1.341 locally. Checked CLI help and authentication. Both providers authenticated through subscription accounts. The worker constructs a minimal environment and does not configure paid APIs.
-- Ran `./lab test` on macOS. All 19 tests passed. The fixtures invoke actual Git and SQLite. They substitute agent responses or the worker at defined boundaries. Coverage includes the closed initial and subsequent gates, typed confirmation, rejection, scope enforcement, malformed outputs, failed review, failed verification, bounded repair, quota deferral, scheduled resume, process interruption and idempotent integration.
-- Ran `python3 automation/live_smoke.py` against a disposable Git repository. Real Codex produced the file change, real Claude reviewed it, and a separate process verified exact file bytes. First verified fixture commit was 0e993acd0147e96f3b29689934987a2a280a644b. A separate read-only prompt also returned PASS from each provider.
-- Repeated the real smoke with worktrees inside private Git metadata. One invocation received a non-PASS review and stopped. A fresh invocation verified commit cb63a47fdff8c1b85d62e0c48a6d67ed3a3aea94 in that layout. The prior rejected candidate was never integrated.
-- Ran `./lab setup` on the project checkout. It recorded bootstrap/m0, milestone 0 and zero jobs. The production approval command has never been issued.
-- The launch service plist was generated and parsed in tests. Continuous service installation is opt-in. Actual quota exhaustion was simulated to preserve the subscriptions.
+The first independent review rejected `e3da20f` (`reviews/M0-REVIEW.md`). The coordinator was then reworked:
 
-## Independent Claude Code review
+- Candidate verification runs in a macOS sandbox without the home folder, coordinator state, other processes' environment, the owner's terminals, local sockets, launchd or preferences. Dependencies are installed from generated, hashed lock files.
+- A task goes through implement, verify, review and accepted. Any defect returns to implement with the findings. Attempts, provider errors, crashes and limits are all bounded.
+- A child process is recorded before it starts, so the next run stops whatever a crash left.
+- Usage limits are tracked per provider. The available agent covers both roles and the missing cross-review is owed. It runs when the agent returns, and a rejection reopens the task.
+- A gate needs evidence bound to the exact code, with every check passing. A check fails until it reports. A missing provider review must be accepted by name in the approval phrase.
+- `docs/agent/completed.json` lists tasks finished outside the queue.
 
-Inspect the complete diff from the baseline. Run ./lab test from a fresh checkout. Review the checkpoint around the interval between verification, Git fast-forward and the SQLite commit. Inspect the path validator, subprocess environment, task verification commands and typed owner gate. Confirm each ledger item's planned evidence covers the corresponding spec sections. Record findings with file, risk, reproduction and suggested regression. Leave the integration checkout gated while evaluating.
+## How to check it
 
-The trust boundary is a local owner-operated development machine. Test commands run under the development account. The CLI isolation is for edits and review, and the local operator controls Git and the journal. The generic credential checks supplement owner review. Large changes may need smaller tasks because the worker currently accepts text and limits diff size. Product integration tests, browser walkthroughs, and optional provider installations belong to the corresponding approved product milestones.
+`./lab test` runs the suite. `LAB_TEST_NETWORK=1 LAB_TEST_LAUNCHD=1 ./lab test` adds real dependency installs and a real launchd service. `./lab verify 0` also calls both real CLIs. `./lab review 0 --by codex` asks for a review. Results are in `evidence/m0.json` once collected.
+
+## Known limits
+
+- Task verification needs the macOS sandbox. Linux runs the coordinator tests only, and skips the sandbox ones.
+- A launchd job cannot read `~/Documents`. The background service needs a checkout elsewhere, and is not installed.
+- Sleep and reboot recovery of the service have not been tested on a real machine.
+- The older coordinator in `bootstrap/m0` cannot open a queue that this version has upgraded.
+
+## Next
+
+1. Independent reviews by Claude and by Codex, the latter once its limit resets.
+2. `./lab verify 0`, then commit the evidence.
+3. The owner runs `./lab approve 0`. M1 starts with `M1-CONTRACT`.

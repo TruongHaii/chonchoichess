@@ -83,17 +83,32 @@ def apply_files(tree, files, scope):
         if content and SECRETS.search(content):
             raise Candidate(f'{name}: possible credential in content')
         target = tree / path
-        if target.resolve() != target or (target.exists() and not target.is_file()):
+        try:
+            unsafe = target.resolve() != target or (target.exists() and not target.is_file())
+        except OSError as error:
+            raise Candidate(f'{name}: cannot be written ({error.strerror})') from None
+        if unsafe:
             raise Candidate(f'{name}: unsafe file target')
         if content is None and not target.exists():
             raise Candidate(f'{name}: cannot delete a missing file')
-    for name, content in files.items():
-        target = tree / name
-        if content is None:
-            target.unlink()
-        else:
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(content)
+    written = {n.casefold() for n, content in files.items() if content is not None}
+    removed = {n.casefold() for n, content in files.items() if content is None}
+    for name in (n for n, content in files.items() if content is not None):
+        for parent in list(Path(name).parents)[:-1]:
+            low = parent.as_posix().casefold()
+            if low in written or ((tree / parent).is_file() and low not in removed):
+                raise Candidate(f'{name}: {parent} is a file, not a folder')
+    try:
+        # Removals first, so a file can make way for a folder of the same name.
+        for name, content in sorted(files.items(), key=lambda row: row[1] is not None):
+            target = tree / name
+            if content is None:
+                target.unlink()
+            else:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(content)
+    except (OSError, UnicodeError) as error:
+        raise Candidate(f'{name}: cannot be written ({error})') from None
 
 
 def review(root, directory, sha, base, brief, reviewer, registry):

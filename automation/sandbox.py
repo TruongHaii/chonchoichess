@@ -27,6 +27,9 @@ SERVICES = ('com.apple.system.opendirectoryd.libinfo', 'com.apple.system.opendir
             'com.apple.FontObjectsServer', 'com.apple.system.DirectoryService.libinfo_v1', 'com.apple.bsd.dirhelper', 'com.apple.PowerManagement.control')
 
 
+DEVICES = ('null', 'zero', 'random', 'urandom', 'dtracehelper', 'ptmx', 'stdout', 'stderr', 'autofs_nowait')
+
+
 def supported():
     return sys.platform == 'darwin' and os.path.exists('/usr/bin/sandbox-exec')
 
@@ -48,7 +51,15 @@ def profile(writable, readable=(), hidden=(), network=False):
     """Home, coordinator state and the keychain are unreachable. Writes stay in `writable`."""
     paths = lambda items: ' '.join(f'(subpath {_quote(Path(p).resolve())})' for p in items)
     rules = ['(version 1)', '(allow default)',
-             '(deny file-write*)', f'(allow file-write* {paths(writable)} (subpath "/dev"))',
+             '(deny file-write*)', f'(allow file-write* {paths(writable)})',
+             # Device nodes by name. Other terminals belong to the owner, who types approvals there.
+             '(allow file-write* (subpath "/dev/fd") ' + ' '.join(f'(literal "/dev/{name}")' for name in DEVICES) + ')',
+             '(deny file-read-data (regex #"^/dev/tty"))', '(allow pseudo-tty)',
+             '(allow file-read-data file-read-metadata file-write-data file-write-mode file-write-owner file-ioctl '
+             '(require-all (regex #"^/dev/ttys[0-9]+") (extension "com.apple.sandbox.pty")))',
+             # Arguments and environment of processes outside, which can hold the owner's tokens.
+             '(deny process-info*)', '(allow process-info* (target same-sandbox))',
+             '(deny sysctl-read (sysctl-name-prefix "kern.procargs"))',
              f'(deny file-read-data {paths([Path.home(), *hidden])})',
              f'(allow file-read-data {paths([*writable, *readable, *runtime_roots()])})',
              '(deny signal)', '(allow signal (target same-sandbox))', '(deny appleevent-send)',

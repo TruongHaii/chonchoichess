@@ -1,5 +1,17 @@
 # Development status
 
-M0 bootstrap is on bootstrap/m0 for independent review. The owner has issued no milestone transition. Product contracts are at version 0 (planning only). The first queued product task is M1-CONTRACT and requires approval of M0.
+Updated 2026-12-10.
 
-Live state and approval history are local. Use ./lab status and ./lab logs on the integration checkout. See HANDOFF.md for the verified bootstrap checks and their limits. The 27 product tasks in tasks.json have no completion evidence yet.
+| Item | State |
+|---|---|
+| Current milestone | M0, under review. No milestone has been approved in the queue |
+| Branch | `m0/hardening` |
+| Contract version | 0, planning only |
+| Tests on macOS, network and launchd included | 79 passed, 0 skipped |
+| Tests on Linux (container) | 65 passed, 14 skipped: macOS sandbox, launchd and network cases |
+| Claude reviews | Five rounds, all FAIL. Their findings are fixed. A new round is due |
+| Codex review | Not done. Codex reached its usage limit |
+| Live checks of both CLIs | Claude's passed on an earlier revision and must be repeated. Codex's not done |
+| Next task | M1-CONTRACT, after the M0 gate |
+
+Live queue state is local. Use `./lab status` and `./lab logs`.

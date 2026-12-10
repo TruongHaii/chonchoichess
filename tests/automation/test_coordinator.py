@@ -7,6 +7,7 @@ import time
 import unittest
 
 from support import GOOD, SOURCE, Project, alive, task
+import processes
 
 
 class FlowTest(Project):
@@ -338,6 +339,22 @@ class GateTest(Project):
         checks = json.loads((self.root / 'docs/agent/evidence/m0.json').read_text())['checks']
         self.assertEqual({k: v['result'] for k, v in checks.items() if k.startswith('live')}, dict.fromkeys([k for k in checks if k.startswith('live')], 'fail'))
         self.assertEqual(len(checks), 5)
+
+    def test_killed_verification_fails_its_checks_and_leaves_nothing_running(self):
+        self.make(approve=False)
+        (self.root / 'lab').write_text('#!/bin/sh\n')
+        mark = self.bin / 'live-pid'
+        (self.root / 'automation/live_smoke.py').write_text(
+            f"import os, time; open({str(mark)!r}, 'w').write(str(os.getpid())); os.kill(os.getppid(), 9); time.sleep(60)")
+        self.commit('stub')
+        self.evidence(0)
+        self.lab('verify', '0', ok=False)
+        checks = json.loads((self.root / 'docs/agent/evidence/m0.json').read_text())['checks']
+        self.assertEqual({v['result'] for k, v in checks.items() if k.startswith('live')}, {'fail'})
+        pid = int(mark.read_text())
+        self.assertNotEqual(processes.started(pid), '')
+        self.lab('start', ok=None)
+        self.assertEqual(processes.started(pid), '')
 
     def test_unreviewed_commit_after_the_last_task_closes_the_gate(self):
         self.make()

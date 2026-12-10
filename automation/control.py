@@ -262,14 +262,18 @@ def verify(n, state):
     if git('status', '--porcelain'):
         raise ValueError('Commit all work before collecting evidence')
     head = git('rev-parse', 'HEAD')
+    registry = processes.Registry(state / 'child.json')
+    # Every check fails until it reports. A timeout, crash or kill cannot leave an earlier pass behind.
+    evidence.store(ROOT, n, head, checks={name: dict(result='fail', reason='did not finish', revision=head)
+                                          for name in CHECKS.get(n, ('milestone',))})
     def check(command):
         begin = time.time()
-        code, out, err = processes.run(command, ROOT, timeout=5400, env=dict(os.environ))
+        code, out, err = processes.run(command, ROOT, timeout=5400, env=dict(os.environ), registry=registry)
         print(out[-3000:] + err[-3000:])
         return dict(result='pass' if not code else 'fail', command=' '.join(command), seconds=round(time.time() - begin), revision=head)
     if n == 0:
         evidence.store(ROOT, 0, head, checks=dict(tests=check(['./lab', 'test'])))
-        code, out, err = processes.run([sys.executable, 'automation/live_smoke.py'], ROOT, timeout=5400)
+        code, out, err = processes.run([sys.executable, 'automation/live_smoke.py'], ROOT, timeout=5400, registry=registry)
         print(out + err)
         names = [name for name in CHECKS[0] if name.startswith('live_')]
         found = dict(re.findall(r'^RESULT (live_\w+) (pass|fail|unavailable)', out, re.M))
@@ -284,7 +288,7 @@ def verify(n, state):
         # This script and its tests are agent-writable, so they get the same confinement as a candidate.
         # They need the public API and the engine, so the internet is available to them.
         begin, command = time.time(), ['sh', 'scripts/verify-milestone', str(n)]
-        code, output = sandbox.verify(ROOT, head, command, ['python', 'npm'], state / 'cache', [ROOT, state], network=True, timeout=5400)
+        code, output = sandbox.verify(ROOT, head, command, ['python', 'npm'], state / 'cache', [ROOT, state], registry=registry, network=True, timeout=5400)
         print(output[-6000:])
         data = evidence.store(ROOT, n, head, checks=dict(milestone=dict(
             result='fail' if code else 'pass', command=' '.join(command), seconds=round(time.time() - begin), revision=head)))
@@ -444,5 +448,5 @@ if __name__ == '__main__':
         signal.signal(name, terminate)
     try:
         main()
-    except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError, sqlite3.Error) as error:
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError, sqlite3.Error) as error:
         sys.exit(str(error))

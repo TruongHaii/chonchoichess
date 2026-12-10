@@ -2,6 +2,7 @@
 from datetime import datetime, timezone
 import os
 from pathlib import Path
+import pty
 import socket
 import subprocess
 import sys
@@ -85,6 +86,19 @@ class EditTest(unittest.TestCase):
             worker.apply_files(self.tree, {'src/a': '1', 'src/.env': '2'}, ['src'])
         self.assertFalse((self.tree / 'src').exists())
 
+    def test_file_and_folder_conflicts_go_back_to_the_agent(self):
+        for files in ({'src/a': '1', 'src/a/b': '2'}, {'src/A': '1', 'src/a/b': '2'}):
+            with self.subTest(files=files), self.assertRaises(worker.Candidate):
+                worker.apply_files(self.tree, files, ['src'])
+            self.assertFalse((self.tree / 'src').exists())
+        worker.apply_files(self.tree, {'src/a': '1'}, ['src'])
+        with self.assertRaises(worker.Candidate):
+            worker.apply_files(self.tree, {'src/a/b': '2'}, ['src'])
+        with self.assertRaises(worker.Candidate):
+            worker.apply_files(self.tree, {'src/' + 'x' * 300: '2'}, ['src'])
+        worker.apply_files(self.tree, {'src/a/b': '2', 'src/a': None}, ['src'])
+        self.assertEqual((self.tree / 'src/a/b').read_text(), '2')
+
     def test_valid_edits(self):
         worker.apply_files(self.tree, {'src/a/b.py': 'x', '.env.example': 'PORT=1'}, ['src', '.env.example'])
         worker.apply_files(self.tree, {'src/a/b.py': None}, ['src'])
@@ -134,6 +148,27 @@ class SandboxTest(unittest.TestCase):
             self.denied(f"import socket; socket.socket(socket.AF_UNIX).connect({str(folder / 's')!r})", network=network)
         status, output = self.run_code("import socket; s = socket.socket(socket.AF_UNIX); s.bind('own'); s.listen(); socket.socket(socket.AF_UNIX).connect('own')")
         self.assertEqual(status, 0, output)
+
+    def test_environment_of_other_processes_is_hidden(self):
+        victim = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'], env={**os.environ, 'LAB_FAKE_TOKEN': 'dummy-value'})
+        self.addCleanup(victim.wait)
+        self.addCleanup(victim.kill)
+        code = '''
+import ctypes
+size, buffer = ctypes.c_size_t(1 << 20), ctypes.create_string_buffer(1 << 20)
+status = ctypes.CDLL(None).sysctl((ctypes.c_int * 3)(1, 49, %d), 3, buffer, ctypes.byref(size), None, 0)
+print('status', status, b'dummy-value' in buffer.raw)'''
+        outside = subprocess.run([sys.executable, '-c', code % victim.pid], capture_output=True, text=True).stdout
+        self.assertEqual(outside.strip(), 'status 0 True')  # the probe works, so a miss inside means something
+        for network in (False, True):
+            self.assertIn('status -1 False', self.run_code(code % victim.pid, network=network)[1])
+
+    def test_terminals_outside_are_out_of_reach(self):
+        master, slave = pty.openpty()
+        self.addCleanup(os.close, master)
+        self.addCleanup(os.close, slave)
+        for mode in ('os.O_RDONLY', 'os.O_WRONLY'):
+            self.denied(f'import os; os.open({os.ttyname(slave)!r}, {mode} | os.O_NOCTTY)')
 
     def test_owner_preferences_are_out_of_reach(self):
         domain = 'local.chess-position-lab.test'
