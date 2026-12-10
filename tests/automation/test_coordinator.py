@@ -325,6 +325,20 @@ class GateTest(Project):
         self.assertIn('branch moved', self.lab('review', '0', '--by', 'claude', ok=False).stderr)
         self.assertFalse((self.root / 'docs/agent/evidence/m0.json').exists())
 
+    def test_crashed_live_run_does_not_keep_old_passes(self):
+        self.make(approve=False)
+        self.evidence(0)
+        (self.root / 'lab').write_text('#!/bin/sh\n')
+        self.commit('stub')
+        self.evidence(0)
+        path = self.root / 'automation/live_smoke.py'
+        path.write_text('raise SystemExit(1)')
+        self.commit('crash')
+        self.lab('verify', '0', ok=False)
+        checks = json.loads((self.root / 'docs/agent/evidence/m0.json').read_text())['checks']
+        self.assertEqual({k: v['result'] for k, v in checks.items() if k.startswith('live')}, dict.fromkeys([k for k in checks if k.startswith('live')], 'fail'))
+        self.assertEqual(len(checks), 5)
+
     def test_unreviewed_commit_after_the_last_task_closes_the_gate(self):
         self.make()
         self.lab('start')

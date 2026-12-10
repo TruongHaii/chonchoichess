@@ -18,6 +18,15 @@ BLOCKED = ('/bin/launchctl', '/usr/bin/osascript', '/usr/bin/open', '/usr/bin/cr
            '/usr/bin/security', '/usr/bin/ssh', '/usr/bin/sudo')
 
 
+# System services that interpreters, resolvers and the test browser need. All others are denied, which
+# covers launchd, LaunchServices, the keychain and the pasteboard.
+SERVICES = ('com.apple.system.opendirectoryd.libinfo', 'com.apple.system.opendirectoryd.membership', 'com.apple.system.notification_center',
+            'com.apple.system.logger', 'com.apple.logd', 'com.apple.diagnosticd', 'com.apple.SystemConfiguration.configd',
+            'com.apple.SystemConfiguration.DNSConfiguration', 'com.apple.trustd', 'com.apple.trustd.agent', 'com.apple.dnssd.service',
+            'com.apple.networkd', 'com.apple.nehelper', 'com.apple.cfprefsd.daemon', 'com.apple.cfprefsd.agent', 'com.apple.fonts',
+            'com.apple.FontObjectsServer', 'com.apple.system.DirectoryService.libinfo_v1', 'com.apple.bsd.dirhelper', 'com.apple.PowerManagement.control')
+
+
 def supported():
     return sys.platform == 'darwin' and os.path.exists('/usr/bin/sandbox-exec')
 
@@ -43,11 +52,19 @@ def profile(writable, readable=(), hidden=(), network=False):
              f'(deny file-read-data {paths([Path.home(), *hidden])})',
              f'(allow file-read-data {paths([*writable, *readable, *runtime_roots()])})',
              '(deny signal)', '(allow signal (target same-sandbox))', '(deny appleevent-send)',
-             '(deny mach-lookup (global-name "com.apple.SecurityServer") (global-name "com.apple.securityd.xpc"))',
+             '(deny lsopen)', '(deny job-creation)', '(deny mach-lookup)',
+             '(allow mach-lookup ' + ' '.join(f'(global-name "{name}")' for name in SERVICES) + ')',
+             # Chromium's own processes find each other under this prefix.
+             '(allow mach-lookup (global-name-regex #"^org\\.chromium\\."))', '(allow mach-register)',
              '(deny process-exec ' + ' '.join(f'(literal {_quote(p)})' for p in BLOCKED) + ')']
-    if not network:
+    if network:
+        # Internet, but no local sockets: tmux, Docker or an SSH agent would act outside the sandbox.
+        rules += ['(deny network* (local unix-socket))', '(deny network* (remote unix-socket))',
+                  '(allow network-outbound (literal "/private/var/run/mDNSResponder"))']
+    else:
         rules += ['(deny network*)', '(allow network-bind (local ip "localhost:*"))',
                   '(allow network-inbound (local ip "localhost:*"))', '(allow network-outbound (remote ip "localhost:*"))']
+    rules.append(f'(allow network* (subpath {_quote(Path(writable[0]).resolve())}))')
     return '\n'.join(rules)
 
 

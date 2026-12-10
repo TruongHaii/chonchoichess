@@ -6,6 +6,7 @@ import shutil
 import signal
 import subprocess
 import tempfile
+import threading
 
 MAX_OUTPUT = 2_000_000
 MAX_ERRORS = 65_536
@@ -18,29 +19,64 @@ def environment(extra=None):
 
 
 def _table():
-    rows = subprocess.run(['ps', '-axo', 'pid=,ppid=,pgid='], capture_output=True, text=True).stdout
-    return [tuple(map(int, line.split())) for line in rows.splitlines() if len(line.split()) == 3]
+    """{pid: (parent, group, start time)} for every process."""
+    rows = subprocess.run(['ps', '-axo', 'pid=,ppid=,pgid=,lstart='], capture_output=True, text=True, env={**os.environ, 'LC_ALL': 'C'}).stdout
+    return {int(r[0]): (int(r[1]), int(r[2]), ' '.join(r[3:])) for r in map(str.split, rows.splitlines()) if len(r) == 8}
 
 
 def started(pid):
-    return subprocess.run(['ps', '-o', 'lstart=', '-p', str(pid)], capture_output=True, text=True,
-                          env={**os.environ, 'LC_ALL': 'C'}).stdout.strip()
+    return _table().get(pid, (0, 0, ''))[2]
+
+
+def kill(pids):
+    for pid in set(pids) - {os.getpid()}:
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass
+
+
+def family(rows, pid, known=()):
+    """The process, its group, and descendants of anything already known to belong to it."""
+    found = {pid, *known} | {p for p, (_, group, _) in rows.items() if group == pid}
+    while more := {p for p, (parent, _, _) in rows.items() if parent in found} - found:
+        found |= more
+    return found
 
 
 def kill_tree(pid):
-    """Kill the process, its group and any descendant that moved to another group."""
-    rows, found = _table(), {pid}
-    found |= {p for p, _, group in rows if group == pid}
-    while True:
-        more = {p for p, parent, _ in rows if parent in found} - found
-        if not more:
-            break
-        found |= more
-    for target in found - {os.getpid()}:
-        try:
-            os.kill(target, signal.SIGKILL)
-        except (ProcessLookupError, PermissionError):
-            pass
+    kill(family(_table(), pid))
+
+
+class Watch(threading.Thread):
+    """Remember descendants while their parents live, so daemons can be stopped after a normal exit."""
+
+    def __init__(self, pid):
+        super().__init__(daemon=True)
+        self.pid, self.start_time, self.seen, self.done = pid, started(pid), {}, threading.Event()
+
+    def sample(self):
+        rows = _table()
+        if rows.get(self.pid, (0, 0, self.start_time))[2] != self.start_time:
+            del rows[self.pid]
+        # A recorded PID counts only while its start time matches, so a reused PID is never touched.
+        known = [p for p, start in self.seen.items() if p in rows and rows[p][2] == start]
+        self.seen.update({p: rows[p][2] for p in family(rows, self.pid, known) if p in rows and p != os.getpid()})
+
+    def run(self):
+        while not self.done.wait(.2):
+            self.sample()
+
+    def stop(self):
+        self.done.set()
+        self.join()
+        for _ in range(3):
+            self.sample()
+            rows = _table()
+            alive = [p for p, start in self.seen.items() if p in rows and rows[p][2] == start]
+            if not alive:
+                return
+            kill(alive)
 
 
 class Registry:
@@ -61,7 +97,7 @@ class Registry:
         except (OSError, ValueError):
             return False
         alive = started(row['pid'])
-        members = [p for p, _, group in _table() if group == row['pid']]
+        members = [p for p, (_, group, _) in _table().items() if group == row['pid']]
         # A reused PID has a different start time. An orphaned group keeps its ID reserved.
         stale = alive == row['started'] if alive else bool(members)
         if stale:
@@ -94,21 +130,19 @@ def run(argv, cwd, prompt=None, timeout=900, env=None, registry=None):
     with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
         proc = subprocess.Popen(argv, cwd=cwd, stdin=subprocess.PIPE, stdout=out, stderr=err,
                                 env=env if env is not None else environment(), start_new_session=True)
+        watch = Watch(proc.pid)
         try:
             if registry:
                 registry.set(proc.pid)
+            watch.start()
             proc.communicate(prompt.encode() if prompt is not None else None, timeout=timeout)
         except BaseException:
             kill_tree(proc.pid)
             proc.wait()
             raise
         finally:
-            for pid, _, group in _table():
-                if group == proc.pid:  # background children left by a normal exit
-                    try:
-                        os.kill(pid, signal.SIGKILL)
-                    except (ProcessLookupError, PermissionError):
-                        pass
+            if watch.ident:
+                watch.stop()
             if registry:
                 registry.clear()
         return proc.returncode, tail(out, MAX_OUTPUT), tail(err, MAX_ERRORS)

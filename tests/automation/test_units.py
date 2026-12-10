@@ -121,6 +121,34 @@ class SandboxTest(unittest.TestCase):
         self.assertEqual(status, 0, output)
         server.close()
 
+    def test_local_sockets_are_denied_with_and_without_internet(self):
+        folder = Path(tempfile.mkdtemp()).resolve()
+        server = socket.socket(socket.AF_UNIX)
+        self.addCleanup(server.close)
+        server.bind(str(folder / 's'))
+        server.listen()
+        for network in (False, True):
+            self.denied(f"import socket; socket.socket(socket.AF_UNIX).connect({str(folder / 's')!r})", network=network)
+        status, output = self.run_code("import socket; s = socket.socket(socket.AF_UNIX); s.bind('own'); s.listen(); socket.socket(socket.AF_UNIX).connect('own')")
+        self.assertEqual(status, 0, output)
+
+    def test_launch_services_cannot_start_anything_outside(self):
+        outside = Path(tempfile.mkdtemp()).resolve() / 'escaped'
+        script = self.box / 'work/run.command'
+        script.write_text(f'#!/bin/sh\ntouch {outside}\n')
+        script.chmod(0o755)
+        status, output = self.run_code(f'''
+import ctypes
+path = {str(script)!r}.encode()
+core = ctypes.CDLL('/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation')
+services = ctypes.CDLL('/System/Library/Frameworks/CoreServices.framework/CoreServices')
+make = core.CFURLCreateFromFileSystemRepresentation
+make.restype, make.argtypes = ctypes.c_void_p, [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_long, ctypes.c_bool]
+services.LSOpenCFURLRef.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+print('status', services.LSOpenCFURLRef(make(None, path, len(path), False), None))''')
+        self.assertIn('status -', output)
+        self.assertFalse(outside.exists())
+
     def test_process_escape(self):
         victim = subprocess.Popen(['sleep', '30'])
         self.denied(f'import os; os.kill({victim.pid}, 9)')
@@ -161,6 +189,18 @@ class ProcessTest(unittest.TestCase):
             with self.assertRaises(subprocess.TimeoutExpired):
                 processes.run([sys.executable, '-c', code], temp, timeout=2)
             self.assertEqual(processes.started(int(mark.read_text())), '')
+
+    def test_daemon_that_left_the_folder_is_stopped(self):
+        with tempfile.TemporaryDirectory() as temp:
+            mark = Path(temp).resolve() / 'pid'
+            middle = f"import subprocess, time; p = subprocess.Popen(['sleep', '60'], cwd='/', start_new_session=True); open({str(mark)!r}, 'w').write(str(p.pid)); time.sleep(.6)"
+            outer = f"import subprocess, sys; subprocess.Popen([sys.executable, '-c', {middle!r}], cwd='/', start_new_session=True).wait()"
+            bystander = subprocess.Popen(['sleep', '60'])
+            self.assertEqual(processes.run([sys.executable, '-c', outer], temp)[0], 0)
+            self.assertEqual(processes.started(int(mark.read_text())), '')
+            self.assertIsNone(bystander.poll())
+            bystander.kill()
+            bystander.wait()
 
     def test_background_children_of_a_normal_exit_are_stopped(self):
         with tempfile.TemporaryDirectory() as temp:

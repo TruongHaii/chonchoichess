@@ -85,7 +85,7 @@ def main():
             except providers.Quota as error:
                 result = 'unavailable'
                 print(f'{error}. Retry after {error.retry_after} seconds')
-            except RuntimeError as error:
+            except (RuntimeError, OSError, ValueError, subprocess.SubprocessError) as error:
                 result = 'fail'
                 print(f'{provider}: {error}')
             print(f'RESULT {name} {result}', flush=True)

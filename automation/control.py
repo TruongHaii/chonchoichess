@@ -271,8 +271,11 @@ def verify(n, state):
         evidence.store(ROOT, 0, head, checks=dict(tests=check(['./lab', 'test'])))
         code, out, err = processes.run([sys.executable, 'automation/live_smoke.py'], ROOT, timeout=5400)
         print(out + err)
-        live = {k: dict(result=v, command='automation/live_smoke.py', revision=head)
-                for k, v in re.findall(r'^RESULT (live_\w+) (pass|fail|unavailable)', out, re.M)}
+        names = [name for name in CHECKS[0] if name.startswith('live_')]
+        found = dict(re.findall(r'^RESULT (live_\w+) (pass|fail|unavailable)', out, re.M))
+        # A crashed or incomplete run fails every check it did not report.
+        live = {k: dict(result='fail' if code else found.get(k, 'fail'), command='automation/live_smoke.py', revision=head)
+                for k in names}
         for name, row in live.items():
             if row['result'] == 'unavailable':
                 row['provider'] = next(p for p in PROVIDERS if p in name)
@@ -377,15 +380,18 @@ def run_locked(db, state, action, args):
         n = milestone(args.target)
         if n != s['milestone']:
             raise ValueError(f"The current milestone is M{s['milestone']}")
+        head = git('rev-parse', 'HEAD')
         confirm(gate(db, n) if action == 'approve' else f'REJECT M{n}')
+        if action == 'approve' and (git('rev-parse', 'HEAD') != head or git('status', '--porcelain')):
+            raise ValueError('The branch changed while waiting for confirmation. Check it and approve again')
         with db:
             if action == 'approve':
-                db.execute('INSERT OR REPLACE INTO approvals(milestone,revision) VALUES(?,?)', (n, git('rev-parse', 'HEAD')))
+                db.execute('INSERT OR REPLACE INTO approvals(milestone,revision) VALUES(?,?)', (n, head))
                 db.execute("UPDATE scheduler SET milestone=?,mode='ready',problem=''", (n + 1,))
                 db.execute('DELETE FROM owed')
             elif s['mode'] != 'blocked':
                 db.execute("UPDATE scheduler SET mode='paused'")
-            record(db, f"Owner {action} M{n} at {git('rev-parse', 'HEAD')}")
+            record(db, f'Owner {action} M{n} at {head}')
         return
     if action == 'verify':
         return verify(milestone(args.target), state)
