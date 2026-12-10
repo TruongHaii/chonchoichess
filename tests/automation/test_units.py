@@ -24,6 +24,9 @@ class LimitTest(unittest.TestCase):
                 ("You've hit your session limit · resets 3pm (Asia/Saigon)", 3 * 3600),
                 ("You've hit your session limit · resets 11:30am (Asia/Saigon)", 23.5 * 3600),
                 ("You've hit your weekly limit · resets Dec 14, 9am (Asia/Saigon)", 4 * 86400 - 3 * 3600),
+                ('You’ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/settings/usage '
+                 'to purchase more credits or try again at 7:17 PM.', (self.NOW.astimezone().replace(hour=19, minute=17) - self.NOW).total_seconds() % 86400),
+                ('usage limit reached, try again at Dec 12th, 2026 12:00 PM (Asia/Saigon)', 2 * 86400),
                 ("You've hit your limit", None), ("You've hit your Opus limit", None), ('Usage limit reached', None),
                 ("You’ve hit your usage limit. Try again in 3 hours 5 minutes.", 11100),
                 ('{"type":"usage_limit_reached","resets_in_seconds":420}', 420), ('HTTP 429 Too Many Requests, retry-after: 30', 30),

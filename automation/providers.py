@@ -54,7 +54,7 @@ def limit(diagnostic, now=None):
     units = dict(d=86400, h=3600, m=60, s=1)
     if found := re.search(r'(?:again|resets?) in ((?:\d+\s*(?:days?|hours?|minutes?|seconds?|[dhms])\b[ ,and]*)+)', diagnostic, re.I):
         return True, sum(int(n) * units[u.lower()] for n, u in re.findall(r'(\d+)\s*([dhms])', found[1], re.I))
-    found = re.search(r'resets? (?:at )?(?:([A-Z][a-z]{2}) (\d{1,2})(?:,| at)? )?(\d{1,2})(?::(\d\d))?\s*([ap]m)(?:\s*\(([\w/+-]+)\))?', diagnostic, re.I)
+    found = re.search(r'(?:resets?|again) (?:at )?(?:([A-Z][a-z]{2})[a-z]* (\d{1,2})(?:st|nd|rd|th)?(?:, \d{4})?(?:,| at)? )?(\d{1,2})(?::(\d\d))?\s*([ap]m)(?:\s*\(([\w/+-]+)\))?', diagnostic, re.I)
     if found:
         try:
             zone = ZoneInfo(found[6]) if found[6] else datetime.now().astimezone().tzinfo
