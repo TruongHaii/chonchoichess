@@ -26,9 +26,12 @@ def load(root, milestone):
     return json.loads(result.stdout) if not result.returncode else {}
 
 
-def store(root, milestone, **changes):
-    """Checks and reviews of older content are dropped, never carried forward."""
-    path, current = Path(root) / FOLDER / f'm{milestone}.json', digest(root, milestone)
+def store(root, milestone, revision, **changes):
+    """Bind results to the revision they were produced from. Results for older content are dropped."""
+    head = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=root, text=True).strip()
+    if head != revision:
+        raise ValueError(f'The branch moved from {revision[:12]} to {head[:12]} during the run. Results were not stored')
+    path, current = Path(root) / FOLDER / f'm{milestone}.json', digest(root, milestone, revision)
     data = json.loads(path.read_text()) if path.exists() else {}
     if data.get('digest') != current:
         data = dict(digest=current, checks={}, reviews={})

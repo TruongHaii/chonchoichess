@@ -35,14 +35,15 @@ class LimitTest(unittest.TestCase):
                 self.assertEqual(providers.limit(text, self.NOW), (True, seconds))
 
     def test_other_errors_are_not_limits(self):
-        for text in ('connection refused', 'context window exceeded', 'diff limit is 200 KB', 'Invalid model'):
+        for text in ('connection refused', 'context window exceeded', 'diff limit is 200 KB', 'Invalid model', 'Context limit reached', 'token limit exceeded'):
             self.assertEqual(providers.limit(text), (False, None), text)
 
     def test_answer_parsing(self):
         good = '{"verdict":"PASS","findings":[]}'
         self.assertEqual(providers.parse(good, providers.VERDICT)['verdict'], 'PASS')
         self.assertEqual(providers.parse(f'```json\n{good}\n```', providers.VERDICT)['verdict'], 'PASS')
-        for bad in ('PASS', '[]', '{"verdict":"PASS"}', ''):
+        for bad in ('PASS', '[]', '{"verdict":"PASS"}', '', '{"verdict":"FAILED","findings":["x"]}', '{"verdict":"FAIL","findings":[{"line":1}]}',
+                    '{"verdict":"PASS","findings":[],"extra":1}'):
             with self.assertRaises(ValueError):
                 providers.parse(bad, providers.VERDICT)
 
@@ -138,6 +139,20 @@ class SandboxTest(unittest.TestCase):
         self.assertFalse((outside / 'escape').exists())
 
 
+class PlainFileTest(unittest.TestCase):
+    def test_links_out_of_the_sandbox_are_not_followed(self):
+        with tempfile.TemporaryDirectory() as temp:
+            secret, link = Path(temp) / 'secret', Path(temp) / 'lock'
+            secret.write_text('s')
+            link.symlink_to(secret)
+            with self.assertRaises(OSError):
+                sandbox.read_plain(link)
+            link.unlink()
+            os.link(secret, link)
+            with self.assertRaises(RuntimeError):
+                sandbox.read_plain(link)
+
+
 class ProcessTest(unittest.TestCase):
     def test_timeout_stops_the_whole_tree(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -178,7 +193,7 @@ class DependencyTest(unittest.TestCase):
             (root / 'apps/api/test_it.py').write_text('def test_it(): pass\n')
             (root / 'apps/web/package.json').write_text('{"name":"x","version":"1.0.0","dependencies":{"chess.js":"1.4.0"},"scripts":{"test":"node -e \\"require(\'chess.js\')\\""}}')
             for kind in ('python', 'npm'):
-                sandbox.generate_lock(kind, root, cache)
+                sandbox.generate_lock(kind, root, cache, [root])
             self.assertIn('--hash=sha256', (root / 'apps/api/requirements.lock').read_text())
             git = lambda *a: subprocess.run(['git', '-c', 'user.name=T', '-c', 'user.email=t@example.invalid', *a], cwd=root, check=True, capture_output=True)
             git('init', '-q')

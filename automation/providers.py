@@ -37,7 +37,7 @@ VERDICT = schema(verdict={'type': 'string', 'enum': ['PASS', 'FAIL']},
 
 # "You've hit your session limit", "... weekly limit", "... usage limit", "Usage limit reached".
 LIMIT = re.compile(
-    r"(?:hit|reached) your (?:[\w'-]+ ){0,3}limit|(?:usage|session|weekly|rate|5-hour|\w+) limit (?:reached|exceeded)|"
+    r"(?:hit|reached) your (?:[\w'-]+ ){0,3}limit|(?:usage|session|weekly|monthly|daily|rate|hour|opus|sonnet|haiku|fable) limit (?:reached|exceeded)|"
     r'usage[_ ]limit[_ ]reached|rate[_ ]limit(?:ed|_error|_exceeded)?\b|too many requests|quota exceeded|'
     r'out of (?:extra )?usage|hit your spend cap|\b429\b', re.I)
 
@@ -73,12 +73,31 @@ def limit(diagnostic, now=None):
     return True, None
 
 
+TYPES = {'object': dict, 'array': list, 'string': str, 'null': type(None)}
+
+
+def conform(value, shape):
+    """Check the subset of JSON Schema used here. The CLIs promise it, but nothing relies on that."""
+    names = shape['type'] if isinstance(shape['type'], list) else [shape['type']]
+    if not isinstance(value, tuple(TYPES[n] for n in names)):
+        raise ValueError(f'expected {names}')
+    if 'enum' in shape and value not in shape['enum']:
+        raise ValueError(f'{value!r} is not one of {shape["enum"]}')
+    if isinstance(value, dict):
+        if value.keys() != shape['properties'].keys():
+            raise ValueError('unexpected or missing fields')
+        for key, item in value.items():
+            conform(item, shape['properties'][key])
+    if isinstance(value, list):
+        for item in value:
+            conform(item, shape['items'])
+
+
 def parse(text, shape):
     """Schema output is plain JSON. One surrounding code fence is tolerated."""
     body = re.sub(r'\A```(?:json)?\s*\n(.*)\n```\Z', r'\1', text.strip(), flags=re.S)
     data = json.loads(body)
-    if not isinstance(data, dict) or set(shape['required']) - data.keys():
-        raise ValueError('missing fields')
+    conform(data, shape)
     return data
 
 

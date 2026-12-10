@@ -32,7 +32,7 @@ A usage limit marks only that provider as away until its reset time. The other a
 
 ### Background service
 
-`python3 scripts/launch_agent.py install` checks every minute, confirms one real tick, and removes itself if that fails. macOS blocks background jobs from Documents, Desktop, Downloads and iCloud, so clone the repository elsewhere first, for example `~/Developer`. `uninstall` removes the service. Errors go to `chess-lab/service.log` inside the Git directory.
+`python3 automation/launch_agent.py install` checks every minute, confirms one real tick, and removes itself if that fails. macOS blocks background jobs from Documents, Desktop, Downloads and iCloud, so clone the repository elsewhere first, for example `~/Developer`. `uninstall` removes the service. Errors go to `chess-lab/service.log` inside the Git directory.
 
 ### Recovery
 

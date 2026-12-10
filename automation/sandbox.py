@@ -4,6 +4,7 @@ import hashlib
 import os
 from pathlib import Path
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -78,50 +79,57 @@ def workspace(tree, sha):
         shutil.rmtree(box, ignore_errors=True)
 
 
-def _step(argv, box, cache, registry):
-    """Dependency installation: network on, still no home, state or keychain access."""
-    code, out, err = execute(argv, box / 'work', box, network=True, timeout=900, registry=registry, writable=[cache],
-                             env=dict(npm_config_cache=str(cache / 'npm'), PIP_CACHE_DIR=str(cache / 'pip'),
-                                      npm_config_update_notifier='false'))
+def _step(argv, box, hidden, registry, writable=(), readable=()):
+    """Dependency installation: internet on, still no home, coordinator state or keychain access."""
+    code, out, err = execute(argv, box / 'work', box, readable, hidden, True, 900, registry=registry, writable=writable,
+                             env=dict(npm_config_cache=str(box / 'npm'), npm_config_update_notifier='false', PIP_NO_CACHE_DIR='1'))
     if code:
         raise RuntimeError('dependency step failed: ' + (out + err)[-1500:])
 
 
-def _venv(cache, key, install, registry, box):
+def _venv(cache, key, install, registry, box, hidden):
+    """Build one environment. Only its own build can write to it, and later steps read it."""
     target = cache / 'venv' / key
     if not (target / '.complete').exists():
         shutil.rmtree(target, ignore_errors=True)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        _step([sys.executable, '-m', 'venv', str(target)], box, cache, registry)
-        _step([str(target / 'bin/python'), '-m', 'pip', 'install', '-q', '--disable-pip-version-check', *install], box, cache, registry)
+        target.mkdir(parents=True)
+        _step([sys.executable, '-m', 'venv', str(target)], box, hidden, registry, [target])
+        _step([str(target / 'bin/python'), '-m', 'pip', 'install', '-q', '--disable-pip-version-check', *install], box, hidden, registry, [target])
         (target / '.complete').touch()
     return target
 
 
-def prepare(kinds, box, cache, registry=None):
+def prepare(kinds, box, cache, hidden, registry=None):
     """Install exactly what the committed lock files name. Returns (PATH entries, readable roots)."""
     entries, readable = [], []
-    cache.mkdir(parents=True, exist_ok=True)
     for kind in kinds:
         lock = box / 'work' / LOCKS[kind][1]
         if not lock.exists():
             raise RuntimeError(f'{LOCKS[kind][1]} is missing')
         if kind == 'python':
             key = hashlib.sha256(lock.read_bytes() + sys.version.encode()).hexdigest()[:20]
-            venv = _venv(cache, key, ['--require-hashes', '-r', str(lock)], registry, box)
+            venv = _venv(cache, key, ['--require-hashes', '-r', str(lock)], registry, box, hidden)
             entries.append(str(venv / 'bin'))
             readable.append(venv)
         else:
-            _step(['npm', 'ci', '--ignore-scripts', '--no-audit', '--no-fund', '--prefix', str(lock.parent)], box, cache, registry)
+            _step(['npm', 'ci', '--ignore-scripts', '--no-audit', '--no-fund', '--prefix', str(lock.parent)], box, hidden, registry)
     return entries, readable
 
 
-def generate_lock(kind, tree, cache, registry=None):
+def read_plain(path, limit=5_000_000):
+    """Read a file made inside the sandbox without following a link out of it."""
+    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW), 'rb') as file:
+        info = os.fstat(file.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size > limit:
+            raise RuntimeError(f'{path.name} is not a plain file of acceptable size')
+        return file.read().decode()
+
+
+def generate_lock(kind, tree, cache, hidden=(), registry=None):
     """Resolve the declared dependencies. Agents declare them and never write lock files."""
     source, lock = LOCKS[kind]
     if not (tree / source).exists():
         raise RuntimeError(f'{source} is required to generate {lock}')
-    cache.mkdir(parents=True, exist_ok=True)
     box = Path(tempfile.mkdtemp(prefix='lab-lock-')).resolve()
     try:
         for name in ('work', 'home', 'tmp'):
@@ -131,21 +139,27 @@ def generate_lock(kind, tree, cache, registry=None):
                 (box / 'work' / name).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(tree / name, box / 'work' / name)
         if kind == 'python':
-            tools = _venv(cache, 'tools-' + hashlib.sha256((' '.join(PIP_TOOLS) + sys.version).encode()).hexdigest()[:12], PIP_TOOLS, registry, box)
+            tools = _venv(cache, 'tools-' + hashlib.sha256((' '.join(PIP_TOOLS) + sys.version).encode()).hexdigest()[:12], PIP_TOOLS, registry, box, hidden)
             _step([str(tools / 'bin/pip-compile'), '-q', '--generate-hashes', '--allow-unsafe', '--strip-extras',
-                   '--no-emit-index-url', '-o', lock, source], box, cache, registry)
+                   '--no-emit-index-url', '-o', lock, source], box, hidden, registry, readable=[tools])
         else:
             _step(['npm', 'install', '--package-lock-only', '--ignore-scripts', '--no-audit', '--no-fund',
-                   '--prefix', str((box / 'work' / source).parent)], box, cache, registry)
-        shutil.copy2(box / 'work' / lock, tree / lock)
+                   '--prefix', str((box / 'work' / source).parent)], box, hidden, registry)
+        kill_inside(box)
+        text = read_plain(box / 'work' / lock)
+        (tree / lock).write_text(text)
+        return text
+    except OSError as error:
+        raise RuntimeError(f'{lock} could not be read: {type(error).__name__}') from error
     finally:
+        kill_inside(box)
         shutil.rmtree(box, ignore_errors=True)
 
 
 def verify(tree, sha, command, kinds, cache, hidden, registry=None, network=False, timeout=900):
     """Run one verification argv on an exact commit. Returns (exit code, output)."""
     with workspace(tree, sha) as box:
-        entries, readable = prepare(kinds, box, cache, registry)
+        entries, readable = prepare(kinds, box, cache, hidden, registry)
         code, out, err = execute(command, box / 'work', box, readable, hidden, network, timeout, registry=registry,
                                  env={'PATH': os.pathsep.join([*entries, os.environ['PATH']])} if entries else None)
         return code, out + err

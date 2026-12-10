@@ -22,6 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 MAX_ATTEMPTS = 3       # rejected candidates
 MAX_PROVIDER_ERRORS = 3  # consecutive CLI failures that are not limits
 MAX_CRASHES = 3        # runs that never reported a result
+MAX_LIMITS = 12          # consecutive limits of one provider without a single answer
 CHECKS = {0: ('tests', 'live_codex_implements', 'live_claude_implements', 'live_codex_reviews', 'live_claude_reviews')}
 COMPLETED = 'docs/agent/completed.json'
 
@@ -102,6 +103,9 @@ def provider_limited(db, error):
     wait = min(max(wait + 60, 120), MAX_WAIT)
     db.execute('UPDATE providers SET until=?,strikes=strikes+1 WHERE name=?', (time.time() + wait, error.provider))
     record(db, f'{error.provider} is limited for {round(wait / 60)} minutes')
+    if row['strikes'] + 1 >= MAX_LIMITS:
+        block(db, f'{error.provider} reported a limit {MAX_LIMITS} times in a row')
+        db.execute('UPDATE providers SET strikes=0 WHERE name=?', (error.provider,))
 
 
 def available(db):
@@ -176,7 +180,7 @@ def tick(db, state):
         with db:
             provider_limited(db, error)
         return True
-    except (RuntimeError, OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
+    except Exception as error:  # every failure must spend a budget, whatever its type
         with db:
             record(db, f'Late cross-review failed: {type(error).__name__}: {str(error)[:240]}')
             db.execute('UPDATE owed SET errors=errors+1')
@@ -213,7 +217,7 @@ def tick(db, state):
         with db:
             provider_limited(db, error)
         return True
-    except (worker.Candidate, RuntimeError, OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
+    except Exception as error:  # every failure must spend a budget, whatever its type
         # Only a rejected candidate spends the repair budget. Both budgets are finite.
         column, budget = ('attempt', MAX_ATTEMPTS) if isinstance(error, worker.Candidate) else ('errors', MAX_PROVIDER_ERRORS)
         used = job['attempt'] if column == 'attempt' else job['errors'] + 1
@@ -257,30 +261,30 @@ def verify(n, state):
     """Run the milestone checks now and write evidence for the owner to commit."""
     if git('status', '--porcelain'):
         raise ValueError('Commit all work before collecting evidence')
+    head = git('rev-parse', 'HEAD')
     def check(command):
         begin = time.time()
         code, out, err = processes.run(command, ROOT, timeout=5400, env=dict(os.environ))
         print(out[-3000:] + err[-3000:])
-        return dict(result='pass' if not code else 'fail', command=' '.join(command), seconds=round(time.time() - begin),
-                    revision=git('rev-parse', 'HEAD'))
+        return dict(result='pass' if not code else 'fail', command=' '.join(command), seconds=round(time.time() - begin), revision=head)
     if n == 0:
-        evidence.store(ROOT, 0, checks=dict(tests=check(['./lab', 'test'])))
-        code, out, err = processes.run([sys.executable, 'scripts/live_smoke.py'], ROOT, timeout=5400)
+        evidence.store(ROOT, 0, head, checks=dict(tests=check(['./lab', 'test'])))
+        code, out, err = processes.run([sys.executable, 'automation/live_smoke.py'], ROOT, timeout=5400)
         print(out + err)
-        live = {k: dict(result=v, command='scripts/live_smoke.py', revision=git('rev-parse', 'HEAD'))
+        live = {k: dict(result=v, command='automation/live_smoke.py', revision=head)
                 for k, v in re.findall(r'^RESULT (live_\w+) (pass|fail|unavailable)', out, re.M)}
         for name, row in live.items():
             if row['result'] == 'unavailable':
                 row['provider'] = next(p for p in PROVIDERS if p in name)
-        data = evidence.store(ROOT, 0, checks=live)
+        data = evidence.store(ROOT, 0, head, checks=live)
     else:
         # This script and its tests are agent-writable, so they get the same confinement as a candidate.
         # They need the public API and the engine, so the internet is available to them.
         begin, command = time.time(), ['sh', 'scripts/verify-milestone', str(n)]
-        code, output = sandbox.verify(ROOT, 'HEAD', command, ['python', 'npm'], state / 'cache', [ROOT, state], network=True, timeout=5400)
+        code, output = sandbox.verify(ROOT, head, command, ['python', 'npm'], state / 'cache', [ROOT, state], network=True, timeout=5400)
         print(output[-6000:])
-        data = evidence.store(ROOT, n, checks=dict(milestone=dict(
-            result='fail' if code else 'pass', command=' '.join(command), seconds=round(time.time() - begin), revision=git('rev-parse', 'HEAD'))))
+        data = evidence.store(ROOT, n, head, checks=dict(milestone=dict(
+            result='fail' if code else 'pass', command=' '.join(command), seconds=round(time.time() - begin), revision=head)))
     print(json.dumps(data, indent=2))
     if any(row['result'] == 'fail' for row in data['checks'].values()):
         raise ValueError('Checks did not pass')
@@ -292,7 +296,7 @@ def release_review(db, state, n, provider):
         raise ValueError('Commit all work before requesting a review')
     if provider not in PROVIDERS:
         raise ValueError('Name the reviewer: codex or claude')
-    scope = ('the development coordinator in automation/, tests/automation/, scripts/launch_agent.py and lab'
+    scope = ('the development coordinator in automation/, tests/automation/, automation/launch_agent.py and lab'
              if n == 0 else f'milestone {n} of CHESS_POSITION_LAB_MASTER_SPEC.md')
     directory = state / 'workers' / f'release-{n}'
     directory.mkdir(parents=True, exist_ok=True)
@@ -304,7 +308,7 @@ def release_review(db, state, n, provider):
         with db:
             provider_limited(db, error)
         raise ValueError(str(error)) from error
-    evidence.store(ROOT, n, reviews={provider: dict(answer, revision=head)})
+    evidence.store(ROOT, n, head, reviews={provider: dict(answer, revision=head)})
     print(json.dumps(answer, indent=2))
 
 
@@ -335,8 +339,6 @@ def main():
             db.execute("UPDATE scheduler SET mode=? WHERE mode IN ('ready','paused','stopped','quota')", ('paused' if action == 'pause' else 'stopped',))
             record(db, action + ' requested. The current stage finishes first')
         return
-    if action == 'verify':
-        return verify(milestone(args.target), state)
     with (state / 'runner.lock').open('a') as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -385,6 +387,8 @@ def run_locked(db, state, action, args):
                 db.execute("UPDATE scheduler SET mode='paused'")
             record(db, f"Owner {action} M{n} at {git('rev-parse', 'HEAD')}")
         return
+    if action == 'verify':
+        return verify(milestone(args.target), state)
     if action == 'review':
         return release_review(db, state, milestone(args.target), args.by)
     if action == 'discard':

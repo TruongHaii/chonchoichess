@@ -8,17 +8,17 @@ import unittest
 
 from support import Project
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'scripts'))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'automation'))
 import launch_agent
 
 
 class ServiceTest(Project):
     def agent(self, operation):
-        return subprocess.run([sys.executable, 'scripts/launch_agent.py', operation], cwd=self.root, env=self.env, capture_output=True, text=True)
+        return subprocess.run([sys.executable, 'automation/launch_agent.py', operation], cwd=self.root, env=self.env, capture_output=True, text=True)
 
     def test_configuration_runs_only_the_service_tick(self):
         self.make()
-        config = plistlib.loads(subprocess.check_output([sys.executable, 'scripts/launch_agent.py', 'print'], cwd=self.root, env=self.env))
+        config = plistlib.loads(subprocess.check_output([sys.executable, 'automation/launch_agent.py', 'print'], cwd=self.root, env=self.env))
         self.assertEqual(config['ProgramArguments'], [str(self.root / 'lab'), 'service'])
         self.assertEqual(set(config['EnvironmentVariables']), {'PATH'})
         self.assertTrue(config['StandardErrorPath'].endswith('chess-lab/service.log'))

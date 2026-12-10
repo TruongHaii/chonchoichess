@@ -1,5 +1,6 @@
 """Inspect local CLI capabilities without storing provider responses."""
 import json
+import platform
 import shutil
 import subprocess
 
@@ -10,10 +11,12 @@ def output(*command):
 
 
 def check():
+    if platform.system() != 'Darwin':
+        print('Note: agent-written code is sandboxed on macOS only. Task verification is disabled here.')
     for name, args, flags in (
         ("git", ["worktree", "-h"], ["add"]),
-        ("codex", ["exec", "--help"], ["--ephemeral", "--ignore-user-config", "--sandbox"]),
-        ("claude", ["--help"], ["--restricted", "--strict-mcp-config", "--permission-mode"]),
+        ("codex", ["exec", "--help"], ["--ephemeral", "--ignore-user-config", "--sandbox", "--output-schema", "--json"]),
+        ("claude", ["--help"], ["--restricted", "--strict-mcp-config", "--permission-mode", "--json-schema", "--tools"]),
     ):
         if not shutil.which(name):
             raise ValueError(f"Missing command: {name}")
@@ -28,3 +31,10 @@ def check():
     account = json.loads(status) if not code else {}
     if account.get("authMethod") != "claude.ai" or account.get("apiProvider") != "firstParty":
         raise ValueError("Claude requires first-party subscription login")
+
+
+if __name__ == '__main__':
+    try:
+        check()
+    except ValueError as error:
+        raise SystemExit(str(error))

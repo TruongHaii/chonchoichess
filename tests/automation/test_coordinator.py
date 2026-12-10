@@ -58,6 +58,12 @@ class FlowTest(Project):
         self.behave("reply = 'nonsense'")
 
     def test_provider_errors_are_bounded(self):
+        self.make(behave="reply = edit(src__answer='1') if role == 'implement' else json.dumps(dict(verdict='FAIL', findings=[dict(line=1)]))")
+        self.lab('start')
+        self.assertEqual(self.calls(), ['codex implement'] + ['claude review'] * 3)
+        self.assertEqual(self.status()['mode'], 'blocked')
+
+    def test_unusable_implementations_are_bounded(self):
         self.make(behave="reply = 'nonsense'")
         self.lab('start')
         self.assertEqual(len(self.calls()), 3)
@@ -276,7 +282,8 @@ class OperatorTest(Project):
     def test_setup_is_explicit_and_branch_can_change(self):
         self.make(approve=False)
         self.git('branch', 'm1/integration')
-        self.lab('setup', '--branch', 'm1/integration')
+        (self.root / 'automation/preflight.py').write_text('')  # the fake CLIs have no help text
+        subprocess.run(['./lab', 'setup', '--branch', 'm1/integration'], cwd=self.root, env=self.env, check=True, capture_output=True)
         self.assertEqual(self.status()['branch'], 'm1/integration')
         self.lab('setup', '--branch', 'missing', ok=False)
 
@@ -311,6 +318,12 @@ class GateTest(Project):
         path.write_text(path.read_text() + '\n# changed after testing\n')
         self.commit('change the worker')
         self.assertIn('different code', self.lab('approve', '0', say='APPROVE M0', ok=False).stderr)
+
+    def test_results_are_not_stored_for_a_branch_that_moved(self):
+        self.make(approve=False, behave="subprocess.run(['git', 'commit', '-q', '--allow-empty', '-m', 'moved'], cwd=%r); reply = PASS")
+        self.behave((self.bin / 'behave.py').read_text() % str(self.root))
+        self.assertIn('branch moved', self.lab('review', '0', '--by', 'claude', ok=False).stderr)
+        self.assertFalse((self.root / 'docs/agent/evidence/m0.json').exists())
 
     def test_unreviewed_commit_after_the_last_task_closes_the_gate(self):
         self.make()
