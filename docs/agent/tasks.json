@@ -1,0 +1,629 @@
+[
+  {
+    "id": "M1-CONTRACT",
+    "milestone": 1,
+    "dependencies": [],
+    "owner": "codex",
+    "scope": [
+      "contracts",
+      "apps/api",
+      "scripts",
+      "docs/licenses",
+      ".env.example"
+    ],
+    "acceptance": "Freeze v1 schemas and examples for health, errors, pagination, game, saved moves, analysis and SSE (sections 4.2–4.4). Pin compatible backend dependencies, test generation against the checked-in contract and document license provenance.",
+    "verify": [
+      "python3",
+      "-m",
+      "pytest",
+      "-q",
+      "apps/api/tests/integration/test_contract.py"
+    ]
+  },
+  {
+    "id": "M1-STORAGE",
+    "milestone": 1,
+    "dependencies": [
+      "M1-CONTRACT"
+    ],
+    "owner": "codex",
+    "scope": [
+      "apps/api/app/db",
+      "apps/api/app/settings",
+      "apps/api/app/routes",
+      "apps/api/app/schemas",
+      "apps/api/tests",
+      "docs/analysis"
+    ],
+    "acceptance": "Migrate a fresh and existing SQLite DB transactionally, preserve UTC, player/game uniqueness, bookmarks and run versions. Test rollback, export, deletion, backup/restore and loopback origin restrictions.",
+    "verify": [
+      "python3",
+      "-m",
+      "pytest",
+      "-q",
+      "apps/api/tests/integration/test_storage.py"
+    ]
+  },
+  {
+    "id": "M1-IMPORT",
+    "milestone": 1,
+    "dependencies": [
+      "M1-STORAGE"
+    ],
+    "owner": "codex",
+    "scope": [
+      "apps/api/app/services",
+      "apps/api/app/routes",
+      "apps/api/app/schemas",
+      "apps/api/app/db",
+      "apps/api/tests",
+      "docs/analysis"
+    ],
+    "acceptance": "Fetch only allowlisted public completed standard archives serially. Test 304, retry limits, 429, empty, offline, duplicate player associations and stable pagination. Limit PGN size/plies, reject unfinished or illegal input, preserve FEN, clocks, result and side.",
+    "verify": [
+      "python3",
+      "-m",
+      "pytest",
+      "-q",
+      "apps/api/tests/integration/test_import.py"
+    ]
+  },
+  {
+    "id": "M1-WORKSPACE",
+    "milestone": 1,
+    "dependencies": [
+      "M1-CONTRACT"
+    ],
+    "owner": "claude",
+    "scope": [
+      "apps/web",
+      "tests/e2e"
+    ],
+    "acceptance": "Pin frontend packages and board asset licenses. Implement VI/EN entry, accessible three-panel shell, public profile switching, completed history, PGN import, all loading/error/empty states and mobile drawer as specified in section 2.",
+    "verify": [
+      "npm",
+      "--prefix",
+      "apps/web",
+      "run",
+      "test",
+      "--",
+      "--run",
+      "tests/workspace.test.tsx"
+    ]
+  },
+  {
+    "id": "M1-BOARD",
+    "milestone": 1,
+    "dependencies": [
+      "M1-WORKSPACE",
+      "M1-IMPORT"
+    ],
+    "owner": "claude",
+    "scope": [
+      "apps/web",
+      "tests/e2e"
+    ],
+    "acceptance": "Check legal replay against golden FEN/SAN including black starts, castling, ep, underpromotion and draw. Keyboard, autoplay, flip, URL ply, clocks, copy and independent variation cursor agree.",
+    "verify": [
+      "npm",
+      "--prefix",
+      "apps/web",
+      "run",
+      "test",
+      "--",
+      "--run",
+      "tests/board.test.tsx"
+    ]
+  },
+  {
+    "id": "M1-ENGINE",
+    "milestone": 1,
+    "dependencies": [
+      "M1-IMPORT"
+    ],
+    "owner": "codex",
+    "scope": [
+      "apps/api/app/analysis",
+      "apps/api/app/services",
+      "apps/api/app/schemas",
+      "apps/api/app/routes",
+      "apps/api/app/db",
+      "apps/api/tests",
+      "docs/analysis"
+    ],
+    "acceptance": "Bound real native Stockfish jobs by threads, queue and time. Verify root same-budget played/best and legal PV, typed White POV, mate, N+1 positions, cancellation, timeout, cache identity, partial restart and reconnectable SSE.",
+    "verify": [
+      "python3",
+      "-m",
+      "pytest",
+      "-q",
+      "apps/api/tests/integration/test_engine.py"
+    ]
+  },
+  {
+    "id": "M1-SCORING",
+    "milestone": 1,
+    "dependencies": [
+      "M1-ENGINE"
+    ],
+    "owner": "codex",
+    "scope": [
+      "apps/api/app/analysis",
+      "apps/api/tests",
+      "docs/analysis"
+    ],
+    "acceptance": "Implement sections 5.3–5.5 including ten ordered categories and evidence downgrades, ACPL, accuracy aggregates, opening transpositions, phase monotonicity and calibration availability. Test threshold edges, symmetry, missing scores, tactical exceptions and counters.",
+    "verify": [
+      "python3",
+      "-m",
+      "pytest",
+      "-q",
+      "apps/api/tests/unit/test_scoring.py"
+    ]
+  },
+  {
+    "id": "M1-REVIEW",
+    "milestone": 1,
+    "dependencies": [
+      "M1-BOARD",
+      "M1-SCORING"
+    ],
+    "owner": "claude",
+    "scope": [
+      "apps/web",
+      "tests/e2e"
+    ],
+    "acceptance": "Wire actual jobs, cancel and cached snapshots. Board, graph, move table, category filter, phase and legal best-line detail share selected ply. Show coverage, signed mates, provenance and unavailable rating.",
+    "verify": [
+      "npm",
+      "--prefix",
+      "apps/web",
+      "run",
+      "test",
+      "--",
+      "--run",
+      "tests/review.test.tsx"
+    ]
+  },
+  {
+    "id": "M1-QA",
+    "milestone": 1,
+    "dependencies": [
+      "M1-REVIEW"
+    ],
+    "owner": "codex",
+    "scope": [
+      "tests",
+      "scripts",
+      "README.md",
+      "docs/agent",
+      "docs/licenses",
+      "docs/analysis",
+      "contracts/examples",
+      ".github/workflows"
+    ],
+    "acceptance": "Run sections 5.6 and 9: fresh setup, real Chess.com and Stockfish, cold/warm cache, golden PGNs, desktop/mobile keyboard screenshots and restart. Record representative 20/80/160-ply latency and RSS, orphan checks, credits and benchmark baselines. Record revision, versions, pass/fail/skip counts and counterpart review. Owner approval required after integration.",
+    "verify": [
+      "sh",
+      "scripts/verify-milestone",
+      "1"
+    ]
+  },
+  {
+    "id": "M2-DATES",
+    "milestone": 2,
+    "dependencies": [
+      "M1-QA"
+    ],
+    "owner": "codex",
+    "scope": [
+      "apps/api/app/schemas",
+      "apps/api/app/services",
+      "apps/api/app/routes",
+      "apps/api/app/db",
+      "apps/api/tests",
+      "docs/analysis"
+    ],
+    "acceptance": "Version query and calendar contracts per section 6. Convert inclusive IANA local dates to half-open UTC intervals. Test leap day, UTC+7, both Melbourne DST shifts, year edges and unknown dates.",
+    "verify": [
+      "python3",
+      "-m",
+      "pytest",
+      "-q",
+      "apps/api/tests/unit/test_dates.py"
+    ]
+  },
+  {
+    "id": "M2-COVERAGE",
+    "milestone": 2,
+    "dependencies": [
+      "M2-DATES"
+    ],
+    "owner": "codex",
+    "scope": [
+      "apps/api/app/services",
+      "apps/api/app/db",
+      "apps/api/app/routes",
+      "apps/api/app/schemas",
+      "apps/api/tests",
+      "docs/analysis"
+    ],
+    "acceptance": "Fetch only relevant UTC months, keep partial/failed/stale distinct from zero. Calendar counts equal filtered rows across side/outcome/time class/opponent/status. Validate cursor filter/sort identity and dedupe pages.",
+    "verify": [
+      "python3",
+      "-m",
+      "pytest",
+      "-q",
+      "apps/api/tests/integration/test_calendar.py"
+    ]
+  },
+  {
+    "id": "M2-CALENDAR",
+    "milestone": 2,
+    "dependencies": [
+      "M2-COVERAGE"
+    ],
+    "owner": "claude",
+    "scope": [
+      "apps/web",
+      "tests/e2e"
+    ],
+    "acceptance": "Implement keyboard month/range controls, quick filters, counts, coverage, group headers, unknown dates and retries. Persist per-player URL state including outside-filter selection and active jobs.",
+    "verify": [
+      "npm",
+      "--prefix",
+      "apps/web",
+      "run",
+      "test",
+      "--",
+      "--run",
+      "tests/calendar.test.tsx"
+    ]
+  },
+  {
+    "id": "M2-QA",
+    "milestone": 2,
+    "dependencies": [
+      "M2-CALENDAR"
+    ],
+    "owner": "codex",
+    "scope": [
+      "tests",
+      "scripts",
+      "README.md",
+      "docs/agent",
+      "docs/licenses",
+      "docs/analysis",
+      "contracts/examples",
+      ".github/workflows"
+    ],
+    "acceptance": "Run section 6.3 and M1 regressions, prove month-boundary archive requests and combined filters against fixture DB, demonstrate refresh, drawer and unchanged cached analysis. Record revision, versions, pass/fail/skip counts and counterpart review. Owner approval required after integration.",
+    "verify": [
+      "sh",
+      "scripts/verify-milestone",
+      "2"
+    ]
+  },
+  {
+    "id": "M3-REGISTRY",
+    "milestone": 3,
+    "dependencies": [
+      "M2-QA"
+    ],
+    "owner": "codex",
+    "scope": [
+      "apps/api/app/analysis",
+      "apps/api/app/routes",
+      "apps/api/app/schemas",
+      "apps/api/app/db",
+      "apps/api/tests",
+      "docs/analysis"
+    ],
+    "acceptance": "Implement typed plugin metadata, estimates, availability, run/result persistence, version/settings cache keys and cancellation. Register an isolated fixture plugin without editing existing implementations.",
+    "verify": [
+      "python3",
+      "-m",
+      "pytest",
+      "-q",
+      "apps/api/tests/integration/test_registry.py"
+    ]
+  },
+  {
+    "id": "M3-METRICS",
+    "milestone": 3,
+    "dependencies": [
+      "M3-REGISTRY"
+    ],
+    "owner": "codex",
+    "scope": [
+      "apps/api/app/analysis",
+      "apps/api/tests",
+      "docs/analysis"
+    ],
+    "acceptance": "Test cp loss, win chance, accuracy, normalized WDL expected points, candidate-lines and critical moments against typed fixtures including mates, missing WDL and played move outside top K.",
+    "verify": [
+      "python3",
+      "-m",
+      "pytest",
+      "-q",
+      "apps/api/tests/unit/test_metric_tools.py"
+    ]
+  },
+  {
+    "id": "M3-FEATURES",
+    "milestone": 3,
+    "dependencies": [
+      "M3-REGISTRY"
+    ],
+    "owner": "codex",
+    "scope": [
+      "apps/api/app/analysis",
+      "apps/api/tests",
+      "docs/analysis"
+    ],
+    "acceptance": "Verify tactics with defense PVs and positive/negative examples. Implement positional features, opening continuations, phase and endgame evidence. Separate static estimates from verified tactics and exact probes.",
+    "verify": [
+      "python3",
+      "-m",
+      "pytest",
+      "-q",
+      "apps/api/tests/unit/test_position_tools.py"
+    ]
+  },
+  {
+    "id": "M3-HISTORY",
+    "milestone": 3,
+    "dependencies": [
+      "M3-REGISTRY"
+    ],
+    "owner": "codex",
+    "scope": [
+      "apps/api/app/analysis",
+      "apps/api/app/db",
+      "apps/api/tests",
+      "docs/analysis"
+    ],
+    "acceptance": "Derive think time only when clock/increment/delay support it. Test missing clocks and compare player trends to compatible scoped DB samples with displayed selection bias.",
+    "verify": [
+      "python3",
+      "-m",
+      "pytest",
+      "-q",
+      "apps/api/tests/integration/test_history_tools.py"
+    ]
+  },
+  {
+    "id": "M3-ADAPTERS",
+    "milestone": 3,
+    "dependencies": [
+      "M3-REGISTRY"
+    ],
+    "owner": "codex",
+    "scope": [
+      "apps/api/app/analysis",
+      "apps/api/app/settings",
+      "apps/api/tests",
+      "docs/analysis"
+    ],
+    "acceptance": "Provide real LCZero, Maia and Syzygy adapters with configuration, provenance, prerequisites, budgets, legal outputs and unavailable tests. Exercise available installations and record each missing dependency.",
+    "verify": [
+      "python3",
+      "-m",
+      "pytest",
+      "-q",
+      "apps/api/tests/integration/test_optional_adapters.py"
+    ]
+  },
+  {
+    "id": "M3-CALIBRATION",
+    "milestone": 3,
+    "dependencies": [
+      "M3-HISTORY"
+    ],
+    "owner": "codex",
+    "scope": [
+      "apps/api/app/analysis",
+      "apps/api/tests",
+      "docs/analysis"
+    ],
+    "acceptance": "Implement empirical performance-rating workflow using licensed labeled inputs, time and player splits, naive baseline, MAE, uncertainty and out-of-distribution rejection. Supply model card and explicit unavailable state without validation artifact.",
+    "verify": [
+      "python3",
+      "-m",
+      "pytest",
+      "-q",
+      "apps/api/tests/unit/test_calibration.py"
+    ]
+  },
+  {
+    "id": "M3-LAB",
+    "milestone": 3,
+    "dependencies": [
+      "M3-METRICS",
+      "M3-FEATURES",
+      "M3-HISTORY",
+      "M3-ADAPTERS",
+      "M3-CALIBRATION"
+    ],
+    "owner": "claude",
+    "scope": [
+      "apps/web",
+      "tests/e2e"
+    ],
+    "acceptance": "Render all section 7.2 tools, methods, cost and limitations; compare preserved real runs, replay PVs/overlays, exercise actual preset budgets and cancellation with no paid P0 dependency.",
+    "verify": [
+      "npm",
+      "--prefix",
+      "apps/web",
+      "run",
+      "test",
+      "--",
+      "--run",
+      "tests/lab.test.tsx"
+    ]
+  },
+  {
+    "id": "M3-QA",
+    "milestone": 3,
+    "dependencies": [
+      "M3-LAB"
+    ],
+    "owner": "codex",
+    "scope": [
+      "tests",
+      "scripts",
+      "README.md",
+      "docs/agent",
+      "docs/licenses",
+      "docs/analysis",
+      "contracts/examples",
+      ".github/workflows"
+    ],
+    "acceptance": "Run section 7.6, verify every P0 tool on relevant inputs, run installed optional integrations separately, document each unavailable dependency with setup and test paths, run M1/M2 suites. Record revision, versions, pass/fail/skip counts and counterpart review. Owner approval required after integration.",
+    "verify": [
+      "sh",
+      "scripts/verify-milestone",
+      "3"
+    ]
+  },
+  {
+    "id": "M4-CONTEXT",
+    "milestone": 4,
+    "dependencies": [
+      "M3-QA"
+    ],
+    "owner": "codex",
+    "scope": [
+      "apps/api/app/coach",
+      "apps/api/app/schemas",
+      "apps/api/app/routes",
+      "apps/api/app/db",
+      "apps/api/tests",
+      "docs/analysis"
+    ],
+    "acceptance": "Build bounded per-game/run/ply evidence packets with FEN, legal moves, score POV, PV, provenance, clocks, phase and tools. Reject stale or cross-player/game/run references.",
+    "verify": [
+      "python3",
+      "-m",
+      "pytest",
+      "-q",
+      "apps/api/tests/unit/test_coach_context.py"
+    ]
+  },
+  {
+    "id": "M4-PROVIDER",
+    "milestone": 4,
+    "dependencies": [
+      "M4-CONTEXT"
+    ],
+    "owner": "codex",
+    "scope": [
+      "apps/api/app/coach",
+      "apps/api/app/settings",
+      "apps/api/tests",
+      "docs/analysis"
+    ],
+    "acceptance": "Implement deterministic bilingual fallback plus local model adapter, consent for optional providers, validated timeouts, limits, cancellation and privacy. Keep secrets out of logs, client and exports.",
+    "verify": [
+      "python3",
+      "-m",
+      "pytest",
+      "-q",
+      "apps/api/tests/integration/test_coach_provider.py"
+    ]
+  },
+  {
+    "id": "M4-VALIDATE",
+    "milestone": 4,
+    "dependencies": [
+      "M4-PROVIDER"
+    ],
+    "owner": "codex",
+    "scope": [
+      "apps/api/app/coach",
+      "apps/api/app/schemas",
+      "apps/api/app/routes",
+      "apps/api/tests",
+      "docs/analysis"
+    ],
+    "acceptance": "Validate section 8.4 response schema and each legal line, score, side, mate and evidence ID. Handle prompt injection, unknown assertions and invalid JSON with bounded correction then grounded fallback.",
+    "verify": [
+      "python3",
+      "-m",
+      "pytest",
+      "-q",
+      "apps/api/tests/unit/test_coach_validation.py"
+    ]
+  },
+  {
+    "id": "M4-TRAINING",
+    "milestone": 4,
+    "dependencies": [
+      "M4-VALIDATE"
+    ],
+    "owner": "codex",
+    "scope": [
+      "apps/api/app/coach",
+      "apps/api/app/db",
+      "apps/api/app/services",
+      "apps/api/app/routes",
+      "apps/api/tests",
+      "docs/analysis"
+    ],
+    "acceptance": "Persist scoped threads, study plans and training items from real reviewed games. Test clearing history, accepted alternate lines, sample sizes, reveal gating and persistence.",
+    "verify": [
+      "python3",
+      "-m",
+      "pytest",
+      "-q",
+      "apps/api/tests/integration/test_training.py"
+    ]
+  },
+  {
+    "id": "M4-COACH",
+    "milestone": 4,
+    "dependencies": [
+      "M4-TRAINING"
+    ],
+    "owner": "claude",
+    "scope": [
+      "apps/web",
+      "tests/e2e"
+    ],
+    "acceptance": "Implement localized explanation/chat, level, move/game scopes, verified line replay, practice with hints/reveal and personal study plan. Discard stale responses when switching ply/run.",
+    "verify": [
+      "npm",
+      "--prefix",
+      "apps/web",
+      "run",
+      "test",
+      "--",
+      "--run",
+      "tests/coach.test.tsx"
+    ]
+  },
+  {
+    "id": "M4-QA",
+    "milestone": 4,
+    "dependencies": [
+      "M4-COACH"
+    ],
+    "owner": "codex",
+    "scope": [
+      "tests",
+      "scripts",
+      "README.md",
+      "docs/agent",
+      "docs/licenses",
+      "docs/analysis",
+      "contracts/examples",
+      ".github/workflows"
+    ],
+    "acceptance": "Run section 8.5, real local LLM in VI/EN, rubric for at least ten questions, invalid-answer recovery and fallback; complete section 11 fresh install to post-restart walkthrough, all prior regressions and release evidence. Record revision, versions, pass/fail/skip counts and counterpart review. Owner approval required after integration.",
+    "verify": [
+      "sh",
+      "scripts/verify-milestone",
+      "4"
+    ]
+  }
+]
