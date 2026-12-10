@@ -21,7 +21,7 @@ esac
 CLAUDE = """#!/bin/sh
 case "$1 $2" in
   "--help ") echo "--restricted --strict-mcp-config --permission-mode --json-schema --tools" ;;
-  "auth status") echo '{"authMethod": "claude.ai", "apiProvider": "firstParty"}' ;;
+  "auth status") echo '{"loggedIn": true, "authMethod": "claude.ai", "apiProvider": "firstParty"}' ;;
   *) echo "claude 0" ;;
 esac
 """
@@ -65,6 +65,7 @@ class PreflightTest(unittest.TestCase):
         self.refused('ChatGPT login', codex=self.change(CODEX, 'using ChatGPT', 'using an API key'))
         self.refused('subscription login', claude=self.change(CLAUDE, 'claude.ai', 'apiKey'))
         self.refused('subscription login', claude=self.change(CLAUDE, 'firstParty', 'bedrock'))
+        self.refused('subscription login', claude=self.change(CLAUDE, 'true', 'false'))
         self.refused('subscription login', claude=self.change(CLAUDE, "echo '{", "exit 1; echo '{"))
 
     @unittest.skipUnless(sandbox.supported(), 'macOS sandbox')

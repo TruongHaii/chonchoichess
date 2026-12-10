@@ -37,7 +37,7 @@ def check():
         raise ValueError("Codex requires ChatGPT login")
     code, status = output("claude", "auth", "status")
     account = json.loads(status) if not code else {}
-    if account.get("authMethod") != "claude.ai" or account.get("apiProvider") != "firstParty":
+    if not account.get("loggedIn") or account.get("authMethod") != "claude.ai" or account.get("apiProvider") != "firstParty":
         raise ValueError("Claude requires first-party subscription login")
 
 

@@ -42,6 +42,13 @@ def store(root, milestone, revision, **changes):
     return data
 
 
+def same_code(root, revision):
+    try:
+        return bool(revision) and digest(root, revision) == digest(root)
+    except subprocess.CalledProcessError:
+        return False
+
+
 def problems(root, milestone, required):
     """(blocking problems, providers whose review is missing)."""
     data = load(root, milestone)
@@ -49,10 +56,19 @@ def problems(root, milestone, required):
         return [f'no committed evidence for M{milestone}. Run: ./lab verify {milestone}'], []
     if data.get('digest') != digest(root):
         return [f'M{milestone} evidence is for different code. Run: ./lab verify {milestone}'], []
-    found = [f'check {name} is {data["checks"].get(name, {}).get("result", "missing")}' for name in required
-             if data['checks'].get(name, {}).get('result') not in ('pass', 'unavailable')]
+    found = []
+    for name in required:
+        row = data['checks'].get(name, {})
+        # Only a provider check can be unavailable. Everything else has to pass with exit status 0.
+        if row.get('result') not in (('pass', 'unavailable') if name.startswith('live_') else ('pass',)):
+            found.append(f'check {name} is {row.get("result", "missing")}')
+        elif row.get('exit') != 0:
+            found.append(f'check {name} has exit status {row.get("exit")}')
+        elif not same_code(root, row.get('revision')):
+            found.append(f'check {name} ran on different code')
     reviews = data.get('reviews', {})
     found += [f'{name} review: {row["verdict"]}' for name, row in reviews.items() if row['verdict'] != 'PASS']
+    found += [f'{name} review is for different code' for name, row in reviews.items() if not same_code(root, row.get('revision'))]
     missing = [name for name in ('codex', 'claude') if name not in reviews]
     if len(missing) == 2:
         found.append('no independent review of this code')

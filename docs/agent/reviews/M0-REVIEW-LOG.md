@@ -18,6 +18,8 @@ The first review is in `M0-REVIEW.md`. Later rounds reviewed the whole coordinat
 | 10, Codex | `2d30a95` | FAIL, 10 | Tests touching real preferences, launchd and Git variables, owed reviews dropped at approval, work off the approved revision, requirements missing from the evidence |
 | 11 | `7603488` | FAIL, 4 | Gate ignored reopened earlier tasks, owed reviews after M4, findings lost after failed tests or a discard |
 | 11, Codex | `7603488` | FAIL, 7 | Git hooks, incomplete digest and evidence rows, keys passed to preflight, gate ignoring reopened tasks, two tests touching owner state |
+| 12 | `315fb5b` | PASS | None |
+| 12, Codex | `315fb5b` | FAIL, 9 | Evidence rows not checked one by one, checks run from an editable checkout, restored evidence, raw diagnostics, Node directly under home, reused PID in the watcher, login flag |
 
 ## Refuted
 
@@ -25,4 +27,4 @@ Round 8 suspected that sandboxed code could hard-link or clone a hidden file int
 
 ## Accepted
 
-`test_real_service_completes_a_task_and_uninstalls` loads a real job into the owner's login session, and killing it midway can leave that job behind (round 9 and Codex round 11). It is the only check of a real launchd service. No gate runs it, it needs `LAB_TEST_LAUNCHD=1` typed by the owner, its label is random, and the README says how to remove a leftover.
+`test_real_service_completes_a_task_and_uninstalls` loads a real job into the owner's login session, and killing it midway can leave that job behind (round 9, Codex rounds 10 to 12). It is the only check of a real launchd service. No gate runs it, it needs `LAB_TEST_LAUNCHD=1` typed by the owner, its label is random, and the README says how to remove a leftover.

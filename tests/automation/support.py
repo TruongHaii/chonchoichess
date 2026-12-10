@@ -90,14 +90,14 @@ class Project(unittest.TestCase):
         self.git('commit', '-q', '--allow-empty', '-m', message)
 
     def evidence(self, n, reviews=('codex', 'claude'), checks=None):
-        code = ('import sys; sys.path.insert(0,"automation"); import control, evidence; '
-                'names=control.required(%d); evidence.store(control.ROOT, %d, control.git("rev-parse", "HEAD"), checks={k: dict(result="pass") for k in names}, '
-                'reviews={k: dict(verdict="PASS", findings=[]) for k in %r})' % (n, n, tuple(reviews)))
+        code = ('import sys; sys.path.insert(0,"automation"); import control, evidence; head=control.git("rev-parse", "HEAD"); '
+                'names=control.required(%d); evidence.store(control.ROOT, %d, head, checks={k: dict(result="pass", exit=0, revision=head) for k in names}, '
+                'reviews={k: dict(verdict="PASS", findings=[], revision=head) for k in %r})' % (n, n, tuple(reviews)))
         subprocess.run([sys.executable, '-c', code], cwd=self.root, env=self.env, check=True)
         for name, row in (checks or {}).items():
             path = self.root / f'docs/agent/evidence/m{n}.json'
             data = json.loads(path.read_text())
-            data['checks'][name] = row
+            data['checks'][name].update(row)
             path.write_text(json.dumps(data))
         self.commit(f'evidence {n}')
 

@@ -76,11 +76,10 @@ class Watch(threading.Thread):
 
     def sample(self):
         rows = _table()
-        if rows.get(self.pid, (0, 0, self.start_time))[2] != self.start_time:
-            del rows[self.pid]
+        reused = rows.get(self.pid, (0, 0, self.start_time))[2] != self.start_time
         # A recorded PID counts only while its start time matches, so a reused PID is never touched.
         known = [p for p, start in self.seen.items() if p in rows and rows[p][2] == start]
-        found = {p: rows[p][2] for p in family(rows, self.pid, known) if p in rows and p != os.getpid()}
+        found = {p: rows[p][2] for p in family(rows, None if reused else self.pid, known) if p in rows and p != os.getpid()}
         if not found.items() <= self.seen.items():
             self.seen.update(found)
             self.changed(self.seen)

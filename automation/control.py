@@ -269,6 +269,9 @@ def gate(db, n):
         open_tasks = [t['id'] for t in tasks() if t['milestone'] <= n and t['id'] not in s['completed']]  # late reviews reopen earlier ones
         if open_tasks:
             raise ValueError(f'Open tasks: {", ".join(open_tasks)}')
+    # Restoring an older evidence file does not undo a later run of the same code that failed or never ended.
+    if (pending := unproven(n)).exists() and pending.read_text() == evidence.digest(ROOT):
+        raise ValueError(f'Gate closed: the last verification of this code did not pass. Run: ./lab verify {n}')
     found, missing = evidence.problems(ROOT, n, required(n))
     if found:
         raise ValueError('Gate closed: ' + '; '.join(found))
@@ -283,44 +286,63 @@ def outcome(code, output, **details):
                 output=processes.end(output.strip(), 1500), **details)
 
 
+def unproven(n):
+    return state_dir() / f'unproven-m{n}'
+
+
 def verify(n, state):
     """Run the milestone checks now and write evidence for the owner to commit."""
     if git('status', '--porcelain'):
         raise ValueError('Commit all work before collecting evidence')
     head = git('rev-parse', 'HEAD')
     registry = processes.Registry(state / 'child.json')
+    unproven(n).write_text(evidence.digest(ROOT))
     # Every check fails until it reports. A timeout, crash or kill cannot leave an earlier pass behind.
     evidence.store(ROOT, n, head, checks={name: dict(result='fail', reason='did not finish', revision=head)
                                           for name in required(n)})
+    # A separate checkout of the commit: edits made here during the run cannot change what is tested.
+    tree = state / 'workers' / f'release-{n}' / ('review-' + os.urandom(5).hex())
+    tree.parent.mkdir(parents=True, exist_ok=True)
+    git('worktree', 'add', '--detach', str(tree), head)
+    try:
+        data = collect(n, state, head, tree, registry)
+    finally:
+        processes.run(['git', 'worktree', 'remove', '--force', str(tree)], ROOT)
+    print(json.dumps(data, indent=2))
+    if any(row['result'] == 'fail' for row in data['checks'].values()):
+        raise ValueError('Checks did not pass')
+    unproven(n).unlink()
+
+
+def collect(n, state, head, tree, registry):
     def check(command):
         begin = time.time()
-        code, out, err = processes.run(command, ROOT, timeout=5400, env={**os.environ, 'LAB_TEST_NETWORK': '1', 'LAB_TEST_LAUNCHD': '0'}, registry=registry)
-        print(out[-3000:] + err[-3000:])
+        code, out, err = processes.run(command, tree, timeout=5400, env={**os.environ, 'LAB_TEST_NETWORK': '1', 'LAB_TEST_LAUNCHD': '0'}, registry=registry)
+        print(processes.end(worker.redact(out + err), 6000))
         return outcome(code, out + err, command=' '.join(command), seconds=round(time.time() - begin), revision=head)
     evidence.store(ROOT, n, head, checks=dict(tests=check(['./lab', 'test'])))
     if n == 0:
-        code, out, err = processes.run([sys.executable, 'automation/live_smoke.py'], ROOT, timeout=5400, registry=registry)
-        print(out + err)
+        code, out, err = processes.run([sys.executable, 'automation/live_smoke.py'], tree, timeout=5400, registry=registry)
+        print(worker.redact(out + err))
         names = [name for name in CHECKS[0] if name.startswith('live_')]
         found = dict(re.findall(r'^RESULT (live_\w+) (pass|fail|unavailable)', out, re.M))
         # A crashed or incomplete run fails every check it did not report.
-        live = {k: {**outcome(code, out + err, command='automation/live_smoke.py', revision=head),
+        # Only the result lines are kept. Provider diagnostics can quote prompts and do not belong in Git.
+        kept = '\n'.join(re.findall(r'^RESULT .*', out, re.M))
+        live = {k: {**outcome(code, kept, command='automation/live_smoke.py', revision=head),
                     'result': 'fail' if code else found.get(k, 'fail')} for k in names}
         for name, row in live.items():
             if row['result'] == 'unavailable':
                 row['provider'] = next(p for p in PROVIDERS if p in name)
-        data = evidence.store(ROOT, 0, head, checks=live)
+        return evidence.store(ROOT, 0, head, checks=live)
     else:
         # This script and its tests are agent-writable, so they get the same confinement as a candidate.
         # They need the public API and the engine, so the internet is available to them.
         begin, command = time.time(), ['sh', 'scripts/verify-milestone', str(n)]
         code, output = sandbox.verify(ROOT, head, command, ['python', 'npm'], state / 'cache', [ROOT, state], registry=registry, network=True, timeout=5400)
-        print(output[-6000:])
-        data = evidence.store(ROOT, n, head, checks=dict(milestone=outcome(
+        print(processes.end(worker.redact(output), 6000))
+        return evidence.store(ROOT, n, head, checks=dict(milestone=outcome(
             code, output, command=' '.join(command), seconds=round(time.time() - begin), revision=head)))
-    print(json.dumps(data, indent=2))
-    if any(row['result'] == 'fail' for row in data['checks'].values()):
-        raise ValueError('Checks did not pass')
 
 
 def release_review(db, state, n, provider):
@@ -336,7 +358,8 @@ def release_review(db, state, n, provider):
     head = git('rev-parse', 'HEAD')
     try:
         answer = worker.review(ROOT, directory, head, head, f'This is a release review of {scope}. Read that code directly. '
-                               'The diff is empty by design. Previous findings are in docs/agent/reviews.', provider, processes.Registry(state / 'child.json'))
+                               'The diff is empty by design. Previous findings are in docs/agent/reviews. Findings recorded there as refuted or '
+                               'accepted were decided with evidence: raise one again only if that reasoning is wrong, and say why.', provider, processes.Registry(state / 'child.json'))
     except Quota as error:
         with db:
             provider_limited(db, error)

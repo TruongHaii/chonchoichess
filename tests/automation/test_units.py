@@ -11,6 +11,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 
 from support import SOURCE  # noqa: F401  (adds automation/ to the path)
 import processes
@@ -128,7 +129,11 @@ class SandboxTest(unittest.TestCase):
 
     def test_filesystem(self):
         self.assertEqual(self.run_code("open('a','w').write('x'); open('/dev/null','w').write('x')")[0], 0)
-        self.denied(f"import os; os.listdir({str(Path.home())!r})")
+        home = Path(tempfile.mkdtemp()).resolve()  # stands in for the owner's
+        (home / 'decoy').write_text('s')
+        with mock.patch.dict(os.environ, HOME=str(home)):
+            self.denied(f"import os; os.listdir({str(home)!r})")
+            self.denied(f"open({str(home / 'decoy')!r}).read()")
         outside = Path(tempfile.mkdtemp()).resolve()
         (outside / 'state').write_text('s')
         self.denied(f"open({str(outside / 'state')!r}, 'a')")
@@ -204,7 +209,6 @@ print('status', status, b'dummy-value' in buffer.raw)'''
     def test_owner_preferences_are_out_of_reach(self):
         """Only reads the store. Writes are checked in the profile, since a failed test must not change it."""
         read = ['/usr/bin/defaults', 'read', 'NSGlobalDomain']
-        self.assertEqual(subprocess.run(read, capture_output=True).returncode, 0)
         status, output = sandbox.execute(read, self.box / 'work', self.box)[:2]
         self.assertTrue(status or not output.strip(), 'preferences were readable')
         self.assertIn('(deny user-preference-write)', sandbox.profile([self.box]))
@@ -242,6 +246,21 @@ print('status', services.LSOpenCFURLRef(make(None, path, len(path), False), None
         self.assertIn('PermissionError', output)
         self.assertNotEqual(status, 0)
         self.assertFalse((outside / 'escape').exists())
+
+
+class RuntimeRootTest(unittest.TestCase):
+    def test_interpreter_under_home_does_not_open_home(self):
+        with tempfile.TemporaryDirectory() as temp:
+            home = Path(temp).resolve() / 'home'
+            for folder, opened in (('bin', False), ('.nvm/v1/bin', True)):
+                node = home / folder / 'node'
+                node.parent.mkdir(parents=True)
+                node.write_text('')
+                node.chmod(0o755)
+                with mock.patch.dict(os.environ, HOME=str(home), PATH=str(node.parent)):
+                    roots = sandbox.runtime_roots()
+                self.assertNotIn(home, roots)
+                self.assertEqual(node.parents[1] in roots, opened)
 
 
 class PlainFileTest(unittest.TestCase):
@@ -316,6 +335,15 @@ class ProcessTest(unittest.TestCase):
     def test_long_output_keeps_its_end(self):
         code, out, err = processes.run([sys.executable, '-c', "import sys; print('x'*3_000_000+'END'); sys.stderr.write('y'*100_000+'LIMIT')"], '/')
         self.assertTrue(out.endswith('END\n') and err.endswith('LIMIT'))
+
+    def test_watch_ignores_the_family_of_a_reused_pid(self):
+        leader = subprocess.Popen(['sleep', '60'], start_new_session=True)
+        self.addCleanup(leader.wait)
+        self.addCleanup(leader.kill)
+        watch = processes.Watch(leader.pid)
+        watch.start_time = 'Thu Jan  1 00:00:00 1970'
+        watch.sample()
+        self.assertEqual(watch.seen, {})
 
     def test_cut_text_starts_at_a_word(self):
         self.assertEqual(processes.end('aaa bbb ccc', 6), 'ccc')

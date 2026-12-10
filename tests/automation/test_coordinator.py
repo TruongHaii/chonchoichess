@@ -530,6 +530,40 @@ class GateTest(Project):
         self.assertEqual({k: v['result'] for k, v in checks.items() if k.startswith('live')}, dict.fromkeys([k for k in checks if k.startswith('live')], 'fail'))
         self.assertEqual(len(checks), 5)
 
+    def test_evidence_rows_are_checked_one_by_one(self):
+        for row, reason in ((dict(exit=1), 'exit status 1'), (dict(result='unavailable', provider='codex'), 'check tests is unavailable'),
+                            (dict(revision='OLD'), 'different code'), (dict(revision='0' * 40), 'different code')):
+            with self.subTest(row=row):
+                self.make(approve=False)
+                old = self.git('rev-parse', 'HEAD')
+                (self.root / 'README.md').write_text('newer')
+                self.commit('newer')
+                self.evidence(0, checks={'tests': {**row, **({'revision': old} if row.get('revision') == 'OLD' else {})}})
+                self.assertIn(reason, self.lab('approve', '0', say='APPROVE M0', ok=False).stderr)
+
+    def test_restored_evidence_does_not_undo_a_failed_rerun(self):
+        self.make(approve=False)
+        (self.root / 'lab').write_text('#!/bin/sh\n')
+        (self.root / 'automation/live_smoke.py').write_text('raise SystemExit(1)')
+        self.commit('stub')
+        self.evidence(0)
+        self.lab('verify', '0', ok=False)
+        self.git('checkout', '--', '.')
+        self.assertIn('did not pass', self.lab('approve', '0', say='APPROVE M0', ok=False).stderr)
+
+    def test_checks_run_on_the_commit_and_keep_diagnostics_private(self):
+        self.make(approve=False)
+        names = ' '.join(n for n in ('live_codex_implements', 'live_claude_implements', 'live_codex_reviews', 'live_claude_reviews'))
+        token = 'ghp_' + 'a1B2c3D4e5' * 4
+        # The first check edits the integration checkout. The second must still be the committed version.
+        (self.root / 'lab').write_text(f'#!/bin/sh\necho "raise SystemExit(1)" > {self.root}/automation/live_smoke.py\n')
+        (self.root / 'automation/live_smoke.py').write_text(f"print('private prompt {token}')\nfor name in '{names}'.split(): print('RESULT', name, 'pass')\n")
+        self.commit('stub')
+        output = self.lab('verify', '0').stdout
+        self.assertNotIn(token, output)
+        self.assertNotIn('private prompt', (self.root / 'docs/agent/evidence/m0.json').read_text())
+        self.assertEqual(len(self.git('worktree', 'list').splitlines()), 1)
+
     def test_killed_verification_fails_its_checks_and_leaves_nothing_running(self):
         self.make(approve=False)
         (self.root / 'lab').write_text('#!/bin/sh\n')

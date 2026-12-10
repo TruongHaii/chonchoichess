@@ -58,6 +58,7 @@ class ServiceTest(Project):
             self.wait(lambda: 'T1' in json.loads(self.lab('status').stdout)['completed'], 60)
         finally:
             self.agent('uninstall')
-        listed = subprocess.run(['launchctl', 'list'], capture_output=True, text=True).stdout
-        self.assertNotIn(label, listed)
+        listed = subprocess.run(['launchctl', 'list'], capture_output=True, text=True)
+        self.assertEqual(listed.returncode, 0)
+        self.assertNotIn(label, listed.stdout)
         self.assertFalse((Path.home() / 'Library/LaunchAgents' / (label + '.plist')).exists())

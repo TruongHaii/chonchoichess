@@ -44,7 +44,8 @@ def runtime_roots():
     node = shutil.which('node')
     if node:
         roots.add(Path(node).resolve().parents[1])
-    return roots
+    # An interpreter straight under the home folder (~/bin/node) must not open all of it.
+    return {root for root in roots if not Path.home().resolve().is_relative_to(root)}
 
 
 def unmoved(path):
