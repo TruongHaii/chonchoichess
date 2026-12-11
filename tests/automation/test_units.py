@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import pty
 import socket
+import stat
 import subprocess
 import sys
 import tempfile
@@ -264,6 +265,46 @@ print('status', services.LSOpenCFURLRef(make(None, path, len(path), False), None
         self.assertFalse((outside / 'escape').exists())
 
 
+class DisposableTest(unittest.TestCase):
+    def setUp(self):
+        self.state = folder_for(self)
+        self.registry = processes.Registry(self.state / 'child.json')
+        self.records = lambda: list((self.state / 'boxes').glob('*'))
+
+    def test_folder_without_permissions_is_removed(self):
+        with sandbox.disposable('lab-verify-', self.registry) as box:
+            (box / 'work/deep/er').mkdir(parents=True)
+            (box / 'work/deep/er/file').write_text('x')
+            (box / 'work/link').symlink_to(self.state)
+            if hasattr(os, 'lchflags'):
+                os.lchflags(box / 'work/deep/er/file', stat.UF_IMMUTABLE)
+            for name in ('work/deep/er', 'work/deep', 'work'):
+                (box / name).chmod(0)
+            self.assertEqual(len(self.records()), 1)
+        self.assertFalse(box.exists())
+        self.assertEqual(self.records(), [])
+        self.assertTrue(self.state.exists())  # the link was not followed
+
+    def test_folder_that_stays_is_reported_and_tried_again(self):
+        with mock.patch.object(sandbox, 'empty', return_value=False):
+            with self.assertRaisesRegex(RuntimeError, 'could not be removed'), sandbox.disposable('lab-verify-', self.registry) as box:
+                pass
+            self.assertEqual(sandbox.sweep(self.state), ([], [box]))
+        self.assertEqual(len(self.records()), 1)
+        with sandbox.disposable('lab-lock-', self.registry):  # another run does not forget the first folder
+            self.assertEqual(len(self.records()), 2)
+        self.assertEqual(sandbox.sweep(self.state), ([box], []))
+        self.assertFalse(box.exists() or self.records())
+
+    def test_sweep_touches_only_its_own_folders(self):
+        mine = folder_for(self)
+        (self.state / 'boxes').mkdir()
+        (self.state / 'boxes' / mine.name).write_text(str(mine))
+        (self.state / 'boxes/lab-verify-x').write_text(str(mine))
+        self.assertEqual(sandbox.sweep(self.state), ([], []))
+        self.assertTrue(mine.exists())
+
+
 class AvailableTest(unittest.TestCase):
     """PATH holds the stand-ins and system tools only, so a real CLI can never be reached."""
 
@@ -375,13 +416,37 @@ class ProcessTest(unittest.TestCase):
             bystander.wait()
 
     def test_background_children_of_a_normal_exit_are_stopped(self):
-        with tempfile.TemporaryDirectory() as temp:
-            mark = Path(temp).resolve() / 'pid'
-            for detached in (False, True):
-                code = f"import subprocess; p=subprocess.Popen(['sleep','60'],start_new_session={detached}); open({str(mark)!r},'w').write(str(p.pid))"
+        """Each safeguard alone: the process group, the marker in the environment and the working folder."""
+        python = [sys.executable, '-c', 'import time; time.sleep(60)']
+        for child, detached, by_folder in ((['sleep', '60'], False, False), (python, True, False), (['sleep', '60'], True, True)):
+            with self.subTest(child=child[0], detached=detached), tempfile.TemporaryDirectory() as temp:
+                mark = Path(temp).resolve() / 'pid'
+                code = f"import subprocess; p=subprocess.Popen({child!r},start_new_session={detached}); open({str(mark)!r},'w').write(str(p.pid))"
                 self.assertEqual(processes.run([sys.executable, '-c', code], mark.parent)[0], 0)
-                processes.kill_inside(mark.parent)
+                if by_folder:  # macOS hides the environment of its own programs, so this one can outlive a short run
+                    processes.kill_inside(mark.parent)
                 self.assertEqual(processes.started(int(mark.read_text())), '')
+
+    def test_outer_run_finds_the_children_of_an_inner_one(self):
+        """The live check starts its own runs. After a hard kill only the record of the outer run is left."""
+        folder = folder_for(self)
+        inner = f"import subprocess, sys; p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'], start_new_session=True, cwd='/tmp'); open({str(folder / 'pid')!r}, 'w').write(str(p.pid)); import time; time.sleep(60)"
+        outer = f"import sys; sys.path.insert(0, {str(SOURCE / 'automation')!r}); import processes; processes.run([sys.executable, '-c', {inner!r}], {str(folder)!r})"
+        begin = time.time()
+        owner = subprocess.Popen([sys.executable, '-c', outer], env={**os.environ, 'LAB_RUN': 'outermarker'})
+        try:
+            while not ((folder / 'pid').exists() and (folder / 'pid').read_text()):
+                self.assertLess(time.time() - begin, 20)
+                time.sleep(.05)
+            owner.kill()
+            owner.wait()
+            child = int((folder / 'pid').read_text())
+            self.assertNotEqual(processes.started(child), '')
+            (folder / 'child.json').write_text(json.dumps(dict(marker='outermarker', since=begin, seen={})))
+            self.assertTrue(processes.Registry(folder / 'child.json').reap())
+            self.assertEqual(processes.started(child), '')
+        finally:
+            processes.kill(processes.marked('outermarker', begin))
 
     def test_long_output_keeps_its_end(self):
         with tempfile.TemporaryDirectory() as temp:

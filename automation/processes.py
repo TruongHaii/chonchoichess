@@ -11,10 +11,11 @@ import threading
 import time
 import uuid
 
-# These point Git at another repository whatever the working directory is, for example inside a Git hook.
-for _name in ('GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'GIT_OBJECT_DIRECTORY',
-              'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_NAMESPACE', 'GIT_PREFIX', 'GIT_CONFIG_PARAMETERS'):
-    os.environ.pop(_name, None)
+# Git reads many variables that point it at another repository or settings file, whatever the working directory is, for
+# example inside a Git hook or an alias. Only the owner's identity and the choice of the usual settings files are kept.
+for _name in [name for name in os.environ if name.startswith('GIT_')]:
+    if not re.fullmatch(r'GIT_(CONFIG_(GLOBAL|SYSTEM|NOSYSTEM)|(AUTHOR|COMMITTER)_(NAME|EMAIL))', _name):
+        del os.environ[_name]
 
 # No Git hooks in any child. A hooks path inside the project would run agent-written files outside the sandbox.
 NO_HOOKS = {'GIT_CONFIG_COUNT': '1', 'GIT_CONFIG_KEY_0': 'core.hooksPath', 'GIT_CONFIG_VALUE_0': os.devnull}
@@ -61,7 +62,8 @@ def marked(marker, since):
     if not young:
         return []
     rows = subprocess.run(['ps', 'eww', '-o', 'pid=,command=', '-p', ','.join(map(str, young))], capture_output=True, text=True, errors='replace').stdout
-    return [int(words[0]) for words in map(str.split, rows.splitlines()) if f'LAB_RUN={marker}' in words[1:]]
+    return [int(words[0]) for words in map(str.split, rows.splitlines()) 
+            if any(word.startswith('LAB_RUN=') and marker in word[8:].split('.') for word in words[1:])]
 
 
 def family(rows, pid, known=()):
@@ -178,7 +180,9 @@ def kill_inside(folder):
 def run(argv, cwd, prompt=None, timeout=900, env=None, registry=None):
     with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
         marker, since = uuid.uuid4().hex, time.time()
-        env = {**(env if env is not None else environment()), 'LAB_RUN': marker}
+        # A run inside another one carries both markers, so whoever cleans up after the outer run finds it too.
+        chain = '.'.join(filter(None, (os.environ.get('LAB_RUN'), marker)))
+        env = {**(env if env is not None else environment()), 'LAB_RUN': chain}
         if registry:
             registry.set(marker)
         proc = subprocess.Popen(argv, cwd=cwd, stdin=subprocess.PIPE, stdout=out, stderr=err,

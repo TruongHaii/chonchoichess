@@ -377,8 +377,10 @@ def collect(db, n, state, head, registry):
         report = state / 'live-results.json'
         report.unlink(missing_ok=True)
         away = [p for p in PROVIDERS if p not in available(db)]  # a recorded limit is respected here too
-        with checkout(n, state, head) as tree:
-            code, out, err = processes.run([sys.executable, 'automation/live_smoke.py', str(report), *away], tree, timeout=5400, registry=registry)
+        # The fixtures of this check go into a recorded folder, so a hard kill leaves none behind.
+        with sandbox.disposable('lab-live-', registry) as box, checkout(n, state, head) as tree:
+            code, out, err = processes.run([sys.executable, 'automation/live_smoke.py', str(report), *away], tree, timeout=5400, registry=registry,
+                                           env=processes.environment(dict(TMPDIR=str(box / 'tmp'))))
         print(worker.redact(out + err))
         names = [name for name in CHECKS[0] if name.startswith('live_')]
         found = json.loads(report.read_text()) if report.exists() else {}
@@ -490,9 +492,12 @@ def run_locked(db, state, action, args):
     if processes.Registry(state / 'child.json').reap():
         with db:
             record(db, 'Stopped a process left by an interrupted run')
-    if sandbox.sweep(state):
+    gone, stuck = sandbox.sweep(state)
+    if gone:
         with db:
             record(db, 'Removed the sandbox folder of an interrupted run')
+    for box in stuck:
+        print(f'{box} of an interrupted run cannot be removed. Delete it by hand', file=sys.stderr)
     # The lock is held and leftovers are stopped, so nothing uses these checkouts. Their branches remain.
     for tree in [*(state / 'workers').glob('*/implement-*'), *(state / 'workers').glob('*/review-*')]:
         processes.run(['git', 'worktree', 'remove', '--force', '--force', str(tree)], ROOT)
