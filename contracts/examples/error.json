@@ -1,0 +1,9 @@
+{
+  "error": {
+    "code": "GAME_NOT_FOUND",
+    "message": "This game is not stored here",
+    "details": {},
+    "retryable": false
+  },
+  "requestId": "000000000000"
+}

@@ -11,3 +11,9 @@ reference/
 *.sqlite*
 node_modules/
 .venv/
+
+.pytest_cache/
+apps/web/dist/
+test-results/
+playwright-report/
+*.tsbuildinfo

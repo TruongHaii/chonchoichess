@@ -1,0 +1,234 @@
+"""Jobs with a scripted engine, and the same path with the installed Stockfish."""
+import dataclasses
+import json
+import os
+import shutil
+import subprocess
+import threading
+import time
+
+import chess
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+
+from app.analysis.engine import Budget, Cancelled, Engine, EngineFailed
+from app.db.models import AnalysisRun
+from app.main import create
+from app.settings import find_engine
+from tests.conftest import ORIGIN, ScriptedEngine
+from tests.fixtures import golden
+
+API = "/api/v1"
+real = pytest.mark.skipif(not find_engine(), reason="Stockfish is not installed")
+
+
+def begin(client, game, **body):
+    return client.post(f"{API}/games/{game}/analyses", json=body)
+
+
+def stream(client, run, after=0, headers=None):
+    with client.stream("GET", f"{API}/analyses/{run}/events?after={after}", headers=headers) as reply:
+        assert reply.headers["content-type"].startswith("text/event-stream")
+        return [json.loads(line[6:]) for line in reply.iter_lines() if line.startswith("data: ")]
+
+
+def test_run_to_completion_then_cache(client, imported, scripted):
+    game = imported()
+    first = begin(client, game)
+    assert (first.status_code, first.json()["cacheHit"]) == (202, False)
+    events = stream(client, first.json()["id"])
+    assert [e["seq"] for e in events] == list(range(1, len(events) + 1)) and events[-1]["type"] == "completed"
+    data = client.get(f"{API}/analyses/{first.json()['id']}").json()
+    assert (data["status"], len(data["moves"]), data["summary"]["coverage"]["total"], data["lastSeq"]) == ("completed", 7, 7, len(events))
+    assert [m for m in data["moves"]] == [e["payload"] for e in events if e["type"] == "move"]
+    assert scripted.open == 0
+    again = begin(client, game)
+    assert (again.status_code, again.json()["cacheHit"], again.json()["id"]) == (200, True, first.json()["id"])
+    assert begin(client, game, preset="quick").json()["id"] != first.json()["id"]
+    forced = begin(client, game, force=True).json()
+    assert forced["id"] != first.json()["id"] and not forced["cacheHit"]
+    client.app.state.jobs.wait(forced["id"])
+    assert client.get(f"{API}/analyses/{first.json()['id']}").status_code == 200
+    assert client.get(f"{API}/games/{game}").json()["game"]["review"] == "completed"
+
+
+def test_reconnect_continues_without_gaps_or_repeats(client, reviewed):
+    run = reviewed()
+    everything = stream(client, run["id"])
+    assert stream(client, run["id"], after=5) == everything[5:]
+    assert stream(client, run["id"], headers={"Last-Event-ID": "7"}) == everything[7:]
+
+
+@pytest.fixture
+def held(config, provider):
+    """The engine waits until the test lets it go."""
+    gate = threading.Event()
+    engine = ScriptedEngine(gate)
+    with TestClient(create(config, transport=httpx.MockTransport(provider), make_engine=lambda: engine), base_url=ORIGIN) as client:
+        yield client, engine, gate
+        gate.set()
+
+
+def add(client, text):
+    return client.post(f"{API}/games/import-pgn", json=dict(pgn=text)).json()["id"]
+
+
+def test_repeated_clicks_share_one_job_and_the_queue_is_bounded(held):
+    client, _, gate = held
+    first = add(client, golden.MATE)
+    ids = {begin(client, first).json()["id"] for _ in range(4)}
+    assert len(ids) == 1
+    while client.get(f"{API}/analyses/{next(iter(ids))}").json()["status"] != "running":
+        time.sleep(.01)
+    others = [begin(client, add(client, text)) for text in (golden.TIMEOUT, golden.CASTLING, golden.EN_PASSANT, golden.STALEMATE)]
+    assert [r.status_code for r in others] == [202, 202, 202, 429] and others[-1].json()["error"]["code"] == "QUEUE_FULL"
+    gate.set()
+    assert {client.app.state.jobs.wait(r.json()["id"]) for r in others[:3]} == {"completed"}
+
+
+def test_cancel_running_and_waiting(held):
+    client, engine, gate = held
+    running, waiting = (begin(client, add(client, text)).json()["id"] for text in (golden.MATE, golden.TIMEOUT))
+    while client.get(f"{API}/analyses/{running}").json()["status"] != "running":
+        time.sleep(.01)
+    assert client.post(f"{API}/analyses/{waiting}/cancel").json()["status"] == "cancelled"
+    client.post(f"{API}/analyses/{running}/cancel")
+    assert client.app.state.jobs.wait(running, 5) == "cancelled"
+    assert client.post(f"{API}/analyses/{running}/cancel").json()["status"] == "cancelled"  # safe to repeat
+    assert engine.open == 0 and stream(client, running)[-1]["type"] == "cancelled"
+    gate.set()
+    again = begin(client, client.get(f"{API}/analyses/{running}").json()["gameId"]).json()
+    assert again["id"] != running and client.app.state.jobs.wait(again["id"]) == "completed"
+    assert client.post(f"{API}/analyses/unknown/cancel").status_code == 404
+
+
+def test_shutdown_stops_work_and_a_crash_is_reported_after_restart(config, provider):
+    def app(engine):
+        return TestClient(create(config, transport=httpx.MockTransport(provider), make_engine=lambda: engine), base_url=ORIGIN)
+    with app(ScriptedEngine(threading.Event())) as client:
+        game = add(client, golden.MATE)
+        run = begin(client, game).json()["id"]
+        while client.get(f"{API}/analyses/{run}").json()["status"] != "running":
+            time.sleep(.01)
+    with app(ScriptedEngine()) as client:
+        assert client.get(f"{API}/analyses/{run}").json()["status"] == "cancelled"
+        with client.app.state.factory.begin() as db:
+            db.get(AnalysisRun, run).status = "running"  # as a killed process would leave it
+    with app(ScriptedEngine()) as client:
+        data = client.get(f"{API}/analyses/{run}").json()
+        assert (data["status"], data["errorCode"]) == ("failed", "INTERRUPTED")
+        assert stream(client, run)[-1]["type"] == "failed"  # events are gone, the final state is not
+        new = begin(client, game).json()["id"]
+        assert new != run and client.app.state.jobs.wait(new) == "completed"
+
+
+def test_partial_results_stay_and_are_marked(client, imported, scripted):
+    seen = []
+    original = scripted.search
+
+    def limited(*args, **options):
+        seen.append(1)
+        if len(seen) > 4:
+            raise EngineFailed("gone")
+        return original(*args, **options)
+    scripted.search = limited
+    run = begin(client, imported()).json()["id"]
+    assert client.app.state.jobs.wait(run) == "failed"
+    data = client.get(f"{API}/analyses/{run}").json()
+    assert data["errorCode"] == "ENGINE_FAILED" and 0 < len(data["moves"]) < 7
+    assert data["summary"]["provisional"] is True and data["summary"]["coverage"]["total"] == 7
+    assert client.get(f"{API}/games/{data['gameId']}").json()["latestRunId"] == run
+    scripted.search = original
+    again = begin(client, data["gameId"]).json()
+    assert not again["cacheHit"] and client.app.state.jobs.wait(again["id"]) == "completed"
+
+
+def test_job_time_limit(config, provider):
+    short = dataclasses.replace(config, job_seconds=1)
+    with TestClient(create(short, transport=httpx.MockTransport(provider), make_engine=lambda: ScriptedEngine(threading.Event())), base_url=ORIGIN) as client:
+        run = begin(client, add(client, golden.MATE)).json()["id"]
+        assert client.app.state.jobs.wait(run, 10) == "failed"
+        assert client.get(f"{API}/analyses/{run}").json()["errorCode"] == "JOB_TIMEOUT"
+
+
+def test_missing_engine_is_explained(config, provider, tmp_path):
+    with TestClient(create(dataclasses.replace(config, engine=str(tmp_path / "none")), transport=httpx.MockTransport(provider)), base_url=ORIGIN) as client:
+        health = client.get(f"{API}/health").json()
+        assert (health["status"], health["engine"]) == ("degraded", dict(available=False, version=None, reason="ENGINE_UNAVAILABLE"))
+        reply = begin(client, add(client, golden.MATE))
+        assert (reply.status_code, reply.json()["error"]["code"]) == (503, "ENGINE_UNAVAILABLE")
+
+
+def children() -> set[str]:
+    rows = subprocess.run(["ps", "-o", "pid=,comm=", "-g", str(os.getpgrp())], capture_output=True, text=True).stdout.splitlines()
+    return {row.split()[0] for row in rows if "stockfish" in row}
+
+
+@real
+def test_stockfish_reviews_a_game(config, provider):
+    with TestClient(create(config, transport=httpx.MockTransport(provider)), base_url=ORIGIN) as client:
+        assert "Stockfish" in client.get(f"{API}/health").json()["engine"]["version"]
+        game = add(client, golden.CASTLING)
+        run = begin(client, game, preset="quick").json()["id"]
+        assert client.app.state.jobs.wait(run, 120) == "completed"
+        data = client.get(f"{API}/analyses/{run}").json()
+        assert [m["ply"] for m in data["moves"]] == list(range(1, 13))
+        assert len([data["moves"][0]["positionBefore"], *(m["positionAfter"] for m in data["moves"])]) == 13
+        assert data["summary"]["white"]["moves"] == data["summary"]["black"]["moves"] == 6
+        for move in data["moves"]:
+            board = chess.Board(move["fenBefore"])
+            assert move["played"]["uci"] == move["uci"] and move["best"]["eval"]["nodes"]
+            for line in [move["best"], move["played"], *move["candidates"]]:
+                copy = board.copy()
+                for uci, san in zip(line["pv"], line["pvSan"], strict=True):
+                    assert copy.san(chess.Move.from_uci(uci)) == san
+                    copy.push_uci(uci)
+        assert "Stockfish" in data["engine"]["name"] and len(data["engine"]["fingerprint"]) == 64
+        assert begin(client, game, preset="quick").json()["cacheHit"] is True
+    assert children() == set()
+
+
+@real
+def test_stockfish_mates_and_signs():
+    with Engine(find_engine(), 1, 16) as engine:
+        for fen, mate in (("6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1", 1), ("r5k1/8/8/8/8/8/5PPP/6K1 b - - 0 1", -1)):
+            line = engine.search(chess.Board(fen), Budget(10, 5)).lines[0]
+            assert (line.eval.kind, line.eval.mateWhite, line.eval.whiteCp) == ("mate", mate, None)
+        up = "4k3/8/8/8/8/8/8/Q3K3 {} - - 0 1"
+        assert all(engine.search(chess.Board(up.format(side)), Budget(8, 5)).lines[0].eval.kind in ("cp", "mate") for side in "wb")
+        assert len(engine.search(chess.Board("7k/8/6K1/8/8/8/8/R7 b - - 0 1"), Budget(6, 5), multipv=3).lines) == 1  # never more lines than legal moves
+
+
+@real
+def test_stockfish_stops_on_cancel_and_after_a_crash():
+    engine = Engine(find_engine(), 1, 16)
+    engine.start()
+    begun, flag = time.monotonic(), threading.Event()
+    threading.Timer(.5, flag.set).start()
+    with pytest.raises(Cancelled):
+        engine.search(chess.Board(), Budget(60, 60), cancelled=flag.is_set)
+    assert time.monotonic() - begun < 10
+    assert engine.search(chess.Board(), Budget(5, 5)).lines  # still usable
+    threading.Timer(.3, engine._kill).start()
+    with pytest.raises(EngineFailed):
+        engine.search(chess.Board(), Budget(60, 60))
+    engine.start()
+    assert engine.search(chess.Board(), Budget(5, 5)).lines
+    engine.close()
+    assert children() == set()
+
+
+def test_hanging_engine_is_killed(tmp_path):
+    """An engine that answers the handshake and then ignores its budget."""
+    script = tmp_path / "stuck"
+    script.write_text("#!/bin/sh\nwhile read line; do case $line in uci) echo uciok;; isready) echo readyok;; quit) exit;; esac; done\n")
+    script.chmod(0o755)
+    assert shutil.which("sh")
+    engine = Engine(str(script), 1, 16)
+    engine.start()
+    begun = time.monotonic()
+    with pytest.raises(EngineFailed):
+        engine.search(chess.Board(), Budget(5, .1))
+    assert time.monotonic() - begun < 12
+    engine.close()

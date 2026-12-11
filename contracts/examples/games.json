@@ -1,0 +1,42 @@
+{
+  "items": [
+    {
+      "id": "g5f8e75119c1fd8251884",
+      "source": "chesscom",
+      "url": "https://www.chess.com/game/live/2",
+      "white": {
+        "name": "Beta",
+        "rating": 1502,
+        "result": "agreed"
+      },
+      "black": {
+        "name": "Alpha",
+        "rating": 1402,
+        "result": "agreed"
+      },
+      "playerColor": "black",
+      "outcome": "draw",
+      "result": "1/2-1/2",
+      "termination": "agreed",
+      "timeClass": "blitz",
+      "timeControl": "180",
+      "rated": true,
+      "endTime": "2026-12-11T00:00:00Z",
+      "plyCount": 12,
+      "review": "none"
+    }
+  ],
+  "nextCursor": "WzE3NjczMDAwMDIsICJnNWY4ZTc1MTE5YzFmZDgyNTE4ODQiXQ",
+  "coverage": {
+    "monthsAvailable": 1,
+    "monthsSynced": 1,
+    "oldestSynced": "2026-01",
+    "newestSynced": "2026-01",
+    "hasOlder": false,
+    "lastSyncedAt": "2026-12-11T00:00:00Z",
+    "gamesStored": 2,
+    "skipped": {
+      "variant": 1
+    }
+  }
+}
