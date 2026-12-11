@@ -100,7 +100,8 @@
       }
     ],
     "latestRunId": "00000000000000000000000000000000",
-    "activeRunId": null
+    "activeRunId": null,
+    "failedRun": null
   },
   "resigned": {
     "game": {
@@ -193,7 +194,8 @@
       }
     ],
     "latestRunId": null,
-    "activeRunId": null
+    "activeRunId": null,
+    "failedRun": null
   },
   "timeout": {
     "game": {
@@ -266,7 +268,8 @@
       }
     ],
     "latestRunId": null,
-    "activeRunId": null
+    "activeRunId": null,
+    "failedRun": null
   },
   "castling": {
     "game": {
@@ -419,7 +422,8 @@
       }
     ],
     "latestRunId": null,
-    "activeRunId": null
+    "activeRunId": null,
+    "failedRun": null
   },
   "en passant": {
     "game": {
@@ -512,7 +516,8 @@
       }
     ],
     "latestRunId": null,
-    "activeRunId": null
+    "activeRunId": null,
+    "failedRun": null
   },
   "promotion": {
     "game": {
@@ -595,7 +600,8 @@
       }
     ],
     "latestRunId": null,
-    "activeRunId": null
+    "activeRunId": null,
+    "failedRun": null
   },
   "repetition": {
     "game": {
@@ -708,7 +714,8 @@
       }
     ],
     "latestRunId": null,
-    "activeRunId": null
+    "activeRunId": null,
+    "failedRun": null
   },
   "stalemate": {
     "game": {
@@ -931,7 +938,8 @@
       }
     ],
     "latestRunId": null,
-    "activeRunId": null
+    "activeRunId": null,
+    "failedRun": null
   },
   "black first": {
     "game": {
@@ -994,6 +1002,7 @@
       }
     ],
     "latestRunId": null,
-    "activeRunId": null
+    "activeRunId": null,
+    "failedRun": null
   }
 }

@@ -80,14 +80,15 @@ class Jobs:
             raise AppError("NO_MOVES", 422, "This game has no moves to review")
         info, chosen = self.engine_info(), pipeline.PRESETS[preset]
         profile = dict(preset=preset, depth=chosen.depth, seconds=chosen.seconds, multipv=chosen.multipv, threads=info["threads"], hashMb=info["hashMb"])
-        identity = dict(pgn=game.pgn_hash, engine=info["fingerprint"], profile=profile, versions=pipeline.versions())
+        identity = dict(game=game.id, pgn=game.pgn_hash, engine=info["fingerprint"], profile=profile, versions=pipeline.versions())
         key = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
         same = select(AnalysisRun).where(AnalysisRun.cache_key == key)
         with self._wake:
             with self._factory() as db:
                 if active := db.scalar(same.where(AnalysisRun.status.in_(("queued", "running")))):
                     return active, False
-                if not force and (ready := db.scalar(same.where(AnalysisRun.status == "completed").order_by(AnalysisRun.finished_at.desc()).limit(1))):
+                done = same.where(AnalysisRun.status == "completed").order_by(AnalysisRun.finished_at.desc())
+                if not force and (ready := next((run for run in db.scalars(done) if not run.summary_json["provisional"]), None)):
                     return ready, True
                 if db.scalar(select(func.count()).select_from(AnalysisRun).where(AnalysisRun.status == "queued")) >= self._settings.queue:
                     raise AppError("QUEUE_FULL", 429, "Too many games are waiting. Try again when one is done", True, limit=self._settings.queue)

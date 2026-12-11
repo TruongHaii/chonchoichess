@@ -1,7 +1,8 @@
 """SQLite in WAL mode with foreign keys, migrated on start, with consistent backup and restore."""
 from __future__ import annotations
 
-from contextlib import closing
+from collections.abc import Iterator
+from contextlib import closing, contextmanager
 from pathlib import Path
 import os
 import sqlite3
@@ -28,13 +29,28 @@ def connect(path: Path) -> Engine:
 
     @event.listens_for(engine, "begin")
     def begin(connection):
-        connection.exec_driver_sql("BEGIN")  # also covers DDL, so a failed migration rolls back completely
+        # Also covers DDL, so a failed migration rolls back completely. A writer takes its lock at once: a transaction
+        # that reads first and writes later is refused when another one has written in between.
+        connection.exec_driver_sql("BEGIN IMMEDIATE" if connection.get_execution_options().get("writes") else "BEGIN")
 
     return engine
 
 
-def sessions(engine: Engine) -> sessionmaker[Session]:
-    return sessionmaker(engine, expire_on_commit=False)
+class Sessions(sessionmaker[Session]):
+    """`with sessions() as db` reads. `with sessions.begin() as db` writes and commits."""
+
+    def __init__(self, engine: Engine):
+        super().__init__(engine, expire_on_commit=False)
+        self._writer = engine.execution_options(writes=True)
+
+    @contextmanager
+    def begin(self) -> Iterator[Session]:
+        with self(bind=self._writer) as session, session.begin():
+            yield session
+
+
+def sessions(engine: Engine) -> Sessions:
+    return Sessions(engine)
 
 
 def _config() -> Config:
@@ -89,13 +105,32 @@ def backup(source: Path, target: Path) -> Path:
     return target
 
 
+def _readable(path: Path) -> bool:
+    try:
+        check(path)
+        return True
+    except ValueError:
+        return False
+    except sqlite3.DatabaseError as error:
+        if getattr(error, "sqlite_errorcode", 0) & 0xFF in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+            raise  # in use, not damaged
+        return False
+
+
 def restore(source: Path, target: Path) -> Path | None:
-    """Replace the database with a checked backup. The current one is kept next to it."""
+    """Replace the database with a checked backup. The current one is kept next to it, also when it is damaged."""
     source, target = Path(source), Path(target)
     check(source)
     kept = None
     if target.exists():
-        kept = backup(target, target.with_name(f"{target.stem}.replaced-{time.strftime('%Y%m%d-%H%M%S')}.sqlite"))
+        moment = time.strftime("%Y%m%d-%H%M%S")
+        if _readable(target):
+            kept = backup(target, target.with_name(f"{target.stem}.replaced-{moment}.sqlite"))
+        else:
+            kept = target.with_name(f"{target.stem}.damaged-{moment}.sqlite")
+            for ending in ("-wal", "-shm", ""):  # together they may still help to rescue something
+                if (part := Path(f"{target}{ending}")).exists():
+                    part.rename(f"{kept}{ending}")
     target.parent.mkdir(parents=True, exist_ok=True)
     with closing(sqlite3.connect(source)) as saved, closing(sqlite3.connect(target)) as live:
         saved.backup(live)

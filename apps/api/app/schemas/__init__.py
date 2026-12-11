@@ -140,6 +140,12 @@ class MoveRow(Model):
     clock_ms: int | None
 
 
+class FailedRun(Model):
+    """The newest review, when it failed and is not the one that is shown."""
+    id: str
+    error_code: str | None
+
+
 class GameDetail(Model):
     game: GameCard
     initial_fen: str
@@ -147,6 +153,7 @@ class GameDetail(Model):
     moves: list[MoveRow]
     latest_run_id: str | None
     active_run_id: str | None
+    failed_run: FailedRun | None
 
 
 class Evaluation(Model):
@@ -337,6 +344,7 @@ class SavedMove(Model):
     created_at: datetime
     san: str
     side: Color
+    fullmove: int
     fen_after: str
     white: str
     black: str

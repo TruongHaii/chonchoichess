@@ -22,6 +22,9 @@ OPERA = game("1. e4 e5 2. Nf3 d6 3. d4 Bg4 4. dxe5 Bxf3 5. Qxf3 dxe5 6. Bc4 Nf6 
 alpha, omega = ChessCom("alpha"), ChessCom("omega")
 alpha.add("2026-01", provider_game(1, CASTLING, "Beta", "Alpha", ("agreed", "agreed")), provider_game(2, OPERA, "Alpha", "Duke_and_Count", ("win", "checkmated")), provider_game(3, rules="chess960"))
 alpha.add("2025-12", provider_game(4, end=1_765_000_000, white="Alpha", black="OldFriend"))
+for month in ("2025-11", "2025-10"):
+    alpha.add(month)  # the import stops after four months, so this player needs one more step
+alpha.add("2025-09", provider_game(5, end=1_757_500_000, white="Alpha", black="SummerRival"))
 omega.add("2026-01", provider_game(9, MATE, "Omega", "Sigma", ("win", "checkmated")))
 
 

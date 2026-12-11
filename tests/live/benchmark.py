@@ -11,7 +11,7 @@ import chess
 import chess.engine
 import chess.pgn
 
-from server import Server, find_engine, processes
+from server import Server, find_engine, memory
 
 
 def self_play(plies: int, seed: int = 0) -> str:
@@ -47,9 +47,8 @@ with tempfile.TemporaryDirectory() as temp:
             peak = dict(app=0, engine=0)
 
             def watch():
-                now = processes()
-                peak["app"] = max(peak["app"], now[app.process.pid][1])
-                peak["engine"] = max([peak["engine"], *(now[p][1] for p in app.engines() if p in now)])
+                peak["app"] = max(peak["app"], *memory([app.process.pid]))
+                peak["engine"] = max([peak["engine"], *memory(app.engines())])
 
             begin = time.time()
             _, run = app.review(game, preset, watch=watch)

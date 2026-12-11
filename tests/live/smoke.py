@@ -50,10 +50,15 @@ with tempfile.TemporaryDirectory() as temp:
     found = app.call("POST", "/players/import", dict(username=PLAYER))
     ok(found.get("player", {}).get("username") == PLAYER and not found["offline"], f"a public profile was imported in {time.time() - begin:.1f} s")
     ok(app.call("POST", "/players/import", dict(username="zz-nobody-9x8y7z6"))["error"]["code"] == "PLAYER_NOT_FOUND", "an unknown player is reported")
-    while not (page := app.call("GET", f"/players/{PLAYER}/games?limit=50"))["items"] and page["coverage"]["hasOlder"]:
+    for _ in range(24):  # months
+        page = app.call("GET", f"/players/{PLAYER}/games?limit=50")
+        if page["items"] or not page["coverage"]["hasOlder"]:
+            break
         app.call("POST", f"/players/{PLAYER}/sync", dict(older=1))
     details = [app.call("GET", f"/games/{game['id']}?player={PLAYER}") for game in page["items"][:25]]
-    detail = min((d for d in details if len(d["moves"]) >= 20), key=lambda d: len(d["moves"]))
+    long = [d for d in details if len(d["moves"]) >= 20]
+    ok(bool(long), f"{PLAYER} has a game with at least 20 half-moves")
+    detail = min(long, key=lambda d: len(d["moves"]))
     game, plies = detail["game"]["id"], len(detail["moves"])
     ok(True, f"{len(page['items'])} completed games listed, one with {plies} half-moves opened")
 

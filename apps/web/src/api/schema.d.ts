@@ -482,6 +482,16 @@ export interface components {
             /** Reason */
             reason: string | null;
         };
+        /**
+         * FailedRun
+         * @description The newest review, when it failed and is not the one that is shown.
+         */
+        FailedRun: {
+            /** Id */
+            id: string;
+            /** Errorcode */
+            errorCode: string | null;
+        };
         /** GameCard */
         GameCard: {
             /** Id */
@@ -535,6 +545,7 @@ export interface components {
             latestRunId: string | null;
             /** Activerunid */
             activeRunId: string | null;
+            failedRun: components["schemas"]["FailedRun"] | null;
         };
         /** GamePage */
         GamePage: {
@@ -841,6 +852,8 @@ export interface components {
              * @enum {string}
              */
             side: "white" | "black";
+            /** Fullmove */
+            fullmove: number;
             /** Fenafter */
             fenAfter: string;
             /** White */

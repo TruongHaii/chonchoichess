@@ -4,15 +4,27 @@ Updated 2026-12-11.
 
 | Item | State |
 |---|---|
-| Current milestone | M0, under review. No milestone has been approved in the queue. M1 is being built on `m1/integration` with the owner's permission of 2026-12-11 |
-| Branch | `m0/hardening` |
-| Workflow | Local-first since 2026-12-10, see ADR 0002. No remote CI |
-| Contract version | 0, planning only |
-| Tests on macOS | 141 run, 138 passed, 3 opt-in tests skipped |
-| Tests on Linux (container, optional) | 76 passed, 16 skipped on `6c096f5`. Not run since |
-| Claude reviews | Official PASS on `993a84c`, `d77b2f7` and `ec10fc2`, with the recorded checks. Due again for the current code |
-| Codex review | Official FAIL on four commits with 5, 5, 4 and 6 findings, all fixed or accepted in the log. Due again for the current code |
-| Live checks of both CLIs | Claude's passed on an earlier revision and must be repeated. Codex's not done |
-| Next task | M1-CONTRACT, after the M0 gate |
+| Milestone 0 | Built. See the result of the last round in `reviews/M0-REVIEW-LOG.md`. Not approved by the owner yet |
+| Milestone 1 | Built and checked on `m1/integration`. Waits for the owner's acceptance |
+| Milestone 2 | Not started. Needs the owner's approval |
+| Contract version | v1, `contracts/openapi.json` |
 
-Live queue state is local. Use `./lab status` and `./lab logs`.
+## Last checks of milestone 1
+
+`sh scripts/verify-milestone 1` in a new clone, after `sh scripts/setup`, and again in the sandbox of the gate:
+
+| Check | Result |
+|---|---|
+| API, engine, scoring, storage | 149 passed, 0 skipped |
+| Website | 87 passed |
+| Browser, with the real Stockfish | 7 passed |
+| Real Chess.com and Stockfish, restart and killed app | 15 passed |
+| Coordinator (`./lab test`) | 145 run, 143 passed, 2 opt-in launchd tests skipped |
+
+Versions: macOS 26.6.2 on Apple M3, Python 3.14.6, Node.js 25.0.0, Stockfish 19. Times and memory are in `docs/analysis/benchmark.md`.
+
+## Not verified
+
+- Intel Macs, Linux and Windows.
+- Browsers other than Chromium.
+- Accuracy against a reference. The scores follow the published rules in `docs/analysis/scoring.md` and were checked against calculations by hand, not against another product.

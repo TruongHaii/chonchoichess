@@ -18,10 +18,9 @@ from app.settings import find_engine  # noqa: E402
 from tests.engines import recorded, running  # noqa: E402
 
 
-def processes() -> dict[int, tuple[int, int, str]]:
-    """pid: (parent, resident KiB, command). Not available in the sandbox of the gate."""
-    rows = subprocess.run(["ps", "-axo", "pid=,ppid=,rss=,comm="], capture_output=True, text=True).stdout.splitlines()
-    return {int(p): (int(parent), int(rss), name) for p, parent, rss, name in (row.split(None, 3) for row in rows)}
+def memory(pids: list[int]) -> list[int]:
+    """Resident KiB of processes that this test started. Not available in the sandbox of the gate."""
+    return [int(line) for line in subprocess.run(["ps", "-o", "rss=", "-p", ",".join(map(str, pids))], capture_output=True, text=True).stdout.split()] if pids else []
 
 
 class Server:

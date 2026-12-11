@@ -126,6 +126,19 @@ describe('history', () => {
     await screen.findByText(/Đang hiện các ván đã lưu/);
   });
 
+  it('stops saying so after the next import that works', async () => {
+    let away = true;
+    serve({ 'POST /players/import': () => ({ body: reply('alpha', away) }), 'GET /players/alpha/games': () => ({ body: page(['Beta']) }) });
+    const { user } = open('/');
+    await user.type(name(), 'alpha{Enter}');
+    await screen.findByText(/Đang hiện các ván đã lưu/);
+    away = false;
+    await user.click(screen.getByRole('link', { name: 'Đổi tài khoản' }));
+    await user.type(name(), 'alpha{Enter}');
+    await screen.findByText('Beta');
+    expect(screen.queryByText(/Đang hiện các ván đã lưu/)).toBeNull();
+  });
+
   it('explains a failed load and tries again', async () => {
     let broken = true;
     serve({ 'GET /players/alpha/games': () => (broken ? failure('HTTP_ERROR', 500) : { body: page(['Beta']) }) });

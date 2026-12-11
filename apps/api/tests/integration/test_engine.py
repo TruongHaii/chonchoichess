@@ -16,7 +16,7 @@ from app.analysis.engine import Budget, Cancelled, Engine, EngineFailed
 from app.db.models import AnalysisRun
 from app.main import create
 from app.settings import find_engine
-from tests.conftest import ORIGIN, ScriptedEngine
+from tests.conftest import ORIGIN, ScriptedEngine, provider_game
 from tests.engines import recorded, running, started
 from tests.fixtures import golden
 
@@ -250,3 +250,56 @@ def test_deleting_the_game_ends_its_running_review(client, scripted, caplog):
     assert not [r for r in caplog.records if r.levelname == "ERROR"]
     again = client.post("/api/v1/games/import-pgn", json=dict(pgn=golden.MATE)).json()["id"]
     assert jobs.wait(client.post(f"/api/v1/games/{again}/analyses", json={}).json()["id"]) == "completed"
+
+
+def test_the_same_text_as_another_game_has_its_own_review(client, provider):
+    provider.add("2026-01", provider_game(1))
+    client.post(f"{API}/players/import", json=dict(username="alpha"))
+    theirs = client.get(f"{API}/players/alpha/games").json()["items"][0]["id"]
+    mine = add(client, client.get(f"{API}/games/{theirs}").json()["pgn"])
+    assert mine != theirs
+    for game in (theirs, mine):
+        run = begin(client, game).json()
+        client.app.state.jobs.wait(run["id"])
+        assert client.get(f"{API}/games/{game}").json()["latestRunId"] == run["id"]
+        assert begin(client, game).json()["cacheHit"] is True
+
+
+def test_an_incomplete_review_is_provisional_and_not_reused(client, imported, scripted):
+    """The restricted search of one played move fails. Every position still has an evaluation."""
+    original = scripted.search
+
+    def failing(board, budget, multipv=1, root=None, cancelled=lambda: False):
+        if root and board.ply() == 2:
+            raise EngineFailed("scripted")
+        return original(board, budget, multipv, root, cancelled)
+    scripted.search = failing
+    game = imported()
+    first = begin(client, game).json()["id"]
+    assert client.app.state.jobs.wait(first) == "completed"
+    summary = client.get(f"{API}/analyses/{first}").json()["summary"]
+    assert summary["white"]["pending"] == 1 and summary["coverage"]["scored"] == summary["coverage"]["total"]
+    assert summary["provisional"] is True
+    scripted.search = original
+    second = begin(client, game).json()
+    assert second["cacheHit"] is False and second["id"] != first
+    client.app.state.jobs.wait(second["id"])
+    assert begin(client, game).json() == dict(id=second["id"], gameId=game, status="completed", cacheHit=True)
+
+
+def test_a_review_that_never_began_is_still_reported(client, imported, scripted):
+    game = imported()
+    detail = lambda: client.get(f"{API}/games/{game}").json()
+    assert detail()["failedRun"] is None
+    start, scripted.start = scripted.start, lambda: (_ for _ in ()).throw(EngineFailed("no engine"))
+    broken = begin(client, game).json()["id"]
+    assert client.app.state.jobs.wait(broken) == "failed"
+    assert (detail()["latestRunId"], detail()["failedRun"]) == (None, dict(id=broken, errorCode="ENGINE_FAILED"))
+    scripted.start = start
+    good = begin(client, game).json()["id"]
+    client.app.state.jobs.wait(good)
+    assert (detail()["latestRunId"], detail()["failedRun"]) == (good, None)
+    scripted.start = lambda: (_ for _ in ()).throw(EngineFailed("no engine"))
+    broken = begin(client, game, force=True).json()["id"]
+    client.app.state.jobs.wait(broken)
+    assert (detail()["latestRunId"], detail()["failedRun"]["id"]) == (good, broken)

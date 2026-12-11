@@ -72,12 +72,15 @@ export function BoardPanel({ detail, run, ply, onPly, line, onLine }: Props) {
     return () => clearTimeout(timer);
   }, [note]);
 
+  // The timer starts again only for a new position. A running review renders this panel several times a second.
+  const next = useRef(() => {});
+  next.current = () => go(at + 1);
   useEffect(() => {
     if (!playing) return;
     if (at >= end) return setPlaying(false);
-    const timer = setTimeout(() => go(at + 1), speed);
+    const timer = setTimeout(() => next.current(), speed);
     return () => clearTimeout(timer);
-  });
+  }, [playing, at, end, speed]);
 
   // One listener that always calls the newest handler, so quick key presses never use an old position.
   const keys = useRef<(event: KeyboardEvent) => void>(() => {});

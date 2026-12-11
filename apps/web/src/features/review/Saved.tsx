@@ -17,7 +17,7 @@ export function Saved({ gameId, onPly }: { gameId: string; onPly: (ply: number) 
       {items.map((item) => (
         <li key={item.id}>
           <button type="button" onClick={() => onPly(item.ply)}>
-            <span className="number muted">{Math.ceil(item.ply / 2)}{item.side === 'white' ? '.' : '…'}</span> <strong>{item.san}</strong>
+            <span className="number muted">{item.fullmove}{item.side === 'white' ? '.' : '…'}</span> <strong>{item.san}</strong>
             {item.category && <span className="grade-name"><span className={`grade ${item.category}`} aria-hidden="true">{SYMBOL[item.category]}</span>{t(`cat.${item.category}`)}</span>}
             {item.kind === 'auto' && <span className="muted small-text">{t('saved.auto')}</span>}
             {item.note && <span className="note">{item.note}</span>}

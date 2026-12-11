@@ -1,8 +1,12 @@
+import calendar
+import threading
+
 import httpx
 import pytest
+from sqlalchemy import text
 
 from app.db.models import Move
-from app.services import chesscom
+from app.services import chesscom, games
 from tests.conftest import provider_game
 from tests.fixtures import golden
 
@@ -52,7 +56,8 @@ def test_unchanged_months_are_not_downloaded_again(client, provider):
 def test_fresh_answers_are_reused_without_a_request(client, provider):
     provider.add("2026-01", provider_game(1))
     body = dict(games=[provider_game(1)])
-    provider.script = [None, None, httpx.Response(200, json=body, headers={"Cache-Control": "max-age=600"})]
+    index = dict(archives=["https://api.chess.com/pub/player/alpha/games/2026/01"])
+    provider.script = [None, *(httpx.Response(200, json=data, headers={"Cache-Control": "max-age=600"}) for data in (index, body))]
     add(client)
     provider.requests.clear()
     assert client.post(f"{API}/players/alpha/sync", json={}).json()["months"][0]["status"] == "fresh"
@@ -190,3 +195,47 @@ def test_strange_answers(client, provider, body):
     provider.script = [None, httpx.Response(200, text=body)]
     reply = add(client)
     assert reply.json().get("error", {}).get("code") == "PROVIDER_ERROR" or reply.json()["coverage"]["monthsAvailable"] == 0
+
+
+@pytest.mark.parametrize("way", ["refresh", "import"])
+def test_a_new_month_and_the_rest_of_the_last_one_are_found(client, provider, monkeypatch, way):
+    clock = [calendar.timegm((2026, 1, 10, 12, 0, 0))]
+    monkeypatch.setattr("app.services.games.now", lambda: clock[0])
+    provider.add("2025-12", provider_game(100, end=clock[0] - 2_000_000))
+    provider.add("2026-01", *(provider_game(n, end=clock[0] - 5000) for n in range(1, 40)))  # more than a first page
+    add(client)
+    provider.add("2026-01", provider_game(50, end=clock[0] + 1_000_000))  # later in January
+    provider.add("2026-02", provider_game(200, end=clock[0] + 2_500_000))
+    provider.add("2026-03", provider_game(300, end=clock[0] + 5_000_000))
+    clock[0] = calendar.timegm((2026, 3, 20, 0, 0, 0))
+    provider.requests.clear()
+    reply = client.post(f"{API}/players/alpha/sync", json={}) if way == "refresh" else add(client)
+    assert reply.json()["coverage"]["newestSynced"] == "2026-03"
+    numbers = {int(game["url"].rsplit("/")[-1]) for game in cards(client, "?limit=100")["items"]}
+    assert {50, 200, 300} <= numbers
+    assert not [r for r in provider.requests if r.url.path.endswith("2025/12")] or way == "import"
+    provider.requests.clear()
+    client.post(f"{API}/players/alpha/sync", json={})
+    assert [r.url.path[-7:] for r in provider.requests if "/games/2" in r.url.path] == ["2026/03"]  # the others are complete now
+
+
+def test_a_game_opens_while_a_review_writes(client, provider, monkeypatch):
+    """The other writer commits between the first read and the first write of the request."""
+    provider.add("2026-01", provider_game(1))
+    add(client)
+    card = cards(client)["items"][0]["id"]
+    factory, rows = client.app.state.factory, games.pgn.rows
+    writers = []
+
+    def slow(*args):
+        def write():
+            with factory.begin() as db:
+                db.execute(text("UPDATE player SET display_name='x'"))
+        writers.append(threading.Thread(target=write))
+        writers[-1].start()
+        writers[-1].join(1)
+        return rows(*args)
+    monkeypatch.setattr("app.services.games.pgn.rows", slow)
+    reply = client.get(f"{API}/games/{card}?player=alpha")
+    writers[0].join()
+    assert reply.status_code == 200 and len(reply.json()["moves"]) == 6

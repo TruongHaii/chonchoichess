@@ -48,3 +48,16 @@ def test_hostile_text_is_contained():
 def test_annotations_are_not_mistaken_for_moves():
     parsed = pgn.parse(game("1. e4! $1 {good (really)} (1. d4 d5 (1... Nf6 2. c4)) 1... e5?! ; aside\n2. 0-0 Nc6", "1-0").replace("2. 0-0", "2. Nf3"))
     assert [m.uci() for m in parsed.moves] == ["e2e4", "e7e5", "g1f3", "b8c6"]
+
+
+@pytest.mark.parametrize("header, end", [("1-0", "*"), ("1-0", "0-1"), ("*", "1-0"), ("1/2-1/2", "1-0")])
+def test_header_and_move_text_have_to_agree(header, end):
+    text = f'[Event "x"]\n[Result "{header}"]\n\n1. e4 e5 {{1-0 is only a comment}} (1... c5) 2. Nf3 {end}\n'
+    with pytest.raises(AppError) as error:
+        pgn.parse(text)
+    assert error.value.code == "PGN_RESULT_CONFLICT"
+
+
+@pytest.mark.parametrize("header, end", [('[Result "1-0"]', "1-0"), ('[Result "1-0"]', ""), ('[Event "x"]', "1-0")])
+def test_one_result_is_enough(header, end):
+    assert pgn.parse(f"{header}\n\n1. e4 e5 2. Nf3 {end}\n").result == "1-0"

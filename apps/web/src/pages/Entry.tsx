@@ -23,7 +23,7 @@ export function Entry() {
       const username = reply.player.username;
       setRecent([username, ...recent.filter((other) => other !== username)].slice(0, 6));
       client.removeQueries({ queryKey: ['games', username] });
-      if (reply.offline) client.setQueryData(['offline', username], true);
+      client.setQueryData(['offline', username], reply.offline);
       void navigate(`/players/${encodeURIComponent(username)}`);
     },
   });

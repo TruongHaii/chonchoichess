@@ -7,7 +7,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Header, Query, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
-from sqlalchemy import select, text
+from sqlalchemy import delete, select, text
 from sqlalchemy.exc import SQLAlchemyError
 
 from .. import db as database
@@ -101,11 +101,13 @@ def game_detail(game_id: str, request: Request, player: str | None = None) -> s.
         row, link = games.game(session, game_id), None
         if player:
             link = session.get(PlayerGame, (games.player(session, player).id, game_id))
-        runs = list(session.execute(select(AnalysisRun.id, AnalysisRun.status, AnalysisRun.progress).where(AnalysisRun.game_id == game_id).order_by(AnalysisRun.created_at.desc())))
+        runs = list(session.execute(select(AnalysisRun.id, AnalysisRun.status, AnalysisRun.progress, AnalysisRun.error_code).where(AnalysisRun.game_id == game_id).order_by(AnalysisRun.created_at.desc(), text("analysis_run.rowid DESC"))))
         # A finished review is shown first. Without one, the latest partial result is better than nothing.
         best = next((r.id for r in runs if r.status == "completed"), None) or next((r.id for r in runs if r.status not in ("queued", "running") and r.progress), None)
+        failed = runs[0] if runs and runs[0].status == "failed" and runs[0].id != best else None
         return s.GameDetail(game=_card(row, games.review_status(session, [game_id]).get(game_id, "none"), link), initial_fen=row.initial_fen, pgn=row.pgn, latest_run_id=best,
                             active_run_id=next((r.id for r in runs if r.status in ("queued", "running")), None),
+                            failed_run=s.FailedRun(id=failed.id, error_code=failed.error_code) if failed else None,
                             moves=[s.MoveRow(ply=m.ply, fullmove=m.fullmove_no, side=m.side, san=m.san, uci=m.uci, fen_before=m.before_fen, fen_after=m.after_fen, clock_ms=m.clock_ms) for m in moves])
 
 
@@ -218,7 +220,7 @@ def saved_moves(request: Request, game_id: Annotated[str | None, Query(alias="ga
 def _saved(request: Request, row: SavedMove, game: Game) -> s.SavedMove:
     move = games.moves(request.app.state.factory, game.id)[row.ply - 1]
     return s.SavedMove(id=row.id, game_id=row.game_id, ply=row.ply, run_id=row.run_id, kind=row.kind, category=row.category, note=row.note, created_at=row.created_at,
-                       san=move.san, side=move.side, fen_after=move.after_fen, white=game.white_name, black=game.black_name)
+                       san=move.san, side=move.side, fullmove=move.fullmove_no, fen_after=move.after_fen, white=game.white_name, black=game.black_name)
 
 
 @router.post("/saved-moves", status_code=201)
@@ -248,7 +250,10 @@ def delete_saved_move(saved_id: int, request: Request) -> s.Deleted:
         row = session.get(SavedMove, saved_id)
         if row is None:
             raise AppError("SAVED_MOVE_NOT_FOUND", 404, "This saved move does not exist")
-        session.delete(row)
+        if row.kind == "auto":  # every review of the game adds its own, and the list shows them as one
+            session.execute(delete(SavedMove).where(SavedMove.profile == row.profile, SavedMove.game_id == row.game_id, SavedMove.ply == row.ply, SavedMove.kind == "auto"))
+        else:
+            session.delete(row)
     return s.Deleted(deleted=1)
 
 

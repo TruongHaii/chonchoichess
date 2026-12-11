@@ -1931,6 +1931,33 @@
         "title": "Evaluation",
         "description": "Always from White's point of view. Unavailable numbers are null, never zero."
       },
+      "FailedRun": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "errorCode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Errorcode"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "errorCode"
+        ],
+        "title": "FailedRun",
+        "description": "The newest review, when it failed and is not the one that is shown."
+      },
       "GameCard": {
         "properties": {
           "id": {
@@ -2130,6 +2157,16 @@
               }
             ],
             "title": "Activerunid"
+          },
+          "failedRun": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FailedRun"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false,
@@ -2140,7 +2177,8 @@
           "pgn",
           "moves",
           "latestRunId",
-          "activeRunId"
+          "activeRunId",
+          "failedRun"
         ],
         "title": "GameDetail"
       },
@@ -3126,6 +3164,10 @@
             ],
             "title": "Side"
           },
+          "fullmove": {
+            "type": "integer",
+            "title": "Fullmove"
+          },
           "fenAfter": {
             "type": "string",
             "title": "Fenafter"
@@ -3152,6 +3194,7 @@
           "createdAt",
           "san",
           "side",
+          "fullmove",
           "fenAfter",
           "white",
           "black"

@@ -51,6 +51,12 @@ export function useReview(detail: GameDetail | undefined) {
     return () => source.close();
   }, [activeId, gameId, ready, client]);
 
+  // A copy from before the end of this review, for example after a visit to another game.
+  const outdated = !!shown.data && isActive(shown.data);
+  useEffect(() => {
+    if (outdated && shownId !== activeId) void client.invalidateQueries({ queryKey: ['analysis', shownId] });
+  }, [outdated, shownId, activeId, client]);
+
   const start = useMutation({
     mutationFn: ({ id, preset, force }: { id: string; preset: Preset; force: boolean }) => api.analyze(id, preset, force),
     onSuccess: (_run, { id }) => {
@@ -60,7 +66,7 @@ export function useReview(detail: GameDetail | undefined) {
   });
   const cancel = useMutation({ mutationFn: (id: string) => api.cancel(id), onSuccess: () => client.invalidateQueries({ queryKey: ['game', gameId] }) });
 
-  const finished = shown.data && shown.data.gameId === gameId ? shown.data : null;
+  const finished = shown.data && !outdated && shown.data.gameId === gameId ? shown.data : null;
   const running = active.data && active.data.gameId === gameId && isActive(active.data) ? active.data : null;
-  return { run: finished ?? running, running, loading: shown.isLoading, error: shown.error, start, cancel };
+  return { run: finished ?? running, running, loading: shown.isLoading || (outdated && !running), error: shown.error, start, cancel };
 }

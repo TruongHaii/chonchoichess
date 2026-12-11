@@ -99,5 +99,6 @@
     }
   ],
   "latestRunId": null,
-  "activeRunId": null
+  "activeRunId": null,
+  "failedRun": null
 }

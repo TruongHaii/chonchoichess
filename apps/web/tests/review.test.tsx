@@ -1,5 +1,5 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { apply } from '@/api/useReview';
 import type { Analysis, GameDetail, MoveReview, RunEvent } from '@/api/client';
 import { analysis, copy, events, failure, gameDetail, gameRoutes, id, open, type Routes, savedMoves, serve, Stream } from './helpers';
@@ -254,5 +254,49 @@ describe('saved moves', () => {
     await user.click(await screen.findByRole('tab', { name: 'Đã lưu' }));
     expect(await screen.findByText(item.note)).toBeTruthy();
     expect(document.querySelector('img[src=x]')).toBeNull();
+  });
+});
+
+describe('findings of the first review round', () => {
+  it('keeps playing by itself while a review sends results', async () => {
+    const going = run({ status: 'running', moves: [], progress: 0, lastSeq: 1, summary: null });
+    serve({ ...gameRoutes(detail({ activeRunId: 'run-1' })), 'GET /analyses/run-1': () => ({ body: going }) });
+    const { place } = open(`/study?game=${id}`);
+    await waitFor(() => expect(Stream.all).toHaveLength(1));
+    await screen.findByRole('progressbar');
+    vi.useFakeTimers();
+    fireEvent.keyDown(window, { key: ' ' });
+    for (let seq = 2; seq < 8; seq++) {  // a result every 0.3 s, the board moves every second
+      act(() => { vi.advanceTimersByTime(300); });
+      act(() => Stream.all[0]!.send(event('move', seq, analysis.moves[seq - 2]!)));
+    }
+    expect(ply(place())).toBe(1);
+  });
+
+  it('asks again when its copy of a finished review is from before the end', async () => {
+    let asked = 0;
+    const early = run({ status: 'running', moves: analysis.moves.slice(0, 2), progress: 2, summary: null });
+    serve({ ...reviewed(), 'GET /analyses/run-1': () => ({ body: asked++ ? run() : early }) });
+    open(`/study?game=${id}`);
+    await screen.findByRole('row', { name: /^Độ chính xác/ });
+    expect(asked).toBe(2);
+    expect(screen.queryByText(/Phân tích bị dừng/)).toBeNull();
+  });
+
+  it('numbers saved moves like the board', async () => {
+    const item = { ...copy(savedMoves.items[0]!), gameId: id, ply: 2, side: 'white' as const, fullmove: 31 };
+    serve({ ...reviewed(), 'GET /saved-moves': () => ({ body: { items: [item] } }) });
+    const { user } = open(`/study?game=${id}`);
+    await user.click(await screen.findByRole('tab', { name: 'Đã lưu' }));
+    await screen.findByText('31.');
+  });
+
+  it.each([null, 'run-1'])('says why the newest attempt failed (older review: %s)', async (latestRunId) => {
+    const failedRun = { id: 'run-2', errorCode: 'ENGINE_FAILED' };
+    serve({ ...reviewed(), ...gameRoutes(detail({ latestRunId, failedRun })) });
+    open(`/study?game=${id}`);
+    await screen.findByText(/Stockfish dừng đột ngột/);
+    if (latestRunId) await screen.findByRole('row', { name: /^Độ chính xác/ });
+    expect(screen.getByRole('button', { name: latestRunId ? /Phân tích/ : 'Phân tích ván đấu' })).toBeTruthy();
   });
 });

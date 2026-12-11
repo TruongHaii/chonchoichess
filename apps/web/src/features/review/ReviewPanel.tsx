@@ -44,6 +44,7 @@ export function ReviewPanel({ detail, review, ply, onPly, onLine }: Props) {
   return (
     <div className="review">
       <Start detail={detail} review={review} />
+      {!running && detail.failedRun && <Notice tone="error">{t('analysis.failed')}. {t(`error.${detail.failedRun.errorCode}` as Key) ?? ''}</Notice>}
       {run && run !== running && running && <Notice>{t('analysis.older')}</Notice>}
       {review.loading && <p role="status" className="muted">{t('app.loading')}</p>}
       {review.error && <Failure error={review.error} />}

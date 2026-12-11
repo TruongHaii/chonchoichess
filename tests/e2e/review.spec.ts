@@ -105,9 +105,11 @@ test('a running review can be cancelled, keeps its moves and can be started agai
 test('another player starts clean, and older months can be loaded', async ({ page }) => {
   await enter(page);
   await openGame(page, 'Beta');
-  const more = page.getByRole('button', { name: 'Tìm ở tháng cũ hơn' });
-  if (await more.isVisible()) await more.click();
-  await expect(page.locator('.card', { hasText: 'OldFriend' })).toBeVisible();
+  const summer = page.locator('.card', { hasText: 'SummerRival' });
+  await expect(summer).toHaveCount(0);
+  await page.getByRole('button', { name: 'Tìm ở tháng cũ hơn' }).click();
+  await expect(summer).toBeVisible();
+  await expect(page.getByText('Đã hiển thị tất cả ván.')).toBeVisible();
   await page.getByRole('link', { name: 'Đổi tài khoản' }).click();
   await page.getByLabel('USERNAME CHESS.COM').fill('omega');
   await page.keyboard.press('Enter');

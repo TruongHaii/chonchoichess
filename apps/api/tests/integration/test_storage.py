@@ -180,3 +180,36 @@ def test_the_log_names_no_player(client, caplog):
     lines = [r.getMessage() for r in caplog.records if r.name.startswith("app") or "ms" in r.getMessage()]
     assert any("/players/{username}/games 200" in line for line in lines), lines
     assert "alpha" not in " ".join(lines).lower()
+
+
+@pytest.mark.parametrize("damage", [b"not a database at all", b"SQLite format 3\0" + b"x" * 5000, b""])
+def test_restore_replaces_a_damaged_database_and_keeps_it(tmp_path, damage):
+    good, target = tmp_path / "good.sqlite", tmp_path / "live.sqlite"
+    engine = database.connect(tmp_path / "source.sqlite")
+    database.migrate(engine)
+    engine.dispose()
+    database.backup(tmp_path / "source.sqlite", good)
+    target.write_bytes(damage)
+    (tmp_path / "live.sqlite-wal").write_bytes(b"old")
+    kept = database.restore(good, target)
+    database.check(target)
+    assert kept.read_bytes() == damage
+    assert not list(tmp_path.glob("*.part")) and not (tmp_path / "live.sqlite-wal").exists()
+
+
+def test_saved_moves_have_their_real_number_and_go_at_once(client):
+    late = golden.game("1... Kd7 2. Kd2 Kd6", "1/2-1/2", SetUp="1", FEN="4k3/8/8/8/8/8/4P3/4K3 b - - 0 30")
+    game = client.post("/api/v1/games/import-pgn", json=dict(pgn=late)).json()["id"]
+    saved = client.post("/api/v1/saved-moves", json=dict(gameId=game, ply=2, note="")).json()
+    assert (saved["san"], saved["side"], saved["fullmove"]) == ("Kd2", "white", 31)
+    runs = []
+    for _ in range(2):
+        runs.append(client.post(f"/api/v1/games/{game}/analyses", json=dict(force=True)).json()["id"])
+        client.app.state.jobs.wait(runs[-1])
+    with client.app.state.factory.begin() as db:  # what two reviews of one game leave
+        db.execute(text("DELETE FROM saved_move WHERE kind='auto'"))
+        db.add_all(SavedMove(profile="local", game_id=game, ply=ply, run_id=run, kind="auto", category="great", note="", created_at=n) for n, run in enumerate(runs) for ply in (1, 3))
+    listed = lambda: {(i["kind"], i["ply"]): i["id"] for i in client.get(f"/api/v1/saved-moves?gameId={game}").json()["items"]}
+    assert set(listed()) == {("manual", 2), ("auto", 1), ("auto", 3)}
+    client.delete(f"/api/v1/saved-moves/{listed()['auto', 3]}")
+    assert set(listed()) == {("manual", 2), ("auto", 1)}

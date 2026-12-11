@@ -137,8 +137,12 @@ class Review:
                 notes.append(_note("comparison", again))
                 old, (best, other) = best, again.lines[:2]
                 played = best if best.move == move else other
+                rest = [line for line in lines if line.move not in (old.move, move)]
                 second = other
-                lines = (*again.lines[:2], *(line for line in lines if line.move not in (old.move, move)))
+                for line in rest:  # not part of the comparison, but maybe the closest alternative
+                    if _better(line.eval, second.eval, white):
+                        second = line
+                lines = (*again.lines[:2], *rest)
         exact = all(line.eval.bound == "exact-or-unspecified" for line in (best, played))
         return Root(best, played, second, lines, best.move == move, exact, notes)
 
@@ -246,5 +250,6 @@ def summarize(rows: list[dict], plies: int, opening: dict, phases: dict) -> dict
                     pending=sum(r["classification"] is None for r in mine), forced=sum("forced" in r["flags"] for r in mine),
                     phases={p: score([r for r in mine if r["phase"] == p]) for p in phase.PHASES}, performance=estimate(dict(side=name)))
     scored = sum(r["accuracy"] is not None for r in rows)
-    return dict(provisional=len(rows) < plies or scored < plies, coverage=dict(analyzed=len(rows), scored=scored, total=plies), white=side("white"), black=side("black"),
+    graded = sum(r["classification"] is not None for r in rows)
+    return dict(provisional=min(scored, graded) < plies, coverage=dict(analyzed=len(rows), scored=scored, total=plies), white=side("white"), black=side("black"),
                 opening=opening, phases={k: phases[k] for k in ("version", "boundaries", "counts")})

@@ -1,41 +1,29 @@
-# Milestone 0 handoff
+# Milestone 1 handoff
 
 | | |
 |---|---|
-| Task | M0, development coordinator. Requirements in `M0-REQUIREMENTS.md` |
-| Branch | `m0/hardening`, from `bootstrap/m0` at `e3da20f` |
-| Agents | Codex wrote `e3da20f` and part of the hardening, then reached its usage limit. Claude Code took over as backup on 2026-12-10 |
-| Contracts and migrations | None. No website code |
+| Task | M1, all tasks from `M1-CONTRACT` to `M1-QA` |
+| Branch | `m1/integration`, on top of `m0/hardening` |
+| Built | Directly in the worktree `../chess-m1`, not by the coordinator. The owner allowed it on 2026-12-11 |
+| Contracts | v1, new |
+| Migrations | `0001`, creates the database |
 
-## What changed since `e3da20f`
+## What exists
 
-The first independent review rejected `e3da20f` (`reviews/M0-REVIEW.md`). The coordinator was then reworked:
-
-- Candidate verification runs in a macOS sandbox without the home folder, coordinator state, other processes' environment, the owner's terminals, local sockets, launchd or preferences. Dependencies are installed from generated, hashed lock files.
-- A task goes through implement, verify, review and accepted. Any defect returns to implement with the findings. Attempts, provider errors, crashes and limits are all bounded.
-- A child process is recorded before it starts, so the next run stops whatever a crash left.
-- Usage limits are tracked per provider. The available agent covers both roles and the missing cross-review is owed. It runs when the agent returns, and a rejection reopens the task.
-- A gate needs evidence bound to the exact code, with every check passing. A check fails until it reports. A missing provider review must be accepted by name in the approval phrase.
-- `docs/agent/completed.json` lists tasks finished outside the queue.
-- The owner made the project local-first (ADR 0002, specification section 0.1). The GitHub workflow is gone, and every gate now runs the full coordinator tests on this Mac.
+API with import, storage, engine jobs, scoring and live events in `apps/api`. Website in `apps/web`. Browser and live checks in `tests/`. Scripts for setup, start, checks and backup in `scripts/`. Requirements with their evidence are in `M1-REQUIREMENTS.md`, choices in `docs/adr/0003-milestone-1-choices.md`.
 
 ## How to check it
 
-`./lab test` runs the suite. `LAB_TEST_NETWORK=1 LAB_TEST_LAUNCHD=1 ./lab test` adds real dependency installs and a real launchd service. `./lab verify 0` includes the network cases and also calls both real CLIs. `./lab review 0 --by codex` asks for a review. Results are in `evidence/m0.json` once collected.
+`sh scripts/setup`, then `sh scripts/verify-milestone 1`. About two minutes. Needs the internet, Stockfish and the test browser.
 
 ## Known limits
 
-- Task verification needs the macOS sandbox. Linux runs the coordinator tests only, and skips the sandbox ones.
-- A launchd job cannot read `~/Documents`. The background service needs a checkout elsewhere, and is not installed.
-- Sleep and reboot recovery of the service have not been tested on a real machine.
-- The older coordinator in `bootstrap/m0` cannot open a queue that this version has upgraded.
-
-## Paused work
-
-M1 was started before the M0 gate and is paused. The local worktree `../chess-m1` (branch `m1/integration`) holds uncommitted scoring, classification, opening and phase rules with 35 passing tests. Keep it, and continue there after the gate.
+- A standard review of a 40-move game takes about 4 minutes on an M3. The quick level takes about 20 seconds.
+- A search that stops at its time limit can give a slightly different result in another run.
+- There is no estimated performance until a calibrated model exists (milestone 3).
+- Chess960 and other variants are left out and counted.
+- `docs/agent/completed.json` does not list the M1 tasks. The integrator adds them after the owner's acceptance.
 
 ## Next
 
-1. Independent reviews by Claude and by Codex, the latter once its limit resets.
-2. `./lab verify 0`, then commit the evidence.
-3. The owner runs `./lab approve 0`. M1 starts with `M1-CONTRACT`.
+The owner tries the app and accepts or rejects milestone 1. Milestone 2 starts only after that.

@@ -196,3 +196,18 @@ def test_illegal_engine_lines_are_cut():
     moves = [chess.Move.from_uci(u) for u in ("e2e4", "e7e5", "e4e5", "a7a6")]
     assert [m.uci() for m in legal(board, moves)] == ["e2e4", "e7e5"]
     assert legal(board, [chess.Move.from_uci("e2e5")]) == ()
+
+
+def test_a_comparison_of_two_moves_does_not_hide_the_third():
+    """d4 +60 and e4 +55 in the wide search. Alone, a3 shows +90 and then beats d4 by far, but e4 is still close to it."""
+    first = chess.Board()
+    scores = {(first.epd(), m.uci()): {"d2d4": 60, "e2e4": 55, "g1f3": 20, "a2a3": 0}.get(m.uci(), 10) for m in first.legal_moves}
+
+    class Noisy(Table):
+        def search(self, board, budget, multipv=1, root=None, cancelled=None):
+            if board.ply() == 0 and root and len(root) == 1:
+                return Search((Line(root[0], Eval("cp", whiteCp=90), tuple(root)),), 18, 1, 1, 18)
+            return super().search(board, budget, multipv, root, cancelled)
+    rows, _ = review(golden.game("1. a3 a6", "1-0"), Noisy(scores, {(first.epd(), "a2a3"): 70, (first.epd(), "d2d4"): -300}))
+    assert rows[0]["best"]["uci"] == "a2a3"
+    assert 0 < rows[0]["evidence"]["secondGap"] < 3

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import base64
+import calendar
 import hashlib
 import json
 import time
@@ -80,25 +81,40 @@ def _index(factory, client, name: str, known: Player | None) -> None:
 
 
 def sync(factory, client, value: str, months: list[str] | None = None, older: int = 0, first: bool = False) -> list[dict]:
-    """Download named months, the next older ones, or what a first page needs. Newest first, one at a time."""
+    """Download named months, the next older ones, or everything new. Newest first, one at a time."""
     name, done = chesscom.username(value), []
     with factory() as db:
         row = player(db, name)
-        known = list(db.execute(select(Archive.year_month, Archive.status).where(Archive.player_id == row.id).order_by(Archive.year_month.desc())))
+    if months is None and not older and not first and row.index_json.get("freshUntil", 0) <= now():
+        _index(factory, client, name, row)  # a month may have begun since the import
+    with factory() as db:
+        known = list(db.execute(select(Archive.year_month, Archive.status, Archive.last_success_at).where(Archive.player_id == row.id).order_by(Archive.year_month.desc())))
     if months is not None:
-        unknown = sorted(set(months) - {m for m, _ in known})
+        unknown = sorted(set(months) - {m for m, *_ in known})
         if unknown:
             raise AppError("MONTH_NOT_AVAILABLE", 404, "Chess.com lists no games for this month", months=unknown)
         wanted = sorted(set(months), reverse=True)[:MAX_MONTHS]
     elif older:
-        wanted = [m for m, status in known if status != "synced"][:min(older, MAX_MONTHS)]
+        wanted = [m for m, status, _ in known if status != "synced"][:min(older, MAX_MONTHS)]
     else:
-        wanted = [m for m, _ in known[:FIRST_MONTHS if first else 1]]
+        # The newest month, months that went on after their last download, and months without any that came after those.
+        last = max((m for m, status, _ in known if status == "synced"), default="9999")
+        due = {m for m, status, seen in known if m > last or (status == "synced" and seen < _end(m))} | {m for m, *_ in known[:1]}
+        wanted = sorted(due, reverse=True)[:MAX_MONTHS]
     for month in wanted:
         done.append(_month(factory, client, name, month))
-        if first and _stored(factory, name) >= FIRST_PAGE:
-            break
+    if first:
+        for month in [m for m, *_ in known[:FIRST_MONTHS] if m not in wanted]:
+            if _stored(factory, name) >= FIRST_PAGE:
+                break
+            done.append(_month(factory, client, name, month))
     return done
+
+
+def _end(month: str) -> int:
+    """When a month is surely complete: Chess.com can be a day late."""
+    year, number = map(int, month.split("-"))
+    return calendar.timegm((year + number // 12, number % 12 + 1, 2, 0, 0, 0))
 
 
 def _stored(factory, name: str) -> int:
@@ -245,9 +261,11 @@ def moves(factory, game_id: str) -> list[Move]:
         row = game(db, game_id)
     if len(found) == row.ply_count:
         return found
+    parsed = pgn.rows(game_id, pgn.parse(row.pgn))  # before the transaction, which keeps other writers waiting
     with factory.begin() as db:
+        game(db, game_id)
         have = set(db.scalars(select(Move.ply).where(Move.game_id == game_id)))
-        db.add_all(Move(**values) for values in pgn.rows(game_id, pgn.parse(row.pgn)) if values["ply"] not in have)
+        db.add_all(Move(**values) for values in parsed if values["ply"] not in have)
     with factory() as db:
         return list(db.scalars(select(Move).where(Move.game_id == game_id).order_by(Move.ply)))
 
