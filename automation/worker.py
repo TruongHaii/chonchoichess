@@ -54,6 +54,10 @@ def save(path, data):
     os.replace(temp, path)
 
 
+class Paused(RuntimeError):
+    """The owner paused or stopped the queue. The finished stage is kept, and no budget is spent."""
+
+
 class Rejected(Candidate):
     """A reviewer's findings. Only a later review can replace them."""
 
@@ -149,7 +153,7 @@ def review(root, directory, sha, base, brief, reviewer, registry):
         processes.run(['git', 'worktree', 'remove', '--force', str(tree)], root)
 
 
-def execute(root, task, state, attempt, available=providers.PROVIDERS):
+def execute(root, task, state, attempt, available=providers.PROVIDERS, paused=lambda: False):
     """Advance one task until it is accepted or one stage fails.
 
     The owner implements and the counterpart reviews. When one provider is unavailable the other
@@ -165,14 +169,14 @@ def execute(root, task, state, attempt, available=providers.PROVIDERS):
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     with (directory / 'lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        return _execute(root, task, state, directory, attempt, available)
+        return _execute(root, task, state, directory, attempt, available, paused)
 
 
 def choose(preferred, available):
     return preferred if preferred in available else providers.OTHER[preferred]
 
 
-def _execute(root, task, state, directory, attempt, available):
+def _execute(root, task, state, directory, attempt, available, paused):
     registry = processes.Registry(state / 'child.json')
     base = git(root, 'rev-parse', 'HEAD')
     digest = hashlib.sha256(json.dumps(task, sort_keys=True).encode()).hexdigest()
@@ -195,6 +199,8 @@ def _execute(root, task, state, directory, attempt, available):
             implementer = choose(task['owner'], available)
             advance(candidate=_implement(root, task, state, directory, point, attempt, implementer, registry),
                     implementer=implementer, phase='verify', refused='')
+            if paused():
+                raise Paused('after the implementation')
         sha = point['candidate']
         if point['phase'] == 'verify':
             command = task['verify']
@@ -210,6 +216,8 @@ def _execute(root, task, state, directory, attempt, available):
                 raise Candidate(f'Verification {command} exited {code}:\n{processes.end(output, 6000)}')
             advance(phase='review', exit=code, command=command, output=processes.end(output, 4000),
                     output_hash=hashlib.sha256(output.encode()).hexdigest())
+            if paused():
+                raise Paused('after the verification')
         if point['phase'] == 'review':
             reviewer = choose(providers.OTHER[point['implementer']], available)
             answer = review(root, directory, sha, base, brief(task, point), reviewer, registry)

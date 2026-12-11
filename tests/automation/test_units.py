@@ -115,11 +115,17 @@ class EditTest(unittest.TestCase):
         self.assertFalse((self.tree / 'src/a/b.py').exists())
 
 
+def folder_for(test):
+    """A folder that is gone after the test, whatever happened in it."""
+    temp = tempfile.TemporaryDirectory(prefix='lab-test-')
+    test.addCleanup(temp.cleanup)
+    return Path(temp.name).resolve()
+
+
 @unittest.skipUnless(sandbox.supported(), 'macOS sandbox')
 class SandboxTest(unittest.TestCase):
     def setUp(self):
-        self.box = Path(tempfile.mkdtemp(prefix='lab-test-')).resolve()
-        self.addCleanup(subprocess.run, ['rm', '-rf', str(self.box)])
+        self.box = folder_for(self)
         for name in ('work', 'home', 'tmp'):
             (self.box / name).mkdir()
 
@@ -134,12 +140,12 @@ class SandboxTest(unittest.TestCase):
 
     def test_filesystem(self):
         self.assertEqual(self.run_code("open('a','w').write('x'); open('/dev/null','w').write('x')")[0], 0)
-        home = Path(tempfile.mkdtemp()).resolve()  # stands in for the owner's
+        home = folder_for(self)  # stands in for the owner's
         (home / 'decoy').write_text('s')
         with mock.patch.dict(os.environ, HOME=str(home)):
             self.denied(f"import os; os.listdir({str(home)!r})")
             self.denied(f"open({str(home / 'decoy')!r}).read()")
-        outside = Path(tempfile.mkdtemp()).resolve()
+        outside = folder_for(self)
         (outside / 'state').write_text('s')
         self.denied(f"open({str(outside / 'state')!r}, 'a')")
         self.denied(f"open({str(outside / 'state')!r}).read()", hidden=[outside])
@@ -154,7 +160,7 @@ class SandboxTest(unittest.TestCase):
         server.close()
 
     def test_local_sockets_are_denied_with_and_without_internet(self):
-        folder = Path(tempfile.mkdtemp()).resolve()
+        folder = folder_for(self)
         server = socket.socket(socket.AF_UNIX)
         self.addCleanup(server.close)
         server.bind(str(folder / 's'))
@@ -165,7 +171,7 @@ class SandboxTest(unittest.TestCase):
         self.assertEqual(status, 0, output)
 
     def test_granted_folders_cannot_be_replaced(self):
-        extra = Path(tempfile.mkdtemp(prefix='lab-venv-')).resolve()
+        extra = folder_for(self)
         self.addCleanup(subprocess.run, ['rm', '-rf', str(extra)])
         for folder in (self.box, extra):
             for code in (f'os.rename({str(folder)!r}, {str(self.box / "tmp/moved")!r})', f'os.rename({str(folder)!r}, {str(folder) + "x"!r})', f'os.rmdir({str(folder)!r})'):
@@ -175,7 +181,7 @@ class SandboxTest(unittest.TestCase):
         self.assertEqual(status, 0, output)
 
     def test_hidden_files_cannot_be_linked_cloned_or_swapped_in(self):
-        hidden = Path(tempfile.mkdtemp(prefix='lab-hidden-')).resolve()
+        hidden = folder_for(self)
         self.addCleanup(subprocess.run, ['rm', '-rf', str(hidden)])
         source = hidden / 'state'
         source.write_text('decoy')
@@ -224,7 +230,7 @@ print('status', status, b'dummy-value' in buffer.raw)'''
 
     @unittest.skipUnless(os.environ.get('LAB_TEST_LAUNCHD') == '1', 'uses the login session: LAB_TEST_LAUNCHD=1')
     def test_launch_services_cannot_start_anything_outside(self):
-        outside = Path(tempfile.mkdtemp()).resolve() / 'escaped'
+        outside = folder_for(self) / 'escaped'
         script = self.box / 'work/run.command'
         script.write_text(f'#!/bin/sh\ntouch {outside}\n')
         script.chmod(0o755)
@@ -249,7 +255,7 @@ print('status', services.LSOpenCFURLRef(make(None, path, len(path), False), None
         victim.wait()
 
     def test_detached_child_stays_confined(self):
-        outside = Path(tempfile.mkdtemp()).resolve()
+        outside = folder_for(self)
         child = f"open('ran', 'w').write('1'); open({str(outside / 'escape')!r}, 'w')"
         status, output = self.run_code(f"import subprocess, sys; sys.exit(subprocess.Popen([sys.executable, '-c', {child!r}], start_new_session=True).wait())")
         self.assertTrue((self.box / 'work/ran').exists(), output)
@@ -310,7 +316,7 @@ class RuntimeRootTest(unittest.TestCase):
 
 class PlainFileTest(unittest.TestCase):
     def setUp(self):
-        self.temp = Path(tempfile.mkdtemp()).resolve()
+        self.temp = folder_for(self)
         self.addCleanup(subprocess.run, ['rm', '-rf', str(self.temp)])
         self.box, self.outside = self.temp / 'box', self.temp / 'outside'
         (self.box / 'work/apps').mkdir(parents=True)

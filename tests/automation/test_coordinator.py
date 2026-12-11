@@ -1,5 +1,8 @@
 import json
 import os
+from pathlib import Path
+import pty
+import shutil
 import signal
 import subprocess
 import sys
@@ -519,6 +522,41 @@ class OperatorTest(Project):
         self.lab('start')
         self.assertIn('T1', self.status()['completed'])
 
+    def test_pause_and_stop_wait_for_the_stage_and_not_for_the_task(self):
+        for action, stage, done in (('pause', 'implement', ['codex implement']), ('stop', 'verify', ['codex implement'])):
+            with self.subTest(stage=stage):
+                self.make(task(verify=['sh', 'scripts/check']), files={'scripts/check': 'sleep 3' if stage == 'verify' else 'true'},
+                          behave=GOOD if stage == 'verify' else 'time.sleep(3)\n' + GOOD)
+                process = self.popen('start')
+                point = self.root / '.git/chess-lab/workers/T1/checkpoint.json'
+                self.wait(lambda: self.calls() if stage == 'implement' else point.exists() and json.loads(point.read_text())['phase'] == 'verify')
+                self.lab(action)
+                process.wait(60)
+                self.assertEqual(self.calls(), done)
+                self.assertEqual(json.loads(point.read_text())['phase'], 'verify' if stage == 'implement' else 'review')
+                self.behave(GOOD)
+                self.lab('resume')
+                self.lab('start')
+                self.assertEqual(self.calls(), ['codex implement', 'claude review'])
+                self.assertIn('T1', self.status()['completed'])
+
+    def test_killed_verification_leaves_no_folder_and_no_process(self):
+        self.make(task(verify=['sh', 'scripts/check']), files={'scripts/check': 'pwd > "$TMPDIR/../place"; sleep 60'})
+        process = self.popen('start')
+        record = self.root / '.git/chess-lab/box'
+        self.wait(lambda: record.exists() and (Path(record.read_text()) / 'place').exists())
+        box = Path(record.read_text())
+        self.addCleanup(shutil.rmtree, box, True)
+        process.kill()
+        process.wait()
+        lost = subprocess.Popen(['sleep', '60'], cwd=box / 'work', start_new_session=True)  # a child that the watcher missed
+        self.addCleanup(lost.kill)
+        self.assertTrue(box.exists())
+        self.lab('pause')
+        self.lab('setup')
+        self.assertIsNotNone(lost.wait(5))
+        self.assertFalse(box.exists() or record.exists())
+
     def test_second_coordinator_is_refused_clearly(self):
         self.make(behave='time.sleep(60)\n' + GOOD)
         process = self.popen('start')
@@ -816,6 +854,25 @@ class GateTest(Project):
         self.behave('reply = PASS')
         self.lab('review', '0', '--by', 'codex')
         self.commit('review')
+        self.lab('approve', '0', say='APPROVE M0')
+
+    def test_gate_is_checked_again_after_the_answer(self):
+        self.make(approve=False)
+        self.evidence(0)
+        before = self.git('rev-parse', '--abbrev-ref', 'HEAD')
+        for change, undo in ((('checkout', '-q', '-b', 'other'), ('checkout', '-q', before)), (('commit', '-q', '--allow-empty', '-m', 'x'), ('reset', '-q', '--hard', 'HEAD~1'))):
+            with self.subTest(change=change):
+                master, slave = pty.openpty()
+                asking = subprocess.Popen([sys.executable, 'automation/control.py', 'approve', '0'], cwd=self.root, env=self.env, stdin=slave, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                self.assertEqual(asking.stdout.read(4), b'Type')  # the question is open
+                self.git(*change)
+                os.write(master, b'APPROVE M0\n')
+                asking.communicate(timeout=60)
+                self.assertNotEqual(asking.returncode, 0)
+                self.git(*undo)
+                self.assertEqual(self.status()['milestone'], 0)
+                os.close(slave)
+                os.close(master)
         self.lab('approve', '0', say='APPROVE M0')
 
     def test_pass_that_could_not_be_stored_keeps_the_earlier_rejection(self):
