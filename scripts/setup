@@ -4,7 +4,7 @@
 need python3 'Install Python 3.12 or newer: brew install python'
 need npm 'Install Node.js 22 or newer: brew install node'
 python3 -c 'import sys; sys.exit(sys.version_info < (3, 12))' || { echo 'Python 3.12 or newer is needed.' >&2; exit 1; }
-node -e 'process.exit(Number(process.versions.node.split(".")[0]) < 22)' || { echo 'Node.js 22 or newer is needed.' >&2; exit 1; }
+node -e 'process.exit(Number(process.versions.node.split(".")[0]) < 22 ? 1 : 0)' || { echo 'Node.js 22 or newer is needed.' >&2; exit 1; }
 say 'Python packages'
 [ -x .venv/bin/python ] || python3 -m venv .venv
 .venv/bin/python -m pip install --quiet --disable-pip-version-check --require-hashes -r apps/api/requirements.lock
