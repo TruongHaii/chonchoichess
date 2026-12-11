@@ -22,6 +22,7 @@ from . import pgn
 
 log = logging.getLogger("chess_lab.jobs")
 DONE = ("completed", "cancelled", "failed")
+RETRY = 5.0  # seconds before the worker tries a refused database again
 KEEP_EVENTS = 20
 
 
@@ -51,6 +52,7 @@ class Jobs:
         self._wake, self._closing = threading.Condition(), False
         self._cancel: dict[str, threading.Event] = {}
         self._events: OrderedDict[str, list[dict]] = OrderedDict()
+        self._unsaved: dict[str, AnalysisRun] = {}  # ended, but the database refused to note it
         self._thread = threading.Thread(target=self._loop, name="analysis", daemon=True)
 
     def start(self) -> None:
@@ -147,27 +149,44 @@ class Jobs:
     # --- worker ---
 
     def _loop(self) -> None:
-        while True:
-            with self._wake:
-                run = None
-                while not self._closing:
-                    with self._factory() as db:
-                        run = db.scalar(select(AnalysisRun).where(AnalysisRun.status == "queued").order_by(AnalysisRun.created_at, AnalysisRun.id).limit(1))
-                    if run:
-                        break
-                    self._wake.wait(timeout=5)
-                if self._closing:
-                    return
-                flag = self._cancel.setdefault(run.id, threading.Event())
-                with self._factory.begin() as db:
-                    db.execute(update(AnalysisRun).where(AnalysisRun.id == run.id).values(status="running", started_at=int(time.time())))
+        """The only worker. It has to survive everything, also a database that cannot be written for a while."""
+        while not self._closing:
             try:
-                self._work(run, flag)
-            except Exception:  # the worker thread has to survive every job
-                log.exception("review %s failed", run.id)
-                self._finish(run, "failed", "INTERNAL")
-            finally:
-                self._cancel.pop(run.id, None)
+                for run in list(self._unsaved.values()):
+                    self._finish(run, "failed", "INTERNAL")
+                    del self._unsaved[run.id]
+                if run := self._claim():
+                    self._do(run)
+            except Exception as error:
+                log.error("the review queue waits for the database: %s", type(error).__name__)
+                with self._wake:
+                    if not self._closing:
+                        self._wake.wait(timeout=RETRY)
+
+    def _claim(self) -> AnalysisRun | None:
+        with self._wake:
+            run = None
+            while not self._closing:
+                with self._factory() as db:
+                    run = db.scalar(select(AnalysisRun).where(AnalysisRun.status == "queued").order_by(AnalysisRun.created_at, AnalysisRun.id).limit(1))
+                if run:
+                    break
+                self._wake.wait(timeout=5)
+            if self._closing:
+                return None
+            self._cancel.setdefault(run.id, threading.Event())
+            with self._factory.begin() as db:
+                db.execute(update(AnalysisRun).where(AnalysisRun.id == run.id).values(status="running", started_at=int(time.time())))
+            return run
+
+    def _do(self, run: AnalysisRun) -> None:
+        try:
+            self._work(run, self._cancel[run.id])
+        except Exception:
+            log.exception("review %s failed", run.id)
+            self._unsaved[run.id] = run
+        finally:
+            self._cancel.pop(run.id, None)
 
     def _work(self, run: AnalysisRun, flag: threading.Event) -> None:
         deadline = time.monotonic() + self._settings.job_seconds

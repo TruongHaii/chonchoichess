@@ -66,6 +66,8 @@ def evaluation(info: dict) -> Eval:
     if score is None:
         return Eval("unavailable", reason="NO_SCORE")
     bound = "lower" if info.get("lowerbound") else "upper" if info.get("upperbound") else "exact-or-unspecified"
+    if not score.turn:  # UCI speaks for the side to move. Seen from White, at least +1 for Black is at most -1
+        bound = {"lower": "upper", "upper": "lower"}.get(bound, bound)
     white, common = score.white(), dict(depth=info.get("depth"), nodes=info.get("nodes"), bound=bound)
     if white.is_mate():
         return Eval("mate", mateWhite=white.mate(), **common)

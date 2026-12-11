@@ -4,7 +4,7 @@ These are the app's own public rules. They are not the formulas of Chess.com or 
 
 | Version | Covers |
 |---|---|
-| `pipeline_v1` | Which positions are searched, and how |
+| `pipeline_v2` | Which positions are searched, and how |
 | `scoring_v1`, `public_formula_v1` | Winning chance, loss, accuracy |
 | `classifier_v1` | The ten move labels |
 | `phase_v1` | Opening, middlegame, endgame |

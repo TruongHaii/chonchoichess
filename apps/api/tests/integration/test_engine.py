@@ -1,18 +1,22 @@
 """Jobs with a scripted engine, and the same path with the installed Stockfish."""
+import contextlib
 import dataclasses
 import json
 import os
 import shutil
+import sqlite3
 import subprocess
 import threading
 import time
 
 import chess
+import chess.engine
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy.exc import OperationalError
 
-from app.analysis.engine import Budget, Cancelled, Engine, EngineFailed
+from app.analysis.engine import Budget, Cancelled, Engine, EngineFailed, evaluation
 from app.db.models import AnalysisRun
 from app.main import create
 from app.settings import find_engine
@@ -303,3 +307,53 @@ def test_a_review_that_never_began_is_still_reported(client, imported, scripted)
     broken = begin(client, game, force=True).json()["id"]
     client.app.state.jobs.wait(broken)
     assert (detail()["latestRunId"], detail()["failedRun"]["id"]) == (good, broken)
+
+
+def test_the_worker_survives_a_full_disk(client, imported, scripted, monkeypatch):
+    """Nothing can be written for a while: not the results, not the failure, not the next claim."""
+    jobs, game = client.app.state.jobs, imported()
+    monkeypatch.setattr("app.services.jobs.RETRY", .05, raising=False)
+    real, full, refused = jobs._factory.begin, threading.Event(), []
+
+    @contextlib.contextmanager
+    def begin_or_fail():
+        if full.is_set() and threading.current_thread() is jobs._thread:
+            refused.append(1)
+            raise OperationalError("INSERT", {}, sqlite3.OperationalError("database or disk is full"))
+        with real() as db:
+            yield db
+    monkeypatch.setattr(jobs._factory, "begin", begin_or_fail, raising=False)
+    original = scripted.search
+
+    def search(board, *args, **options):
+        if board.ply() == 3 and not refused:
+            full.set()
+        return original(board, *args, **options)
+    scripted.search = search
+    first = begin(client, game).json()["id"]
+    for _ in range(300):
+        if len(refused) >= 5:
+            break
+        time.sleep(.01)
+    assert jobs._thread.is_alive() and len(refused) >= 5
+    second = begin(client, add(client, golden.CASTLING)).json()["id"]
+    time.sleep(.2)
+    assert client.get(f"{API}/analyses/{second}").json()["status"] == "queued"
+    full.clear()
+    assert jobs.wait(second, 10) == "completed"
+    data = client.get(f"{API}/analyses/{first}").json()
+    assert (data["status"], data["errorCode"]) == ("failed", "INTERNAL") and data["moves"]
+    assert stream(client, first)[-1]["type"] == "failed"
+    assert jobs.wait(begin(client, game).json()["id"], 10) == "completed"
+
+
+@pytest.mark.parametrize("turn, given, white", [(chess.WHITE, "lowerbound", "lower"), (chess.BLACK, "lowerbound", "upper"), (chess.BLACK, "upperbound", "lower"), (chess.WHITE, "upperbound", "upper")])
+def test_bounds_are_from_whites_side_like_the_number(turn, given, white):
+    found = evaluation(dict(score=chess.engine.PovScore(chess.engine.Cp(100), turn), **{given: True}))
+    assert (found.whiteCp, found.bound) == (100 if turn else -100, white)
+
+
+def test_a_process_number_alone_is_never_an_engine(tmp_path):
+    _, notes = recorded("/usr/bin/true", tmp_path)
+    (notes / f"engine-{os.getpid()}").touch()  # macOS gave the number of an old engine to this program
+    assert started(notes) == [os.getpid()] and running(notes) == []

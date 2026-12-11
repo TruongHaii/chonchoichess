@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { type Analysis, api, type GameDetail, type MoveReview, type Preset, type RunEvent } from './client';
 
 export const isActive = (run?: Pick<Analysis, 'status'> | null) => run?.status === 'queued' || run?.status === 'running';
@@ -24,7 +24,9 @@ export function useReview(detail: GameDetail | undefined) {
   const client = useQueryClient();
   const gameId = detail?.game.id;
   const activeId = detail?.activeRunId ?? null;
-  const shownId = detail?.latestRunId ?? null;
+  // A stored review of the other level that was asked for again. Otherwise the newest one is shown.
+  const [picked, setPicked] = useState<Record<string, string | undefined>>({});
+  const shownId = (gameId && picked[gameId]) || (detail?.latestRunId ?? null);
   const shown = useQuery({ queryKey: ['analysis', shownId], queryFn: ({ signal }) => api.analysis(shownId!, signal), enabled: !!shownId, staleTime: Infinity });
   const active = useQuery({ queryKey: ['analysis', activeId], queryFn: ({ signal }) => api.analysis(activeId!, signal), enabled: !!activeId, staleTime: Infinity });
   const ready = !!active.data;
@@ -59,12 +61,13 @@ export function useReview(detail: GameDetail | undefined) {
 
   const start = useMutation({
     mutationFn: ({ id, preset, force }: { id: string; preset: Preset; force: boolean }) => api.analyze(id, preset, force),
-    onSuccess: (_run, { id }) => {
+    onSuccess: (run, { id }) => {
+      setPicked((all) => ({ ...all, [id]: run.cacheHit ? run.id : undefined }));
       void client.invalidateQueries({ queryKey: ['game', id] });
       void client.invalidateQueries({ queryKey: ['games'] });
     },
   });
-  const cancel = useMutation({ mutationFn: (id: string) => api.cancel(id), onSuccess: () => client.invalidateQueries({ queryKey: ['game', gameId] }) });
+  const cancel = useMutation({ mutationFn: (id: string) => api.cancel(id), onSuccess: () => { for (const name of ['game', 'games']) void client.invalidateQueries({ queryKey: [name] }); } });
 
   const finished = shown.data && !outdated && shown.data.gameId === gameId ? shown.data : null;
   const running = active.data && active.data.gameId === gameId && isActive(active.data) ? active.data : null;

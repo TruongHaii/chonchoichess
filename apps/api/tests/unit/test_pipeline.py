@@ -1,4 +1,6 @@
 """The review pipeline with controlled engine values: which search decides what, and when a label is refused."""
+import dataclasses
+
 import chess
 import pytest
 
@@ -211,3 +213,30 @@ def test_a_comparison_of_two_moves_does_not_hide_the_third():
     rows, _ = review(golden.game("1. a3 a6", "1-0"), Noisy(scores, {(first.epd(), "a2a3"): 70, (first.epd(), "d2d4"): -300}))
     assert rows[0]["best"]["uci"] == "a2a3"
     assert 0 < rows[0]["evidence"]["secondGap"] < 3
+
+
+def test_great_needs_an_exact_second_move():
+    """A score that is only a limit does not prove that the other move is bad."""
+    def with_bound(bound):
+        class Bounded(Table):
+            def search(self, board, budget, multipv=1, root=None, cancelled=None):
+                found = super().search(board, budget, multipv, root, cancelled)
+                if multipv < 2 or len(found.lines) < 2 or board.ply() != 2:
+                    return found
+                first, second, *rest = found.lines
+                return dataclasses.replace(found, lines=(first, dataclasses.replace(second, eval=dataclasses.replace(second.eval, bound=bound)), *rest))
+        board = start("f3 e5")
+        scores = {(board.epd(), m.uci()): 0 if m.uci() == "h2h4" else -600 for m in board.legal_moves}
+        return review(golden.game("1. f3 e5 2. h4 a6", "1-0"), Bounded(scores))[0][2]
+    assert with_bound("exact-or-unspecified")["classification"] == "great"
+    open_gap = with_bound("lower")
+    assert open_gap["classification"] == "best" and open_gap["evidence"]["secondGap"] is None
+
+
+def test_a_game_that_went_on_after_an_automatic_draw_is_reviewed_to_its_end():
+    """Chess.com and old tournaments do not end every game where the rules of today would."""
+    from tests.conftest import ScriptedEngine
+    text = golden.game("1. Kd2 Kd7 2. Rh2 Kd6", "1/2-1/2", SetUp="1", FEN="4k3/8/8/8/8/8/8/4K2R w - - 149 120")
+    rows, summary = review(text, ScriptedEngine())
+    assert [r["positionAfter"]["kind"] for r in rows] == ["cp", "cp", "cp", "terminal"]
+    assert all(r["classification"] for r in rows) and not summary["provisional"]

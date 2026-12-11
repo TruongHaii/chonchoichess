@@ -23,6 +23,8 @@ export function useGames(username: string | null) {
     queryFn: ({ pageParam, signal }) => (username === null ? api.importedGames(pageParam, signal) : firstPage(username, pageParam, signal)),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (page) => page.nextCursor ?? undefined,
+    // Only the open game has live events. The others are asked about while one of them waits or runs.
+    refetchInterval: ({ state }) => (unique(state.data).some((game) => game.review === 'queued' || game.review === 'running') ? 2000 : false),
   });
 }
 

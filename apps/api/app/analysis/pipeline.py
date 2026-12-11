@@ -11,7 +11,7 @@ from .engine import Budget, Cancelled, EngineFailed, Line, Search, legal
 from .performance import estimate
 from .scoring import Eval, chance, white_chance
 
-VERSION = "pipeline_v1"
+VERSION = "pipeline_v2"
 
 
 @dataclass(frozen=True)
@@ -38,9 +38,12 @@ def versions() -> dict:
 
 
 def terminal(board: chess.Board, final: bool, result: str) -> Eval | None:
-    """Only the rules end a position. A resignation or lost clock keeps the engine's evaluation."""
+    """Only the rules end a position. A resignation or lost clock keeps the engine's evaluation.
+
+    Some stored games went on after an automatic draw, for example under older rules. Such a position was not their end.
+    """
     outcome = board.outcome()
-    if outcome:
+    if outcome and (final or not any(board.legal_moves)):
         return Eval("terminal", terminal={True: "white_win", False: "black_win", None: "draw"}[outcome.winner], source="rules")
     if final and result == "1/2-1/2" and (board.is_repetition(3) or board.is_fifty_moves()):
         return Eval("terminal", terminal="draw", source="rules")
@@ -153,10 +156,14 @@ class Review:
         earlier = self.parsed.moves[ply - 2] if ply > 1 else None
         legal_count = board.legal_moves.count()
 
+        def runner_up(r: Root) -> Eval | None:
+            """A limit such as "at most -3" is not a score, so it cannot prove a gap."""
+            return r.second.eval if r.top and r.second and r.second.eval.bound == "exact-or-unspecified" else None
+
         def judge(r: Root, confirmed: bool, offer: dict | None):
             return classification.classify(classification.Evidence(
                 white=white, legal_moves=legal_count, played_is_top=r.top, best=r.best and r.best.eval, played=r.played and r.played.eval,
-                second=r.second.eval if r.second and r.top else None, book=in_book, stable=r.stable, confirmed=confirmed, sacrifice=offer, previous_loss=previous_loss,
+                second=runner_up(r), book=in_book, stable=r.stable, confirmed=confirmed, sacrifice=offer, previous_loss=previous_loss,
                 recapture=bool(earlier and board.is_capture(move) and earlier.to_square == move.to_square and self.parsed.boards[ply - 2].is_capture(earlier))))
 
         offers = sacrifice.offers(board, move)
@@ -185,8 +192,8 @@ class Review:
         reached = before[1] is not None and (before[1].depth or 0) >= self.preset.depth
         confidence = "none" if category is None else "low" if "inconsistent" in flags else "high" if confirmation or reached else "medium"
         second_gap = None
-        if root.top and root.second and win_best is not None:
-            second_gap = win_best - chance(root.second.eval, white)
+        if runner_up(root) and win_best is not None:
+            second_gap = win_best - chance(runner_up(root), white)
         return dict(
             ply=ply, side="white" if white else "black", san=board.san(move), uci=move.uci(), fenBefore=board.fen(), fenAfter=self.parsed.boards[ply].fen(),
             positionBefore=asdict(before[0]), positionAfter=asdict(after[0]), best=_line(board, root.best), played=_line(board, root.played, move),

@@ -15,8 +15,8 @@ Updated 2026-12-11.
 
 | Check | Result |
 |---|---|
-| API, engine, scoring, storage | 149 passed, 0 skipped |
-| Website | 87 passed |
+| API, engine, scoring, storage | 157 passed, 0 skipped |
+| Website | 90 passed |
 | Browser, with the real Stockfish | 7 passed |
 | Real Chess.com and Stockfish, restart and killed app | 15 passed |
 | Coordinator (`./lab test`) | 145 run, 143 passed, 2 opt-in launchd tests skipped |

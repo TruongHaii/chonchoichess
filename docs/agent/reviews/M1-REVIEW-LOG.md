@@ -26,3 +26,17 @@ Codex:
 6. After a comparison of two moves, a close third move was ignored, which could give a wrong "great move".
 7. The live check had no limit on the months it loads. It has one. The endless loop in the finding could not happen for a player whose months are all loaded, because the condition ends there.
 8. The browser test for older months passed without the button. Its player now needs the button.
+
+## Round 2, on `bb93ec6`
+
+All checks passed. Claude and Codex answered FAIL. Neither repeated a point of round 1. Fixed on 2026-12-11, with a failing test first:
+
+1. Both: after reviews at both levels, asking for the older one did nothing visible. It is shown now and can be repeated.
+2. Both: cards of games reviewed in the background, and of a cancelled waiting review, kept their old state.
+3. Both: the analysis worker ended for good when the database could not be written, for example on a full disk. It now waits, notes the failure later and goes on.
+4. Codex: a score limit for Black was labelled the wrong way round from White's side.
+5. Codex: "Great" could rest on a second move whose score was only a limit.
+6. Codex: the checks identified engines by process number, which macOS can reuse. A file lock held by the engine itself decides now.
+7. Codex: a PGN that goes on after an automatic draw is accepted. This stays, because older rules and other sites do not end such games. They were reviewed only in part, which is fixed. See `docs/adr/0003-milestone-1-choices.md`.
+
+The analysis version is now `pipeline_v2`, so reviews made with the old rules are not reused.

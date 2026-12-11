@@ -300,3 +300,42 @@ describe('findings of the first review round', () => {
     expect(screen.getByRole('button', { name: latestRunId ? /Phân tích/ : 'Phân tích ván đấu' })).toBeTruthy();
   });
 });
+
+describe('findings of the second review round', () => {
+  it('shows the stored review of the other level when it is asked for', async () => {
+    const standard = run({ preset: 'standard' }), quick = run({ id: 'run-0', preset: 'quick' });
+    quick.summary!.white.accuracy = 11.1;
+    const server = serve({
+      ...reviewed(standard), 'GET /analyses/run-0': () => ({ body: quick }),
+      [`POST /games/${id}/analyses`]: () => ({ status: 200, body: { id: 'run-0', gameId: id, status: 'completed', cacheHit: true } }),
+    });
+    const { user } = open(`/study?game=${id}`);
+    await screen.findByRole('row', { name: /^Độ chính xác/ });
+    await user.selectOptions(screen.getByLabelText('Mức phân tích'), 'quick');
+    await user.click(screen.getByRole('button', { name: 'Phân tích ván đấu' }));
+    await waitFor(() => expect(cells(screen.getByRole('row', { name: /^Độ chính xác/ }))[0]).toBe('11,1'));
+    await user.click(await screen.findByRole('button', { name: 'Phân tích lại' }));  // now this level can be forced
+    expect(server.calls.filter((c) => c.key.startsWith('POST')).map((c) => (c.body as { force: boolean }).force)).toEqual([false, true]);
+  });
+
+  it('keeps the cards of games that are reviewed in the background up to date', async () => {
+    const other = { ...copy(gameDetail.game), id: 'other', review: 'running' as 'running' | 'completed' };
+    serve({ ...reviewed(), 'GET /games/imported': () => ({ body: { items: [copy(gameDetail.game), copy(other)], nextCursor: null, coverage: null } }) });
+    open(`/study?game=${id}`);
+    await screen.findByText(/Đang phân tích/);
+    other.review = 'completed';
+    await waitFor(() => expect(screen.queryByText(/Đang phân tích/)).toBeNull(), { timeout: 4000 });
+  });
+
+  it('updates the card when a waiting review is cancelled', async () => {
+    let waiting = true;
+    const queued = run({ status: 'queued', moves: [], progress: 0, lastSeq: 1, summary: null });
+    const server = serve({
+      ...gameRoutes(), [`GET /games/${id}`]: () => ({ body: detail({ activeRunId: waiting ? 'run-1' : null }) }), 'GET /analyses/run-1': () => ({ body: queued }),
+      'POST /analyses/run-1/cancel': () => { waiting = false; return { body: { id: 'run-1', status: 'cancelled' } }; },
+    });
+    const { user } = open(`/study?game=${id}`);
+    await user.click(await screen.findByRole('button', { name: 'Hủy' }));
+    await waitFor(() => expect(server.count('GET /games/imported')).toBe(2));
+  });
+});

@@ -24,7 +24,7 @@
     "hashMb": 128
   },
   "versions": {
-    "pipeline": "pipeline_v1",
+    "pipeline": "pipeline_v2",
     "scoring": "scoring_v1",
     "accuracy": "public_formula_v1",
     "classifier": "classifier_v1",
