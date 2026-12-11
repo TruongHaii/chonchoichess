@@ -353,14 +353,14 @@ class ProcessTest(unittest.TestCase):
             self.assertEqual(processes.started(int(mark.read_text())), '')
 
     def test_daemon_that_left_the_folder_is_stopped(self):
-        with tempfile.TemporaryDirectory() as temp:
+        with tempfile.TemporaryDirectory() as temp, tempfile.TemporaryDirectory() as elsewhere:
             mark = Path(temp).resolve() / 'pid'
-            fast = (f"import subprocess, sys; p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'], cwd='/', start_new_session=True, "
+            fast = (f"import subprocess, sys; p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'], cwd={elsewhere!r}, start_new_session=True, "
                     f"stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); open({str(mark)!r}, 'w').write(str(p.pid))")
             self.assertEqual(processes.run([sys.executable, '-c', fast], temp)[0], 0)
             self.assertEqual(processes.started(int(mark.read_text())), '')
-            middle = f"import subprocess, time; p = subprocess.Popen(['sleep', '60'], cwd='/', start_new_session=True); open({str(mark)!r}, 'w').write(str(p.pid)); time.sleep(.6)"
-            outer = f"import subprocess, sys; subprocess.Popen([sys.executable, '-c', {middle!r}], cwd='/', start_new_session=True).wait()"
+            middle = f"import subprocess, time; p = subprocess.Popen(['sleep', '60'], cwd={elsewhere!r}, start_new_session=True); open({str(mark)!r}, 'w').write(str(p.pid)); time.sleep(.6)"
+            outer = f"import subprocess, sys; subprocess.Popen([sys.executable, '-c', {middle!r}], cwd={elsewhere!r}, start_new_session=True).wait()"
             bystander = subprocess.Popen(['sleep', '60'])
             self.assertEqual(processes.run([sys.executable, '-c', outer], temp)[0], 0)
             self.assertEqual(processes.started(int(mark.read_text())), '')
@@ -378,7 +378,8 @@ class ProcessTest(unittest.TestCase):
                 self.assertEqual(processes.started(int(mark.read_text())), '')
 
     def test_long_output_keeps_its_end(self):
-        code, out, err = processes.run([sys.executable, '-c', "import sys; print('x'*3_000_000+'END'); sys.stderr.write('y'*100_000+'LIMIT')"], '/')
+        with tempfile.TemporaryDirectory() as temp:
+            code, out, err = processes.run([sys.executable, '-c', "import sys; print('x'*3_000_000+'END'); sys.stderr.write('y'*100_000+'LIMIT')"], temp)
         self.assertTrue(out.endswith('END\n') and err.endswith('LIMIT'))
 
     def test_cleanup_only_looks_at_processes_younger_than_the_run(self):
