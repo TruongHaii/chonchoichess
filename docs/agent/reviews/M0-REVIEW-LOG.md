@@ -67,3 +67,12 @@ All checks passed and Claude's review passed. Codex confirmed the fixes of round
 2. A PASS removed the rejection marker before it was stored. A refused store now leaves the rejection in place.
 3. `GIT_CONFIG_PARAMETERS` from a Git alias could override the hook protection. The coordinator and the tests now drop it.
 4. Two process tests used `/` as their folder. They use temporary folders now.
+
+## Round 22, on `6f15aa0`
+
+All checks passed and Claude's review passed. Codex found four points, all confirmed with a failing test and fixed on 2026-12-11:
+
+1. `pause` and `stop` let a task run through verification and review. They now take effect after the running stage, and no budget is spent.
+2. After the owner typed the approval, only the commit and the files were checked again. Now the whole gate is, including the branch.
+3. A hard kill during verification left the sandbox folder and possibly a detached process. The folder is recorded before it is created, and the next run removes both.
+4. Some tests left temporary folders. All of them now clean up.

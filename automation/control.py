@@ -264,7 +264,11 @@ def tick(db, state):
         return True
     try:
         with counted(db):
-            point = worker.execute(ROOT, task, state, job['attempt'], online)
+            point = worker.execute(ROOT, task, state, job['attempt'], online, lambda: status(db)['mode'] != 'ready')
+    except worker.Paused as stage:
+        with db:
+            record(db, f'{key} waits {stage}')
+        return True
     except Quota as error:
         with db:
             provider_limited(db, error)
@@ -486,6 +490,9 @@ def run_locked(db, state, action, args):
     if processes.Registry(state / 'child.json').reap():
         with db:
             record(db, 'Stopped a process left by an interrupted run')
+    if sandbox.sweep(state):
+        with db:
+            record(db, 'Removed the sandbox folder of an interrupted run')
     # The lock is held and leftovers are stopped, so nothing uses these checkouts. Their branches remain.
     for tree in [*(state / 'workers').glob('*/implement-*'), *(state / 'workers').glob('*/review-*')]:
         processes.run(['git', 'worktree', 'remove', '--force', '--force', str(tree)], ROOT)
@@ -508,8 +515,10 @@ def run_locked(db, state, action, args):
         if n != s['milestone']:
             raise ValueError(f"The current milestone is M{s['milestone']}")
         head = git('rev-parse', 'HEAD')
-        confirm(gate(db, n) if action == 'approve' else f'REJECT M{n}')
-        if action == 'approve' and (git('rev-parse', 'HEAD') != head or git('status', '--porcelain')):
+        phrase = gate(db, n) if action == 'approve' else f'REJECT M{n}'
+        confirm(phrase)
+        # The gate is asked again: the branch, its files or a verdict can change while the question is open.
+        if action == 'approve' and (gate(db, n) != phrase or git('rev-parse', 'HEAD') != head):
             raise ValueError('The branch changed while waiting for confirmation. Check it and approve again')
         with db:
             if action == 'approve':

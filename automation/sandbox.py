@@ -8,6 +8,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import uuid
 
 from processes import end, kill_inside, run
 
@@ -104,21 +105,52 @@ def execute(argv, cwd, box, readable=(), hidden=(), network=False, timeout=900, 
 
 
 @contextlib.contextmanager
-def workspace(tree, sha):
-    """Export one commit without Git metadata. Files left by tests vanish with it."""
-    box = Path(tempfile.mkdtemp(prefix='lab-verify-')).resolve()
+def disposable(prefix, registry=None):
+    """A private folder that vanishes with the processes in it. It is recorded first, so `sweep` can do that after a crash."""
+    box = Path(tempfile.gettempdir()).resolve() / (prefix + uuid.uuid4().hex)
+    record = registry and registry.path.with_name('box')
+    if record:
+        record.write_text(str(box))
     try:
+        box.mkdir(mode=0o700)
         for name in ('work', 'home', 'tmp'):
             (box / name).mkdir()
+        yield box
+    finally:
+        empty(box)
+        if record:
+            record.unlink(missing_ok=True)
+
+
+def empty(box):
+    if box.is_dir():
+        kill_inside(box)
+        shutil.rmtree(box, ignore_errors=True)
+
+
+def sweep(state):
+    """Remove the folder that an interrupted run left, and stop what still works in it."""
+    record = Path(state) / 'box'
+    if not record.exists():
+        return False
+    box = Path(record.read_text())
+    left = box.name.startswith(('lab-verify-', 'lab-lock-')) and not box.is_symlink() and box.is_dir()
+    if left:
+        empty(box)
+    record.unlink()
+    return left
+
+
+@contextlib.contextmanager
+def workspace(tree, sha, registry=None):
+    """Export one commit without Git metadata. Files left by tests vanish with it."""
+    with disposable('lab-verify-', registry) as box:
         archive = subprocess.Popen(['git', 'archive', sha], cwd=tree, stdout=subprocess.PIPE)
         subprocess.run(['tar', '-x', '-C', str(box / 'work')], stdin=archive.stdout, check=True)
         archive.stdout.close()
         if archive.wait():
             raise RuntimeError('candidate export failed')
         yield box
-    finally:
-        kill_inside(box)
-        shutil.rmtree(box, ignore_errors=True)
 
 
 def _step(argv, box, hidden, registry, writable=(), readable=()):
@@ -187,10 +219,7 @@ def generate_lock(kind, tree, cache, hidden=(), registry=None):
     source, lock = LOCKS[kind]
     if not (tree / source).exists():
         raise RuntimeError(f'{source} is required to generate {lock}')
-    box = Path(tempfile.mkdtemp(prefix='lab-lock-')).resolve()
-    try:
-        for name in ('work', 'home', 'tmp'):
-            (box / name).mkdir()
+    with disposable('lab-lock-', registry) as box:
         for name in (source, lock):
             if (tree / name).exists():
                 (box / 'work' / name).parent.mkdir(parents=True, exist_ok=True)
@@ -203,19 +232,17 @@ def generate_lock(kind, tree, cache, hidden=(), registry=None):
             _step(['npm', 'install', '--package-lock-only', '--ignore-scripts', '--no-audit', '--no-fund',
                    '--prefix', str((box / 'work' / source).parent)], box, hidden, registry)
         kill_inside(box)
-        text = read_plain(box, lock)
+        try:
+            text = read_plain(box, lock)
+        except OSError as error:
+            raise RuntimeError(f'{lock} could not be read: {type(error).__name__}') from error
         (tree / lock).write_text(text)
         return text
-    except OSError as error:
-        raise RuntimeError(f'{lock} could not be read: {type(error).__name__}') from error
-    finally:
-        kill_inside(box)
-        shutil.rmtree(box, ignore_errors=True)
 
 
 def verify(tree, sha, command, kinds, cache, hidden, registry=None, network=False, timeout=900):
     """Run one verification argv on an exact commit. Returns (exit code, output)."""
-    with workspace(tree, sha) as box:
+    with workspace(tree, sha, registry) as box:
         entries, readable = prepare(kinds, box, cache, hidden, registry)
         code, out, err = execute(command, box / 'work', box, readable, hidden, network, timeout, registry=registry,
                                  env={'PATH': os.pathsep.join([*entries, os.environ['PATH']])} if entries else None)
