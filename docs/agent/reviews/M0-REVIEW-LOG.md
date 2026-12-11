@@ -50,7 +50,7 @@ Round 8 suspected that sandboxed code could hard-link or clone a hidden file int
 
 ## Findings of round 20, fixed on 2026-12-11
 
-On 2026-12-11 the owner allowed Milestone 1 to start without Codex's pass on Milestone 0. `./lab approve 0` stays closed until both reviews pass. Each finding has a test that failed before its fix:
+On 2026-12-11 the owner allowed Milestone 1 to start without Codex's pass on Milestone 0. The gate of Milestone 0 is separate from that: it stays closed while Codex's last verdict on the current code is a FAIL. As everywhere, only a verdict that is missing can be accepted by the owner, by name. Each finding has a test that failed before its fix:
 
 1. A release review read HEAD twice. It now reads it once, and evidence, checks and the verdict all belong to that commit.
 2. A commit by the owner after a crash between merge and record made an integrated candidate look dropped. A verified candidate that is in the branch now counts as integrated, and its owed review stays.
@@ -58,3 +58,12 @@ On 2026-12-11 the owner allowed Milestone 1 to start without Codex's pass on Mil
 4. The installer's cleanup could remove a job of another installer. After a failed load it now removes only its own file, which it creates exclusively.
 5. The installer accepted any tick. The service now reports a random value that only its own installation knows.
 6. Milestone evidence kept the end of the script's output. It now keeps only counts of passed, failed and skipped tests.
+
+## Round 21, on `4e3efc5`
+
+All checks passed and Claude's review passed. Codex confirmed the fixes of round 20 and found four points, all fixed on 2026-12-11:
+
+1. This log said the gate needs both reviews, while a missing one can be accepted by name. The rule is intended and tested. The wording above was wrong.
+2. A PASS removed the rejection marker before it was stored. A refused store now leaves the rejection in place.
+3. `GIT_CONFIG_PARAMETERS` from a Git alias could override the hook protection. The coordinator and the tests now drop it.
+4. Two process tests used `/` as their folder. They use temporary folders now.

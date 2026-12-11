@@ -13,7 +13,7 @@ import uuid
 
 # These point Git at another repository whatever the working directory is, for example inside a Git hook.
 for _name in ('GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'GIT_OBJECT_DIRECTORY',
-              'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_NAMESPACE', 'GIT_PREFIX'):
+              'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_NAMESPACE', 'GIT_PREFIX', 'GIT_CONFIG_PARAMETERS'):
     os.environ.pop(_name, None)
 
 # No Git hooks in any child. A hooks path inside the project would run agent-written files outside the sandbox.

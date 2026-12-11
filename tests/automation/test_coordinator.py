@@ -818,6 +818,18 @@ class GateTest(Project):
         self.commit('review')
         self.lab('approve', '0', say='APPROVE M0')
 
+    def test_pass_that_could_not_be_stored_keeps_the_earlier_rejection(self):
+        self.make(approve=False, behave="reply = fail('defect')")
+        self.evidence(0)
+        self.lab('review', '0', '--by', 'codex')
+        self.git('checkout', '--', '.')
+        reviewed = self.git('rev-parse', 'HEAD')
+        # The branch moves during the next review, so its PASS is refused.
+        self.behave(f"import subprocess; subprocess.run(['git', '-C', {str(self.root)!r}, 'commit', '-q', '--allow-empty', '-m', 'owner'], check=True); reply = PASS")
+        self.assertIn('moved', self.lab('review', '0', '--by', 'codex', ok=False).stderr)
+        self.git('reset', '-q', '--hard', reviewed)
+        self.assertIn('review of this code by codex did not pass', self.lab('approve', '0', say='APPROVE M0', ok=False).stderr)
+
     def test_killed_verification_fails_its_checks_and_leaves_nothing_running(self):
         self.make(approve=False)
         (self.root / 'lab').write_text('#!/bin/sh\n')
@@ -946,6 +958,8 @@ class EnvironmentTest(Project):
             (hooks / name).write_text(f'#!/bin/sh\necho {name} >> {mark}\n')
             (hooks / name).chmod(0o755)
         self.git('config', 'core.hooksPath', str(hooks))
+        # An alias such as `git -c core.hooksPath=... lab` hands its options on, and they outrank ours.
+        self.env['GIT_CONFIG_PARAMETERS'] = f"'core.hooksPath'='{hooks}'"
         self.lab('start')
         self.assertIn('T1', self.status()['completed'])
         self.assertFalse(mark.exists(), mark.read_text() if mark.exists() else '')

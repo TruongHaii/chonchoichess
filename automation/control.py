@@ -427,11 +427,11 @@ def release_review(db, state, n, provider):
         with db:
             provider_limited(db, error)
         raise ValueError(str(error)) from error
-    if answer['verdict'] == 'PASS':
-        marker.unlink(missing_ok=True)
-    else:
+    if answer['verdict'] != 'PASS':
         marker.touch()
     evidence.store(ROOT, n, head, reviews={provider: dict(answer, revision=head, checks=evidence.seen(data))})
+    if answer['verdict'] == 'PASS':
+        marker.unlink(missing_ok=True)  # only now: a verdict that was not stored cannot replace an earlier rejection
     print(json.dumps(answer, indent=2))
 
 
