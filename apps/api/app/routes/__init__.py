@@ -1,0 +1,264 @@
+"""The /api/v1 surface of milestone 1."""
+from __future__ import annotations
+
+import asyncio
+import json
+from typing import Annotated
+
+from fastapi import APIRouter, Header, Query, Request, Response
+from fastapi.responses import JSONResponse, StreamingResponse
+from sqlalchemy import delete, select, text
+from sqlalchemy.exc import SQLAlchemyError
+
+from .. import db as database
+from .. import schemas as s
+from ..db.models import AnalysisRun, Game, PlayerGame, SavedMove
+from ..errors import AppError
+from ..services import games, jobs, pgn
+from ..settings import VERSION
+
+router = APIRouter(prefix="/api/v1", responses={code: {"model": s.ErrorReply} for code in (404, 422, 429, 503)})
+Limit = Annotated[int, Query(ge=1, le=100)]
+
+
+@router.get("/health")
+def health(request: Request) -> s.Health:
+    state, migration, healthy = request.app.state, None, True
+    try:
+        with state.factory() as session:
+            session.execute(text("SELECT 1"))
+        migration = database.revision(state.database)
+    except SQLAlchemyError:
+        healthy = False
+    version, reason = state.engine_version()
+    return s.Health(status="ok" if healthy and version else "degraded", version=VERSION, database="ok" if healthy else "error", migration=migration,
+                    engine=s.EngineHealth(available=version is not None, version=version, reason=reason))
+
+
+def _player(row) -> s.Player:
+    profile = row.profile_json
+    return s.Player(username=row.normalized_username, display_name=row.display_name, name=profile.get("name"), title=profile.get("title"), url=profile.get("url"), fetched_at=row.fetched_at)
+
+
+def _card(row: Game, review: str, link: PlayerGame | None = None) -> s.GameCard:
+    return s.GameCard(id=row.id, source=row.source, url=row.url, white=s.Side(name=row.white_name, rating=row.white_rating, result=row.white_result),
+                      black=s.Side(name=row.black_name, rating=row.black_rating, result=row.black_result), player_color=link and link.player_color,
+                      outcome=link and link.derived_outcome, result=row.final_result, termination=row.termination, time_class=row.time_class, time_control=row.time_control,
+                      rated=row.rated, end_time=row.end_time_utc, ply_count=row.ply_count, review=review)
+
+
+@router.post("/players/import")
+def import_player(body: s.ImportPlayer, request: Request) -> s.PlayerReply:
+    found = games.import_player(request.app.state.factory, request.app.state.chesscom, body.username)
+    return s.PlayerReply(player=_player(found["player"]), coverage=s.Coverage(**found["coverage"]), offline=found["offline"])
+
+
+@router.get("/players/{username}/games")
+def list_games(username: str, request: Request, cursor: str | None = None, limit: Limit = 30) -> s.GamePage:
+    with request.app.state.factory() as session:
+        player = games.player(session, username)
+        rows = select(Game, PlayerGame).join(PlayerGame).where(PlayerGame.player_id == player.id)
+        found, more = games.page(session, rows, cursor, limit, Game.end_time_utc)
+        review = games.review_status(session, [g.id for g, _ in found])
+        return s.GamePage(items=[_card(g, review.get(g.id, "none"), link) for g, link in found], next_cursor=more, coverage=s.Coverage(**games.coverage(session, player)))
+
+
+@router.post("/players/{username}/sync")
+def sync_player(username: str, body: s.SyncRequest, request: Request) -> s.SyncReply:
+    state = request.app.state
+    done = games.sync(state.factory, state.chesscom, username, body.months, body.older)
+    with state.factory() as session:
+        return s.SyncReply(months=[s.MonthResult(**row) for row in done], coverage=s.Coverage(**games.coverage(session, games.player(session, username))))
+
+
+@router.delete("/players/{username}")
+def delete_player(username: str, request: Request) -> s.Deleted:
+    """Remove a player, their downloaded games and the reviews of those games from this computer."""
+    return s.Deleted(deleted=games.delete_player(request.app.state.factory, username))
+
+
+@router.post("/games/import-pgn", status_code=201)
+def import_pgn(body: s.ImportPgn, request: Request, response: Response) -> s.ImportedGame:
+    name, created = games.import_pgn(request.app.state.factory, body.pgn)
+    response.status_code = 201 if created else 200
+    return s.ImportedGame(id=name, created=created)
+
+
+@router.get("/games/imported")
+def imported_games(request: Request, cursor: str | None = None, limit: Limit = 30) -> s.GamePage:
+    """Games from PGN text. They are never counted as games of a Chess.com player."""
+    with request.app.state.factory() as session:
+        found, more = games.page(session, select(Game).where(Game.source == "pgn"), cursor, limit, Game.ingested_at)
+        review = games.review_status(session, [row.id for row, in found])
+        return s.GamePage(items=[_card(row, review.get(row.id, "none")) for row, in found], next_cursor=more, coverage=None)
+
+
+@router.get("/games/{game_id}")
+def game_detail(game_id: str, request: Request, player: str | None = None) -> s.GameDetail:
+    factory = request.app.state.factory
+    moves = games.moves(factory, game_id)
+    with factory() as session:
+        row, link = games.game(session, game_id), None
+        if player:
+            link = session.get(PlayerGame, (games.player(session, player).id, game_id))
+        runs = list(session.execute(select(AnalysisRun.id, AnalysisRun.status, AnalysisRun.progress, AnalysisRun.error_code).where(AnalysisRun.game_id == game_id).order_by(AnalysisRun.created_at.desc(), text("analysis_run.rowid DESC"))))
+        # A finished review is shown first. Without one, the latest partial result is better than nothing.
+        best = next((r.id for r in runs if r.status == "completed"), None) or next((r.id for r in runs if r.status not in ("queued", "running") and r.progress), None)
+        failed = runs[0] if runs and runs[0].status == "failed" and runs[0].id != best else None
+        return s.GameDetail(game=_card(row, games.review_status(session, [game_id]).get(game_id, "none"), link), initial_fen=row.initial_fen, pgn=row.pgn, latest_run_id=best,
+                            active_run_id=next((r.id for r in runs if r.status in ("queued", "running")), None),
+                            failed_run=s.FailedRun(id=failed.id, error_code=failed.error_code) if failed else None,
+                            moves=[s.MoveRow(ply=m.ply, fullmove=m.fullmove_no, side=m.side, san=m.san, uci=m.uci, fen_before=m.before_fen, fen_after=m.after_fen, clock_ms=m.clock_ms) for m in moves])
+
+
+@router.delete("/games/{game_id}")
+def delete_game(game_id: str, request: Request) -> s.Deleted:
+    """Remove an imported PGN game. Games of a player go with the player."""
+    with request.app.state.factory.begin() as session:
+        row = games.game(session, game_id)
+        if row.source != "pgn":
+            raise AppError("NOT_IMPORTED_GAME", 422, "Only imported PGN games can be deleted one by one")
+        session.delete(row)
+    return s.Deleted(deleted=1)
+
+
+@router.post("/games/{game_id}/analyses", status_code=202, responses={200: {"model": s.AnalysisStarted}})
+def start_analysis(game_id: str, body: s.AnalysisRequest, request: Request, response: Response) -> s.AnalysisStarted:
+    with request.app.state.factory() as session:
+        row = games.game(session, game_id)
+    run, reused = request.app.state.jobs.submit(row, body.preset, body.force)
+    response.status_code = 200 if reused else 202
+    return s.AnalysisStarted(id=run.id, game_id=game_id, status=run.status, cache_hit=reused)
+
+
+def _run(session, run_id: str) -> AnalysisRun:
+    row = session.get(AnalysisRun, run_id)
+    if row is None:
+        raise AppError("ANALYSIS_NOT_FOUND", 404, "This review does not exist")
+    return row
+
+
+@router.get("/analyses/{run_id}")
+def analysis(run_id: str, request: Request) -> s.Analysis:
+    factory, manager = request.app.state.factory, request.app.state.jobs
+    # Read before the rows: an event that arrives in between is sent again, never lost.
+    last = len(manager.events(run_id, 0) or ())
+    with factory() as session:
+        game_id = _run(session, run_id).game_id
+    moves = {m.ply: m for m in games.moves(factory, game_id)}
+    with factory() as session:
+        run = _run(session, run_id)
+        return s.Analysis(id=run.id, game_id=run.game_id, status=run.status, preset=run.preset, progress=run.progress, total=run.total, created_at=run.created_at,
+                          started_at=run.started_at, finished_at=run.finished_at, error_code=run.error_code, engine=run.engine_json, profile=run.profile_json,
+                          versions=run.versions_json, last_seq=last, moves=[jobs.from_row(row, moves[row.ply]) for row in run.moves], summary=run.summary_json)
+
+
+@router.get("/analyses/{run_id}/events", response_class=StreamingResponse,
+            responses={200: {"description": "Server-sent events. Each `data` line is a RunEvent.", "model": s.RunEvent, "content": {"text/event-stream": {}}}})
+async def analysis_events(run_id: str, request: Request, after: Annotated[int, Query(ge=0)] = 0, last_event_id: Annotated[str | None, Header()] = None) -> StreamingResponse:
+    state = request.app.state
+    with state.factory() as session:
+        run = _run(session, run_id)
+    seen = max(after, int(last_event_id) if last_event_id and last_event_id.isdigit() else 0)
+
+    async def stream():
+        position, quiet = seen, 0
+        yield "retry: 2000\n\n"
+        while not await request.is_disconnected():
+            events = state.jobs.events(run_id, position)
+            if events is None:
+                # Nothing kept, for example after a restart. The state is final, so the snapshot has the rest.
+                with state.factory() as later:
+                    status = _run(later, run_id).status
+                if status in jobs.DONE:
+                    yield _event(dict(runId=run_id, gameId=run.game_id, seq=position + 1, type=status, payload={"snapshot": True}))
+                return
+            for event in events:
+                position = event["seq"]
+                yield _event(event)
+                if event["type"] in jobs.DONE:
+                    return
+            quiet = 0 if events else quiet + 1
+            if quiet and quiet % 100 == 0:
+                yield ": waiting\n\n"
+            await asyncio.sleep(.15)
+    return StreamingResponse(stream(), media_type="text/event-stream", headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
+
+
+def _event(event: dict) -> str:
+    return f"id: {event['seq']}\nevent: {event['type']}\ndata: {json.dumps(event, separators=(',', ':'))}\n\n"
+
+
+@router.post("/analyses/{run_id}/cancel")
+def cancel_analysis(run_id: str, request: Request) -> s.RunState:
+    run = request.app.state.jobs.cancel(run_id)
+    return s.RunState(id=run.id, status=run.status)
+
+
+@router.delete("/analyses/{run_id}")
+def delete_analysis(run_id: str, request: Request) -> s.Deleted:
+    with request.app.state.factory.begin() as session:
+        run = _run(session, run_id)
+        if run.status in ("queued", "running"):
+            raise AppError("ANALYSIS_ACTIVE", 409, "Cancel the review before deleting it", True)
+        session.delete(run)
+    return s.Deleted(deleted=1)
+
+
+@router.get("/saved-moves")
+def saved_moves(request: Request, game_id: Annotated[str | None, Query(alias="gameId")] = None) -> s.SavedMoves:
+    with request.app.state.factory() as session:
+        rows = select(SavedMove, Game).join(Game).where(SavedMove.profile == "local").order_by(SavedMove.created_at.desc(), SavedMove.id.desc()).limit(500)
+        if game_id:
+            rows = rows.where(SavedMove.game_id == game_id)
+        found, shown = list(session.execute(rows)), {}
+    for row, game in found:
+        shown.setdefault((row.game_id, row.ply, row.kind), (row, game))  # only the newest of several reviews
+    return s.SavedMoves(items=[_saved(request, row, game) for row, game in shown.values()])
+
+
+def _saved(request: Request, row: SavedMove, game: Game) -> s.SavedMove:
+    move = games.moves(request.app.state.factory, game.id)[row.ply - 1]
+    return s.SavedMove(id=row.id, game_id=row.game_id, ply=row.ply, run_id=row.run_id, kind=row.kind, category=row.category, note=row.note, created_at=row.created_at,
+                       san=move.san, side=move.side, fullmove=move.fullmove_no, fen_after=move.after_fen, white=game.white_name, black=game.black_name)
+
+
+@router.post("/saved-moves", status_code=201)
+def save_move(body: s.SaveMove, request: Request, response: Response) -> s.SavedMove:
+    """Bookmark a move, or change the note of an existing bookmark."""
+    note = "\n".join(pgn.clean(line, 2000) for line in body.note.splitlines())
+    with request.app.state.factory.begin() as session:
+        game = games.game(session, body.game_id)
+        if body.ply > game.ply_count:
+            raise AppError("PLY_OUT_OF_RANGE", 422, "The game is shorter than that", plyCount=game.ply_count)
+        if body.run_id and _run(session, body.run_id).game_id != game.id:
+            raise AppError("RUN_MISMATCH", 422, "This review belongs to another game")
+        same = SavedMove.run_id == body.run_id if body.run_id else SavedMove.run_id.is_(None)
+        row = session.scalar(select(SavedMove).where(SavedMove.profile == "local", SavedMove.game_id == game.id, SavedMove.ply == body.ply, same))
+        if row:
+            row.note, response.status_code = note, 200
+        else:
+            row = SavedMove(profile="local", game_id=game.id, ply=body.ply, run_id=body.run_id, kind="manual", category=None, note=note, created_at=games.now())
+            session.add(row)
+        session.flush()
+    return _saved(request, row, game)
+
+
+@router.delete("/saved-moves/{saved_id}")
+def delete_saved_move(saved_id: int, request: Request) -> s.Deleted:
+    with request.app.state.factory.begin() as session:
+        row = session.get(SavedMove, saved_id)
+        if row is None:
+            raise AppError("SAVED_MOVE_NOT_FOUND", 404, "This saved move does not exist")
+        if row.kind == "auto":  # every review of the game adds its own, and the list shows them as one
+            session.execute(delete(SavedMove).where(SavedMove.profile == row.profile, SavedMove.game_id == row.game_id, SavedMove.ply == row.ply, SavedMove.kind == "auto"))
+        else:
+            session.delete(row)
+    return s.Deleted(deleted=1)
+
+
+@router.get("/export")
+def export(request: Request) -> JSONResponse:
+    """All local data in one JSON file."""
+    with request.app.state.factory() as session:
+        return JSONResponse(games.export(session), headers={"Content-Disposition": 'attachment; filename="chon-choi-chess.json"'})

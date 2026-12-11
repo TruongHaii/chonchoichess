@@ -1,0 +1,23 @@
+{
+  "player": {
+    "username": "alpha",
+    "displayName": "Alpha",
+    "name": "A. Fixture",
+    "title": null,
+    "url": "https://www.chess.com/member/Alpha",
+    "fetchedAt": "2026-12-11T00:00:00Z"
+  },
+  "coverage": {
+    "monthsAvailable": 1,
+    "monthsSynced": 1,
+    "oldestSynced": "2026-01",
+    "newestSynced": "2026-01",
+    "hasOlder": false,
+    "lastSyncedAt": "2026-12-11T00:00:00Z",
+    "gamesStored": 2,
+    "skipped": {
+      "variant": 1
+    }
+  },
+  "offline": false
+}

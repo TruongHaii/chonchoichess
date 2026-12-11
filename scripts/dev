@@ -1,0 +1,9 @@
+#!/bin/sh
+# Like scripts/start, but the website reloads while you edit it.
+. "$(dirname "$0")/common.sh"
+ready
+(cd apps/api && exec "$PY" -m app) & api=$!
+trap 'kill $api 2>/dev/null; wait $api 2>/dev/null' EXIT
+trap 'exit 130' INT TERM
+echo "Chốn Chơi Chess (development): http://127.0.0.1:${CHESS_LAB_WEB_PORT:-5273}"
+npm --prefix apps/web run dev

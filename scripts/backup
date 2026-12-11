@@ -1,0 +1,30 @@
+#!/bin/sh
+# scripts/backup [FILE]            copy the database, also while the app runs
+# scripts/backup --restore FILE    put a copy back. Stop the app first. The current database is kept beside it.
+. "$(dirname "$0")/common.sh"
+ready
+case "${1:-}" in /*|--*|'') first=${1:-} ;; *) first=$ROOT/$1 ;; esac
+case "${2:-}" in /*|'') second=${2:-} ;; *) second=$ROOT/$2 ;; esac
+cd apps/api
+exec "$PY" - "$first" "$second" <<'PYTHON'
+from datetime import datetime
+from pathlib import Path
+import socket, sys
+from app import db
+from app.settings import settings
+
+config, (first, second) = settings(), sys.argv[1:]
+if first == "--restore":
+    if not second or not Path(second).is_file():
+        sys.exit("Name the backup file: scripts/backup --restore FILE")
+    with socket.socket() as probe:
+        if probe.connect_ex(("127.0.0.1", config.port)) == 0:
+            sys.exit(f"Something answers on port {config.port}. Stop the app before you restore.")
+    kept = db.restore(Path(second), config.database)
+    print(f"Restored {config.database}" + (f"\nThe previous database is {kept}" if kept else ""))
+elif not config.database.exists():
+    sys.exit("There is no database yet.")
+else:
+    target = Path(first) if first else config.database.parent / "backups" / f"chess-lab-{datetime.now():%Y%m%d-%H%M%S}.sqlite"
+    print("Saved", db.backup(config.database, target))
+PYTHON

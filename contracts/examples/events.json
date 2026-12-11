@@ -1,0 +1,1423 @@
+[
+  {
+    "runId": "00000000000000000000000000000000",
+    "gameId": "p779e20782ecddd538763",
+    "seq": 1,
+    "type": "queued",
+    "payload": {
+      "total": 7
+    }
+  },
+  {
+    "runId": "00000000000000000000000000000000",
+    "gameId": "p779e20782ecddd538763",
+    "seq": 2,
+    "type": "started",
+    "payload": {
+      "total": 7,
+      "engine": "Scripted 1"
+    }
+  },
+  {
+    "runId": "00000000000000000000000000000000",
+    "gameId": "p779e20782ecddd538763",
+    "seq": 3,
+    "type": "move",
+    "payload": {
+      "ply": 1,
+      "side": "white",
+      "san": "e4",
+      "uci": "e2e4",
+      "fenBefore": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+      "fenAfter": "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
+      "positionBefore": {
+        "kind": "cp",
+        "whiteCp": 0,
+        "mateWhite": null,
+        "terminal": null,
+        "depth": 8,
+        "nodes": 100,
+        "bound": "exact-or-unspecified",
+        "source": "stockfish",
+        "reason": null
+      },
+      "positionAfter": {
+        "kind": "cp",
+        "whiteCp": 0,
+        "mateWhite": null,
+        "terminal": null,
+        "depth": 8,
+        "nodes": 100,
+        "bound": "exact-or-unspecified",
+        "source": "stockfish",
+        "reason": null
+      },
+      "best": {
+        "uci": "a2a3",
+        "san": "a3",
+        "eval": {
+          "kind": "cp",
+          "whiteCp": 0,
+          "mateWhite": null,
+          "terminal": null,
+          "depth": 8,
+          "nodes": 100,
+          "bound": "exact-or-unspecified",
+          "source": "stockfish",
+          "reason": null
+        },
+        "pv": [
+          "a2a3"
+        ],
+        "pvSan": [
+          "a3"
+        ]
+      },
+      "played": {
+        "uci": "e2e4",
+        "san": "e4",
+        "eval": {
+          "kind": "cp",
+          "whiteCp": 0,
+          "mateWhite": null,
+          "terminal": null,
+          "depth": 8,
+          "nodes": 100,
+          "bound": "exact-or-unspecified",
+          "source": "stockfish",
+          "reason": null
+        },
+        "pv": [
+          "e2e4"
+        ],
+        "pvSan": [
+          "e4"
+        ]
+      },
+      "candidates": [
+        {
+          "rank": 1,
+          "uci": "a2a3",
+          "san": "a3",
+          "eval": {
+            "kind": "cp",
+            "whiteCp": 0,
+            "mateWhite": null,
+            "terminal": null,
+            "depth": 8,
+            "nodes": 100,
+            "bound": "exact-or-unspecified",
+            "source": "stockfish",
+            "reason": null
+          },
+          "pv": [
+            "a2a3"
+          ],
+          "pvSan": [
+            "a3"
+          ]
+        },
+        {
+          "rank": 2,
+          "uci": "a2a4",
+          "san": "a4",
+          "eval": {
+            "kind": "cp",
+            "whiteCp": 0,
+            "mateWhite": null,
+            "terminal": null,
+            "depth": 8,
+            "nodes": 100,
+            "bound": "exact-or-unspecified",
+            "source": "stockfish",
+            "reason": null
+          },
+          "pv": [
+            "a2a4"
+          ],
+          "pvSan": [
+            "a4"
+          ]
+        },
+        {
+          "rank": 3,
+          "uci": "b1a3",
+          "san": "Na3",
+          "eval": {
+            "kind": "cp",
+            "whiteCp": 0,
+            "mateWhite": null,
+            "terminal": null,
+            "depth": 8,
+            "nodes": 100,
+            "bound": "exact-or-unspecified",
+            "source": "stockfish",
+            "reason": null
+          },
+          "pv": [
+            "b1a3"
+          ],
+          "pvSan": [
+            "Na3"
+          ]
+        }
+      ],
+      "lossCp": 0,
+      "lossWinPct": 0.0,
+      "accuracy": 100.0,
+      "classification": "book",
+      "reasonCodes": [
+        "BOOK_MATCH"
+      ],
+      "flags": [
+        "book"
+      ],
+      "phase": "opening",
+      "book": true,
+      "confidence": "high",
+      "evidence": {
+        "legalMoves": 20,
+        "winChanceBefore": 50.0,
+        "winChanceAfter": 50.0,
+        "winChanceBest": 50.0,
+        "winChancePlayed": 50.0,
+        "secondGap": null,
+        "previousOpponentLoss": null,
+        "sacrifice": null,
+        "confirmation": null,
+        "searches": [
+          {
+            "kind": "root",
+            "depth": 18,
+            "targetDepth": 18,
+            "nodes": 100,
+            "ms": 1,
+            "multipv": 3
+          },
+          {
+            "kind": "played",
+            "depth": 18,
+            "targetDepth": 18,
+            "nodes": 100,
+            "ms": 1,
+            "multipv": 1
+          }
+        ]
+      }
+    }
+  },
+  {
+    "runId": "00000000000000000000000000000000",
+    "gameId": "p779e20782ecddd538763",
+    "seq": 4,
+    "type": "progress",
+    "payload": {
+      "done": 1,
+      "total": 7
+    }
+  },
+  {
+    "runId": "00000000000000000000000000000000",
+    "gameId": "p779e20782ecddd538763",
+    "seq": 5,
+    "type": "move",
+    "payload": {
+      "ply": 2,
+      "side": "black",
+      "san": "e5",
+      "uci": "e7e5",
+      "fenBefore": "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
+      "fenAfter": "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2",
+      "positionBefore": {
+        "kind": "cp",
+        "whiteCp": 0,
+        "mateWhite": null,
+        "terminal": null,
+        "depth": 8,
+        "nodes": 100,
+        "bound": "exact-or-unspecified",
+        "source": "stockfish",
+        "reason": null
+      },
+      "positionAfter": {
+        "kind": "cp",
+        "whiteCp": 0,
+        "mateWhite": null,
+        "terminal": null,
+        "depth": 8,
+        "nodes": 100,
+        "bound": "exact-or-unspecified",
+        "source": "stockfish",
+        "reason": null
+      },
+      "best": {
+        "uci": "a7a5",
+        "san": "a5",
+        "eval": {
+          "kind": "cp",
+          "whiteCp": 0,
+          "mateWhite": null,
+          "terminal": null,
+          "depth": 8,
+          "nodes": 100,
+          "bound": "exact-or-unspecified",
+          "source": "stockfish",
+          "reason": null
+        },
+        "pv": [
+          "a7a5"
+        ],
+        "pvSan": [
+          "a5"
+        ]
+      },
+      "played": {
+        "uci": "e7e5",
+        "san": "e5",
+        "eval": {
+          "kind": "cp",
+          "whiteCp": 0,
+          "mateWhite": null,
+          "terminal": null,
+          "depth": 8,
+          "nodes": 100,
+          "bound": "exact-or-unspecified",
+          "source": "stockfish",
+          "reason": null
+        },
+        "pv": [
+          "e7e5"
+        ],
+        "pvSan": [
+          "e5"
+        ]
+      },
+      "candidates": [
+        {
+          "rank": 1,
+          "uci": "a7a5",
+          "san": "a5",
+          "eval": {
+            "kind": "cp",
+            "whiteCp": 0,
+            "mateWhite": null,
+            "terminal": null,
+            "depth": 8,
+            "nodes": 100,
+            "bound": "exact-or-unspecified",
+            "source": "stockfish",
+            "reason": null
+          },
+          "pv": [
+            "a7a5"
+          ],
+          "pvSan": [
+            "a5"
+          ]
+        },
+        {
+          "rank": 2,
+          "uci": "a7a6",
+          "san": "a6",
+          "eval": {
+            "kind": "cp",
+            "whiteCp": 0,
+            "mateWhite": null,
+            "terminal": null,
+            "depth": 8,
+            "nodes": 100,
+            "bound": "exact-or-unspecified",
+            "source": "stockfish",
+            "reason": null
+          },
+          "pv": [
+            "a7a6"
+          ],
+          "pvSan": [
+            "a6"
+          ]
+        },
+        {
+          "rank": 3,
+          "uci": "b7b5",
+          "san": "b5",
+          "eval": {
+            "kind": "cp",
+            "whiteCp": 0,
+            "mateWhite": null,
+            "terminal": null,
+            "depth": 8,
+            "nodes": 100,
+            "bound": "exact-or-unspecified",
+            "source": "stockfish",
+            "reason": null
+          },
+          "pv": [
+            "b7b5"
+          ],
+          "pvSan": [
+            "b5"
+          ]
+        }
+      ],
+      "lossCp": 0,
+      "lossWinPct": 0.0,
+      "accuracy": 100.0,
+      "classification": "book",
+      "reasonCodes": [
+        "BOOK_MATCH"
+      ],
+      "flags": [
+        "book"
+      ],
+      "phase": "opening",
+      "book": true,
+      "confidence": "high",
+      "evidence": {
+        "legalMoves": 20,
+        "winChanceBefore": 50.0,
+        "winChanceAfter": 50.0,
+        "winChanceBest": 50.0,
+        "winChancePlayed": 50.0,
+        "secondGap": null,
+        "previousOpponentLoss": 0.0,
+        "sacrifice": null,
+        "confirmation": null,
+        "searches": [
+          {
+            "kind": "root",
+            "depth": 18,
+            "targetDepth": 18,
+            "nodes": 100,
+            "ms": 1,
+            "multipv": 3
+          },
+          {
+            "kind": "played",
+            "depth": 18,
+            "targetDepth": 18,
+            "nodes": 100,
+            "ms": 1,
+            "multipv": 1
+          }
+        ]
+      }
+    }
+  },
+  {
+    "runId": "00000000000000000000000000000000",
+    "gameId": "p779e20782ecddd538763",
+    "seq": 6,
+    "type": "progress",
+    "payload": {
+      "done": 2,
+      "total": 7
+    }
+  },
+  {
+    "runId": "00000000000000000000000000000000",
+    "gameId": "p779e20782ecddd538763",
+    "seq": 7,
+    "type": "move",
+    "payload": {
+      "ply": 3,
+      "side": "white",
+      "san": "Bc4",
+      "uci": "f1c4",
+      "fenBefore": "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2",
+      "fenAfter": "rnbqkbnr/pppp1ppp/8/4p3/2B1P3/8/PPPP1PPP/RNBQK1NR b KQkq - 1 2",
+      "positionBefore": {
+        "kind": "cp",
+        "whiteCp": 0,
+        "mateWhite": null,
+        "terminal": null,
+        "depth": 8,
+        "nodes": 100,
+        "bound": "exact-or-unspecified",
+        "source": "stockfish",
+        "reason": null
+      },
+      "positionAfter": {
+        "kind": "cp",
+        "whiteCp": 0,
+        "mateWhite": null,
+        "terminal": null,
+        "depth": 8,
+        "nodes": 100,
+        "bound": "exact-or-unspecified",
+        "source": "stockfish",
+        "reason": null
+      },
+      "best": {
+        "uci": "a2a3",
+        "san": "a3",
+        "eval": {
+          "kind": "cp",
+          "whiteCp": 0,
+          "mateWhite": null,
+          "terminal": null,
+          "depth": 8,
+          "nodes": 100,
+          "bound": "exact-or-unspecified",
+          "source": "stockfish",
+          "reason": null
+        },
+        "pv": [
+          "a2a3"
+        ],
+        "pvSan": [
+          "a3"
+        ]
+      },
+      "played": {
+        "uci": "f1c4",
+        "san": "Bc4",
+        "eval": {
+          "kind": "cp",
+          "whiteCp": 0,
+          "mateWhite": null,
+          "terminal": null,
+          "depth": 8,
+          "nodes": 100,
+          "bound": "exact-or-unspecified",
+          "source": "stockfish",
+          "reason": null
+        },
+        "pv": [
+          "f1c4"
+        ],
+        "pvSan": [
+          "Bc4"
+        ]
+      },
+      "candidates": [
+        {
+          "rank": 1,
+          "uci": "a2a3",
+          "san": "a3",
+          "eval": {
+            "kind": "cp",
+            "whiteCp": 0,
+            "mateWhite": null,
+            "terminal": null,
+            "depth": 8,
+            "nodes": 100,
+            "bound": "exact-or-unspecified",
+            "source": "stockfish",
+            "reason": null
+          },
+          "pv": [
+            "a2a3"
+          ],
+          "pvSan": [
+            "a3"
+          ]
+        },
+        {
+          "rank": 2,
+          "uci": "a2a4",
+          "san": "a4",
+          "eval": {
+            "kind": "cp",
+            "whiteCp": 0,
+            "mateWhite": null,
+            "terminal": null,
+            "depth": 8,
+            "nodes": 100,
+            "bound": "exact-or-unspecified",
+            "source": "stockfish",
+            "reason": null
+          },
+          "pv": [
+            "a2a4"
+          ],
+          "pvSan": [
+            "a4"
+          ]
+        },
+        {
+          "rank": 3,
+          "uci": "b1a3",
+          "san": "Na3",
+          "eval": {
+            "kind": "cp",
+            "whiteCp": 0,
+            "mateWhite": null,
+            "terminal": null,
+            "depth": 8,
+            "nodes": 100,
+            "bound": "exact-or-unspecified",
+            "source": "stockfish",
+            "reason": null
+          },
+          "pv": [
+            "b1a3"
+          ],
+          "pvSan": [
+            "Na3"
+          ]
+        }
+      ],
+      "lossCp": 0,
+      "lossWinPct": 0.0,
+      "accuracy": 100.0,
+      "classification": "book",
+      "reasonCodes": [
+        "BOOK_MATCH"
+      ],
+      "flags": [
+        "book"
+      ],
+      "phase": "opening",
+      "book": true,
+      "confidence": "high",
+      "evidence": {
+        "legalMoves": 29,
+        "winChanceBefore": 50.0,
+        "winChanceAfter": 50.0,
+        "winChanceBest": 50.0,
+        "winChancePlayed": 50.0,
+        "secondGap": null,
+        "previousOpponentLoss": 0.0,
+        "sacrifice": null,
+        "confirmation": null,
+        "searches": [
+          {
+            "kind": "root",
+            "depth": 18,
+            "targetDepth": 18,
+            "nodes": 100,
+            "ms": 1,
+            "multipv": 3
+          },
+          {
+            "kind": "played",
+            "depth": 18,
+            "targetDepth": 18,
+            "nodes": 100,
+            "ms": 1,
+            "multipv": 1
+          }
+        ]
+      }
+    }
+  },
+  {
+    "runId": "00000000000000000000000000000000",
+    "gameId": "p779e20782ecddd538763",
+    "seq": 8,
+    "type": "progress",
+    "payload": {
+      "done": 3,
+      "total": 7
+    }
+  },
+  {
+    "runId": "00000000000000000000000000000000",
+    "gameId": "p779e20782ecddd538763",
+    "seq": 9,
+    "type": "move",
+    "payload": {
+      "ply": 4,
+      "side": "black",
+      "san": "Nc6",
+      "uci": "b8c6",
+      "fenBefore": "rnbqkbnr/pppp1ppp/8/4p3/2B1P3/8/PPPP1PPP/RNBQK1NR b KQkq - 1 2",
+      "fenAfter": "r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/8/PPPP1PPP/RNBQK1NR w KQkq - 2 3",
+      "positionBefore": {
+        "kind": "cp",
+        "whiteCp": 0,
+        "mateWhite": null,
+        "terminal": null,
+        "depth": 8,
+        "nodes": 100,
+        "bound": "exact-or-unspecified",
+        "source": "stockfish",
+        "reason": null
+      },
+      "positionAfter": {
+        "kind": "cp",
+        "whiteCp": 100,
+        "mateWhite": null,
+        "terminal": null,
+        "depth": 8,
+        "nodes": 100,
+        "bound": "exact-or-unspecified",
+        "source": "stockfish",
+        "reason": null
+      },
+      "best": {
+        "uci": "a7a5",
+        "san": "a5",
+        "eval": {
+          "kind": "cp",
+          "whiteCp": 0,
+          "mateWhite": null,
+          "terminal": null,
+          "depth": 8,
+          "nodes": 100,
+          "bound": "exact-or-unspecified",
+          "source": "stockfish",
+          "reason": null
+        },
+        "pv": [
+          "a7a5"
+        ],
+        "pvSan": [
+          "a5"
+        ]
+      },
+      "played": {
+        "uci": "b8c6",
+        "san": "Nc6",
+        "eval": {
+          "kind": "cp",
+          "whiteCp": 0,
+          "mateWhite": null,
+          "terminal": null,
+          "depth": 8,
+          "nodes": 100,
+          "bound": "exact-or-unspecified",
+          "source": "stockfish",
+          "reason": null
+        },
+        "pv": [
+          "b8c6"
+        ],
+        "pvSan": [
+          "Nc6"
+        ]
+      },
+      "candidates": [
+        {
+          "rank": 1,
+          "uci": "a7a5",
+          "san": "a5",
+          "eval": {
+            "kind": "cp",
+            "whiteCp": 0,
+            "mateWhite": null,
+            "terminal": null,
+            "depth": 8,
+            "nodes": 100,
+            "bound": "exact-or-unspecified",
+            "source": "stockfish",
+            "reason": null
+          },
+          "pv": [
+            "a7a5"
+          ],
+          "pvSan": [
+            "a5"
+          ]
+        },
+        {
+          "rank": 2,
+          "uci": "a7a6",
+          "san": "a6",
+          "eval": {
+            "kind": "cp",
+            "whiteCp": 0,
+            "mateWhite": null,
+            "terminal": null,
+            "depth": 8,
+            "nodes": 100,
+            "bound": "exact-or-unspecified",
+            "source": "stockfish",
+            "reason": null
+          },
+          "pv": [
+            "a7a6"
+          ],
+          "pvSan": [
+            "a6"
+          ]
+        },
+        {
+          "rank": 3,
+          "uci": "b7b5",
+          "san": "b5",
+          "eval": {
+            "kind": "cp",
+            "whiteCp": 0,
+            "mateWhite": null,
+            "terminal": null,
+            "depth": 8,
+            "nodes": 100,
+            "bound": "exact-or-unspecified",
+            "source": "stockfish",
+            "reason": null
+          },
+          "pv": [
+            "b7b5"
+          ],
+          "pvSan": [
+            "b5"
+          ]
+        }
+      ],
+      "lossCp": 0,
+      "lossWinPct": 0.0,
+      "accuracy": 66.24236357345742,
+      "classification": "book",
+      "reasonCodes": [
+        "BOOK_MATCH"
+      ],
+      "flags": [
+        "book"
+      ],
+      "phase": "opening",
+      "book": true,
+      "confidence": "high",
+      "evidence": {
+        "legalMoves": 29,
+        "winChanceBefore": 50.0,
+        "winChanceAfter": 40.89741028083871,
+        "winChanceBest": 50.0,
+        "winChancePlayed": 50.0,
+        "secondGap": null,
+        "previousOpponentLoss": 0.0,
+        "sacrifice": null,
+        "confirmation": null,
+        "searches": [
+          {
+            "kind": "root",
+            "depth": 18,
+            "targetDepth": 18,
+            "nodes": 100,
+            "ms": 1,
+            "multipv": 3
+          },
+          {
+            "kind": "played",
+            "depth": 18,
+            "targetDepth": 18,
+            "nodes": 100,
+            "ms": 1,
+            "multipv": 1
+          }
+        ]
+      }
+    }
+  },
+  {
+    "runId": "00000000000000000000000000000000",
+    "gameId": "p779e20782ecddd538763",
+    "seq": 10,
+    "type": "progress",
+    "payload": {
+      "done": 4,
+      "total": 7
+    }
+  },
+  {
+    "runId": "00000000000000000000000000000000",
+    "gameId": "p779e20782ecddd538763",
+    "seq": 11,
+    "type": "move",
+    "payload": {
+      "ply": 5,
+      "side": "white",
+      "san": "Qh5",
+      "uci": "d1h5",
+      "fenBefore": "r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/8/PPPP1PPP/RNBQK1NR w KQkq - 2 3",
+      "fenAfter": "r1bqkbnr/pppp1ppp/2n5/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR b KQkq - 3 3",
+      "positionBefore": {
+        "kind": "cp",
+        "whiteCp": 100,
+        "mateWhite": null,
+        "terminal": null,
+        "depth": 8,
+        "nodes": 100,
+        "bound": "exact-or-unspecified",
+        "source": "stockfish",
+        "reason": null
+      },
+      "positionAfter": {
+        "kind": "cp",
+        "whiteCp": 0,
+        "mateWhite": null,
+        "terminal": null,
+        "depth": 8,
+        "nodes": 100,
+        "bound": "exact-or-unspecified",
+        "source": "stockfish",
+        "reason": null
+      },
+      "best": {
+        "uci": "c4f7",
+        "san": "Bxf7+",
+        "eval": {
+          "kind": "cp",
+          "whiteCp": 100,
+          "mateWhite": null,
+          "terminal": null,
+          "depth": 8,
+          "nodes": 100,
+          "bound": "exact-or-unspecified",
+          "source": "stockfish",
+          "reason": null
+        },
+        "pv": [
+          "c4f7"
+        ],
+        "pvSan": [
+          "Bxf7+"
+        ]
+      },
+      "played": {
+        "uci": "d1h5",
+        "san": "Qh5",
+        "eval": {
+          "kind": "cp",
+          "whiteCp": 0,
+          "mateWhite": null,
+          "terminal": null,
+          "depth": 8,
+          "nodes": 100,
+          "bound": "exact-or-unspecified",
+          "source": "stockfish",
+          "reason": null
+        },
+        "pv": [
+          "d1h5"
+        ],
+        "pvSan": [
+          "Qh5"
+        ]
+      },
+      "candidates": [
+        {
+          "rank": 1,
+          "uci": "c4f7",
+          "san": "Bxf7+",
+          "eval": {
+            "kind": "cp",
+            "whiteCp": 100,
+            "mateWhite": null,
+            "terminal": null,
+            "depth": 8,
+            "nodes": 100,
+            "bound": "exact-or-unspecified",
+            "source": "stockfish",
+            "reason": null
+          },
+          "pv": [
+            "c4f7"
+          ],
+          "pvSan": [
+            "Bxf7+"
+          ]
+        },
+        {
+          "rank": 2,
+          "uci": "a2a3",
+          "san": "a3",
+          "eval": {
+            "kind": "cp",
+            "whiteCp": 0,
+            "mateWhite": null,
+            "terminal": null,
+            "depth": 8,
+            "nodes": 100,
+            "bound": "exact-or-unspecified",
+            "source": "stockfish",
+            "reason": null
+          },
+          "pv": [
+            "a2a3"
+          ],
+          "pvSan": [
+            "a3"
+          ]
+        },
+        {
+          "rank": 3,
+          "uci": "a2a4",
+          "san": "a4",
+          "eval": {
+            "kind": "cp",
+            "whiteCp": 0,
+            "mateWhite": null,
+            "terminal": null,
+            "depth": 8,
+            "nodes": 100,
+            "bound": "exact-or-unspecified",
+            "source": "stockfish",
+            "reason": null
+          },
+          "pv": [
+            "a2a4"
+          ],
+          "pvSan": [
+            "a4"
+          ]
+        }
+      ],
+      "lossCp": 100,
+      "lossWinPct": 9.102589719161287,
+      "accuracy": 66.24236357345742,
+      "classification": "book",
+      "reasonCodes": [
+        "BOOK_MATCH"
+      ],
+      "flags": [
+        "book"
+      ],
+      "phase": "opening",
+      "book": true,
+      "confidence": "high",
+      "evidence": {
+        "legalMoves": 33,
+        "winChanceBefore": 59.10258971916129,
+        "winChanceAfter": 50.0,
+        "winChanceBest": 59.10258971916129,
+        "winChancePlayed": 50.0,
+        "secondGap": null,
+        "previousOpponentLoss": 0.0,
+        "sacrifice": null,
+        "confirmation": null,
+        "searches": [
+          {
+            "kind": "root",
+            "depth": 18,
+            "targetDepth": 18,
+            "nodes": 100,
+            "ms": 1,
+            "multipv": 3
+          },
+          {
+            "kind": "played",
+            "depth": 18,
+            "targetDepth": 18,
+            "nodes": 100,
+            "ms": 1,
+            "multipv": 1
+          }
+        ]
+      }
+    }
+  },
+  {
+    "runId": "00000000000000000000000000000000",
+    "gameId": "p779e20782ecddd538763",
+    "seq": 12,
+    "type": "progress",
+    "payload": {
+      "done": 5,
+      "total": 7
+    }
+  },
+  {
+    "runId": "00000000000000000000000000000000",
+    "gameId": "p779e20782ecddd538763",
+    "seq": 13,
+    "type": "move",
+    "payload": {
+      "ply": 6,
+      "side": "black",
+      "san": "Nf6",
+      "uci": "g8f6",
+      "fenBefore": "r1bqkbnr/pppp1ppp/2n5/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR b KQkq - 3 3",
+      "fenAfter": "r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4",
+      "positionBefore": {
+        "kind": "cp",
+        "whiteCp": 0,
+        "mateWhite": null,
+        "terminal": null,
+        "depth": 8,
+        "nodes": 100,
+        "bound": "exact-or-unspecified",
+        "source": "stockfish",
+        "reason": null
+      },
+      "positionAfter": {
+        "kind": "mate",
+        "whiteCp": null,
+        "mateWhite": 1,
+        "terminal": null,
+        "depth": 8,
+        "nodes": 100,
+        "bound": "exact-or-unspecified",
+        "source": "stockfish",
+        "reason": null
+      },
+      "best": {
+        "uci": "a7a5",
+        "san": "a5",
+        "eval": {
+          "kind": "cp",
+          "whiteCp": 0,
+          "mateWhite": null,
+          "terminal": null,
+          "depth": 8,
+          "nodes": 100,
+          "bound": "exact-or-unspecified",
+          "source": "stockfish",
+          "reason": null
+        },
+        "pv": [
+          "a7a5"
+        ],
+        "pvSan": [
+          "a5"
+        ]
+      },
+      "played": {
+        "uci": "g8f6",
+        "san": "Nf6",
+        "eval": {
+          "kind": "cp",
+          "whiteCp": 0,
+          "mateWhite": null,
+          "terminal": null,
+          "depth": 8,
+          "nodes": 100,
+          "bound": "exact-or-unspecified",
+          "source": "stockfish",
+          "reason": null
+        },
+        "pv": [
+          "g8f6"
+        ],
+        "pvSan": [
+          "Nf6"
+        ]
+      },
+      "candidates": [
+        {
+          "rank": 1,
+          "uci": "a7a5",
+          "san": "a5",
+          "eval": {
+            "kind": "cp",
+            "whiteCp": 0,
+            "mateWhite": null,
+            "terminal": null,
+            "depth": 8,
+            "nodes": 100,
+            "bound": "exact-or-unspecified",
+            "source": "stockfish",
+            "reason": null
+          },
+          "pv": [
+            "a7a5"
+          ],
+          "pvSan": [
+            "a5"
+          ]
+        },
+        {
+          "rank": 2,
+          "uci": "a7a6",
+          "san": "a6",
+          "eval": {
+            "kind": "cp",
+            "whiteCp": 0,
+            "mateWhite": null,
+            "terminal": null,
+            "depth": 8,
+            "nodes": 100,
+            "bound": "exact-or-unspecified",
+            "source": "stockfish",
+            "reason": null
+          },
+          "pv": [
+            "a7a6"
+          ],
+          "pvSan": [
+            "a6"
+          ]
+        },
+        {
+          "rank": 3,
+          "uci": "a8b8",
+          "san": "Rb8",
+          "eval": {
+            "kind": "cp",
+            "whiteCp": 0,
+            "mateWhite": null,
+            "terminal": null,
+            "depth": 8,
+            "nodes": 100,
+            "bound": "exact-or-unspecified",
+            "source": "stockfish",
+            "reason": null
+          },
+          "pv": [
+            "a8b8"
+          ],
+          "pvSan": [
+            "Rb8"
+          ]
+        }
+      ],
+      "lossCp": 0,
+      "lossWinPct": 0.0,
+      "accuracy": 8.530271914344398,
+      "classification": "excellent",
+      "reasonCodes": [
+        "NEAR_BEST"
+      ],
+      "flags": [
+        "inconsistent"
+      ],
+      "phase": "opening",
+      "book": false,
+      "confidence": "low",
+      "evidence": {
+        "legalMoves": 28,
+        "winChanceBefore": 50.0,
+        "winChanceAfter": 0.0,
+        "winChanceBest": 50.0,
+        "winChancePlayed": 50.0,
+        "secondGap": null,
+        "previousOpponentLoss": 9.102589719161287,
+        "sacrifice": null,
+        "confirmation": null,
+        "searches": [
+          {
+            "kind": "root",
+            "depth": 18,
+            "targetDepth": 18,
+            "nodes": 100,
+            "ms": 1,
+            "multipv": 3
+          },
+          {
+            "kind": "played",
+            "depth": 18,
+            "targetDepth": 18,
+            "nodes": 100,
+            "ms": 1,
+            "multipv": 1
+          }
+        ]
+      }
+    }
+  },
+  {
+    "runId": "00000000000000000000000000000000",
+    "gameId": "p779e20782ecddd538763",
+    "seq": 14,
+    "type": "progress",
+    "payload": {
+      "done": 6,
+      "total": 7
+    }
+  },
+  {
+    "runId": "00000000000000000000000000000000",
+    "gameId": "p779e20782ecddd538763",
+    "seq": 15,
+    "type": "move",
+    "payload": {
+      "ply": 7,
+      "side": "white",
+      "san": "Qxf7#",
+      "uci": "h5f7",
+      "fenBefore": "r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4",
+      "fenAfter": "r1bqkb1r/pppp1Qpp/2n2n2/4p3/2B1P3/8/PPPP1PPP/RNB1K1NR b KQkq - 0 4",
+      "positionBefore": {
+        "kind": "mate",
+        "whiteCp": null,
+        "mateWhite": 1,
+        "terminal": null,
+        "depth": 8,
+        "nodes": 100,
+        "bound": "exact-or-unspecified",
+        "source": "stockfish",
+        "reason": null
+      },
+      "positionAfter": {
+        "kind": "terminal",
+        "whiteCp": null,
+        "mateWhite": null,
+        "terminal": "white_win",
+        "depth": null,
+        "nodes": null,
+        "bound": "exact-or-unspecified",
+        "source": "rules",
+        "reason": null
+      },
+      "best": {
+        "uci": "h5f7",
+        "san": "Qxf7#",
+        "eval": {
+          "kind": "mate",
+          "whiteCp": null,
+          "mateWhite": 1,
+          "terminal": null,
+          "depth": 8,
+          "nodes": 100,
+          "bound": "exact-or-unspecified",
+          "source": "stockfish",
+          "reason": null
+        },
+        "pv": [
+          "h5f7"
+        ],
+        "pvSan": [
+          "Qxf7#"
+        ]
+      },
+      "played": {
+        "uci": "h5f7",
+        "san": "Qxf7#",
+        "eval": {
+          "kind": "mate",
+          "whiteCp": null,
+          "mateWhite": 1,
+          "terminal": null,
+          "depth": 8,
+          "nodes": 100,
+          "bound": "exact-or-unspecified",
+          "source": "stockfish",
+          "reason": null
+        },
+        "pv": [
+          "h5f7"
+        ],
+        "pvSan": [
+          "Qxf7#"
+        ]
+      },
+      "candidates": [
+        {
+          "rank": 1,
+          "uci": "h5f7",
+          "san": "Qxf7#",
+          "eval": {
+            "kind": "mate",
+            "whiteCp": null,
+            "mateWhite": 1,
+            "terminal": null,
+            "depth": 8,
+            "nodes": 100,
+            "bound": "exact-or-unspecified",
+            "source": "stockfish",
+            "reason": null
+          },
+          "pv": [
+            "h5f7"
+          ],
+          "pvSan": [
+            "Qxf7#"
+          ]
+        },
+        {
+          "rank": 2,
+          "uci": "c4f7",
+          "san": "Bxf7+",
+          "eval": {
+            "kind": "cp",
+            "whiteCp": 100,
+            "mateWhite": null,
+            "terminal": null,
+            "depth": 8,
+            "nodes": 100,
+            "bound": "exact-or-unspecified",
+            "source": "stockfish",
+            "reason": null
+          },
+          "pv": [
+            "c4f7"
+          ],
+          "pvSan": [
+            "Bxf7+"
+          ]
+        },
+        {
+          "rank": 3,
+          "uci": "h5e5",
+          "san": "Qxe5+",
+          "eval": {
+            "kind": "cp",
+            "whiteCp": 100,
+            "mateWhite": null,
+            "terminal": null,
+            "depth": 8,
+            "nodes": 100,
+            "bound": "exact-or-unspecified",
+            "source": "stockfish",
+            "reason": null
+          },
+          "pv": [
+            "h5e5"
+          ],
+          "pvSan": [
+            "Qxe5+"
+          ]
+        }
+      ],
+      "lossCp": null,
+      "lossWinPct": 0.0,
+      "accuracy": 100.0,
+      "classification": "great",
+      "reasonCodes": [
+        "ONLY_RESOURCE",
+        "ROOT_BEST"
+      ],
+      "flags": [
+        "mate"
+      ],
+      "phase": "opening",
+      "book": false,
+      "confidence": "high",
+      "evidence": {
+        "legalMoves": 43,
+        "winChanceBefore": 100.0,
+        "winChanceAfter": 100.0,
+        "winChanceBest": 100.0,
+        "winChancePlayed": 100.0,
+        "secondGap": 40.89741028083871,
+        "previousOpponentLoss": 0.0,
+        "sacrifice": null,
+        "confirmation": {
+          "firstLook": "great",
+          "searches": [
+            {
+              "kind": "root",
+              "depth": 22,
+              "targetDepth": 22,
+              "nodes": 100,
+              "ms": 1,
+              "multipv": 3
+            }
+          ]
+        },
+        "searches": [
+          {
+            "kind": "root",
+            "depth": 22,
+            "targetDepth": 22,
+            "nodes": 100,
+            "ms": 1,
+            "multipv": 3
+          }
+        ]
+      }
+    }
+  },
+  {
+    "runId": "00000000000000000000000000000000",
+    "gameId": "p779e20782ecddd538763",
+    "seq": 16,
+    "type": "progress",
+    "payload": {
+      "done": 7,
+      "total": 7
+    }
+  },
+  {
+    "runId": "00000000000000000000000000000000",
+    "gameId": "p779e20782ecddd538763",
+    "seq": 17,
+    "type": "completed",
+    "payload": {
+      "errorCode": null,
+      "done": 7,
+      "total": 7
+    }
+  }
+]

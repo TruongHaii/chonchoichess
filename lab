@@ -1,0 +1,11 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")"
+action=${1:-status}
+case "$action" in
+setup) python3 automation/preflight.py; exec python3 automation/control.py "$@" ;;
+test) exec python3 -m unittest discover -s tests/automation -v ;;
+dev) if [ -f scripts/dev ]; then shift; exec sh scripts/dev "$@"; fi
+     echo 'The development server ships with Milestone 1.'; exit 1 ;;
+*) exec python3 automation/control.py "$@" ;;
+esac

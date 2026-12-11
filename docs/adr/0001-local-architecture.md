@@ -1,0 +1,9 @@
+# 0001 Local application and automation boundaries
+
+Accepted for planning in M0. The master specification sections 3, 4 and 12 define the interfaces. No product dependencies or binaries are required for the bootstrap.
+
+M1 establishes a React/TypeScript/Vite client under apps/web, a FastAPI/Pydantic service under apps/api, generated OpenAPI and golden responses under contracts, and Playwright scenarios under tests/e2e. The service owns database writes, archive requests, PGN validation and native Stockfish process lifecycle. The client owns navigation, accessibility, presentation and a separate legal variation cursor. Python-chess validates persisted positions. SQLite WAL with SQLAlchemy and Alembic fits one local service and a bounded engine queue. Bind to loopback, use a same-origin proxy, start with one active job, two engine threads and 128 MB hash. Cache keys include all inputs that affect results. No external account is needed for local game review.
+
+M2 extends archive coverage and queries without changing graph coordinates or invalidating runs. M3 registers versioned tools with typed availability and cost. M4 derives validated evidence from the selected run before generating explanations. Provider consent, keys, models and cancellation stay server-side. Choose package versions and pin licenses when the relevant milestone is approved and dependencies can be exercised together.
+
+The bootstrap uses local Python, Git, separate agent worktrees and the installed subscription CLIs. Task verification uses exact argument lists from the versioned queue. The coordinator owns state transitions and gates. A reviewed task commit is an integration candidate. Only integrated release evidence and the owner decision authorize the next milestone. Keep development state separate from future application databases, so game deletion or restoration cannot affect project approvals.

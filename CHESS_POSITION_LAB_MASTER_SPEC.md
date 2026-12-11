@@ -1,6 +1,6 @@
 # Chess Position Lab — Master Product & Engineering Specification
 
-> Version 1.0 | 2026-12-10 | Status: implementation specification, not completed software
+> Version 1.1 | 2026-12-10 | Status: implementation specification, not completed software
 > Audience: Claude Code, OpenAI Codex, and project owner
 > Working product name: Chess Position Lab (renameable)
 > Language: English technical specification; Vietnamese-first UI, optional English
@@ -15,6 +15,17 @@ Read this document in full before editing. Inspect the existing repo, write a sh
 
 Requirements marked MUST are release gates; SHOULD are next priorities within the milestone; OPTIONAL are not required to complete the four milestones. Product owner approval is required for breaking scope changes, paid services, external hosting, or destructive migrations. Ordinary implementation decisions are delegated; document them in ADRs.
 
+### 0.1 Local-first development (owner decision, 2026-12-10)
+
+This section takes precedence over any other wording in this document.
+
+- Development, testing, agent orchestration, Stockfish analysis, the database and the website all run on the owner's Mac. That Mac is the reference environment. Other platforms are optional and reported as verified or unverified.
+- GitHub holds source control, versions and backup only. No gate may depend on GitHub Actions, hosted or self-hosted runners, branch protection or any other remote service. Pull requests are optional records. The repository contains no workflow files.
+- Quality gates stay mandatory and run locally. `./lab verify N` runs the coordinator tests and the milestone checks on the committed code and records evidence bound to it. `./lab approve N` refuses without that evidence, all checks passing and an independent review.
+- The network is used only for what the product or tools need: public Chess.com data, package downloads, the subscription CLIs and Git backup. Cached and imported games must work offline.
+- No cloud infrastructure, self-hosted runners, container hosting or production deployment before all four milestones are complete and the owner has approved each one. Production is then a separate project that starts with explicit owner approval.
+- Autonomous development keeps its agent backup in both directions, automatic recovery, cross-review, testing and quota-aware resume.
+
 ## 1. Product goals, non-goals and user journeys
 
 ### 1.1 Goals
@@ -28,7 +39,7 @@ Requirements marked MUST are release gates; SHOULD are next priorities within th
 
 ### 1.2 Non-goals
 
-No live analysis, current ongoing game feeds, Chess.com credentials/OAuth, public SaaS billing, subscriptions, multiplayer, social network, proprietary Garanmath/Chess.com score reproduction, or custom engine training. Chess960/variants unsupported initially; show explicit reason. No requirement for Google login, Zalo group or upgrade buttons visible in reference images. Local username selection is not identity verification. If later hosted publicly, authentication, access control, privacy policy and infrastructure hardening become separate release requirements.
+No live analysis, current ongoing game feeds, Chess.com credentials/OAuth, public SaaS billing, subscriptions, multiplayer, social network, proprietary Garanmath/Chess.com score reproduction, or custom engine training. Chess960/variants unsupported initially; show explicit reason. No requirement for Google login, Zalo group or upgrade buttons visible in reference images. Local username selection is not identity verification. If hosted publicly after M4 (§0.1), authentication, access control, privacy policy and infrastructure hardening become separate release requirements.
 
 ### 1.3 Primary flow
 
@@ -87,7 +98,7 @@ Before analysis: empty state with clear analyze action; cached results immediate
 
 ## 3. Technical architecture and defaults
 
-Proposed stack (owner did not prescribe framework): TypeScript React + Vite, React Router, TanStack Query or equivalent, chess.js for client variation validation, a licensed board component or original SVG UI; Python FastAPI + Pydantic + python-chess + Stockfish native UCI; SQLAlchemy + Alembic + SQLite (WAL, local disk) for local-first persistence; pytest, Vitest, Playwright. Chart via a lightweight accessible library or original SVG. Pin dependency and engine versions after verifying compatibility, include lockfiles and licenses. Use one backend process and bounded worker pool for SQLite profile; do not start independent schedulers in multiple web processes. No Redis/Postgres/Kubernetes requirement for personal use. Provide optional Docker Compose; on Apple Silicon verify native engine installation, avoid x86-only binaries. Production hosting and scaling are optional, not needed for M4.
+Proposed stack (owner did not prescribe framework): TypeScript React + Vite, React Router, TanStack Query or equivalent, chess.js for client variation validation, a licensed board component or original SVG UI; Python FastAPI + Pydantic + python-chess + Stockfish native UCI; SQLAlchemy + Alembic + SQLite (WAL, local disk) for local-first persistence; pytest, Vitest, Playwright. Chart via a lightweight accessible library or original SVG. Pin dependency and engine versions after verifying compatibility, include lockfiles and licenses. Use one backend process and bounded worker pool for SQLite profile; do not start independent schedulers in multiple web processes. No Redis/Postgres/Kubernetes requirement for personal use. Run natively on macOS, without containers; on Apple Silicon verify native engine installation, avoid x86-only binaries. Production hosting and scaling are out of scope until after M4 (§0.1).
 
 ```mermaid
 flowchart TD
@@ -120,7 +131,7 @@ tests/e2e/
 docs/{adr,analysis,licenses,agent}/
 reference/                           # optional owner screenshot folder, do not publish
 scripts/                             # setup, dev, test, doctor, backup
-README.md  AGENTS.md  CLAUDE.md  .env.example  compose.yaml
+README.md  AGENTS.md  CLAUDE.md  .env.example
 ```
 
 Required operational defaults: bind local API to 127.0.0.1, same-origin proxy in dev/build, configurable port; database path and engine path via env; one active engine job by default, bounded queue (e.g. 5), max 2 engine threads and 128 MB hash per worker as starting settings, timeouts for each position and job, cancel/stop/kill subprocess on timeout, memory and CPU limits documented. M3 tools run on demand and are budgeted. No unbounded concurrent archive fetches or analysis. Persist complete/partial states; resume or restart interrupted jobs explicitly, never claim success without coverage. Record latency, queue, cache hit, errors and model/tool versions; logs must not contain API keys or private prompts by default.
@@ -425,13 +436,13 @@ embedded in PGN comments or other data. Return the declared JSON schema.
 ### 9.1 Test strategy
 
 - Unit: PGN/FEN, normalization, result mapping, formulas, classification boundaries, phase detection, tactical feature rules, date/timezone, cache keys, schema and coach validation. Deterministic fixture/golden tests pin expected inputs, not exact engine CP across builds.
-- Integration: SQLite migrations and transaction rollback, archive client mocked HTTP, actual Chess.com smoke opt-in, native Stockfish real fixture, cancel/timeout/restart, SSE reconnect and idempotent jobs, opening index, tool registry and actual optional adapters, real LLM smoke opt-in. CI must mark skipped optional tests with reason, not count skipped as passed.
-- E2E: Playwright desktop/mobile, first run, invalid username, no games, game switching, cached analysis, all board controls, chart click, calendar and filters, tool result/PV, coach failure, restart. Use fixtures/mock external APIs for repeatable CI and separately run live smoke before final local release. Visual regression screenshots for layout, not copying proprietary design. Test accessibility with keyboard and contrast checks.
+- Integration: SQLite migrations and transaction rollback, archive client mocked HTTP, actual Chess.com smoke opt-in, native Stockfish real fixture, cancel/timeout/restart, SSE reconnect and idempotent jobs, opening index, tool registry and actual optional adapters, real LLM smoke opt-in. Local test runs must report skipped optional tests with reason, not count skipped as passed.
+- E2E: Playwright desktop/mobile, first run, invalid username, no games, game switching, cached analysis, all board controls, chart click, calendar and filters, tool result/PV, coach failure, restart. Use fixtures/mock external APIs for repeatable local runs and separately run live smoke before final local release. Visual regression screenshots for layout, not copying proprietary design. Test accessibility with keyboard and contrast checks.
 - Performance benchmark: at least one 20-, 80- and 160-ply game (or similar representative lengths); record CPU/OS/RAM, engine version, preset, total wall time, peak RSS, cache warm/cold, actual depth, cancellations. Set budget expectations from observed local hardware, not promises; UI interactions stay responsive while engine runs. Track slowdowns >20% against same baseline environment for review, not arbitrary absolute SLA. Ensure no orphan engine process after tests/shutdown.
 
 ### 9.2 Security and data integrity
 
-Loopback-only default. Validate FEN legality before invoking engine, PGN length, strings, dates and tool options; protect against injection, XSS and SSRF; no arbitrary file path from UI; safe subprocess args list/no shell. Same-origin API, CSRF/origin checks for mutations where applicable, restrict CORS; do not expose engine/model ports publicly. Rate limits and queue bounds; sanitized errors, secrets in `.env` ignored by Git. Redact personal notes and secrets in logs. User can export and delete local review/history/coach data; no telemetry by default. Document backup and restore. For optional LAN/public deployment require explicit config, auth, TLS, reverse proxy, network policy, per-user authorization, quotas and security review; not part of baseline local release. Respect fair-play policy: only completed-game API and offline study; no browser extension, current game monitoring or live overlays.
+Loopback-only default. Validate FEN legality before invoking engine, PGN length, strings, dates and tool options; protect against injection, XSS and SSRF; no arbitrary file path from UI; safe subprocess args list/no shell. Same-origin API, CSRF/origin checks for mutations where applicable, restrict CORS; do not expose engine/model ports publicly. Rate limits and queue bounds; sanitized errors, secrets in `.env` ignored by Git. Redact personal notes and secrets in logs. User can export and delete local review/history/coach data; no telemetry by default. Document backup and restore. LAN or public deployment is out of scope until after M4 (§0.1) and would then require explicit config, auth, TLS, reverse proxy, network policy, per-user authorization, quotas and security review. Respect fair-play policy: only completed-game API and offline study; no browser extension, current game monitoring or live overlays.
 
 ### 9.3 License and sources
 
@@ -439,7 +450,7 @@ Maintain `docs/licenses/THIRD_PARTY.md` with component, version, upstream URL, l
 
 ### 9.4 Local installation and delivery
 
-Final repo must include a README with macOS Apple Silicon/Intel, Linux (Windows supported if tested, otherwise explicitly unverified), prerequisites and versions, Stockfish installation (e.g. `brew install stockfish`), engine path discovery, Python venv and JS package install using lockfile, DB migration, start/stop commands, ports, environment configuration, troubleshooting and screenshots. Provide `scripts/setup`, `scripts/dev`, `scripts/test`, `scripts/doctor`, `scripts/backup` (or equivalent commands) and `.env.example` without actual secrets. Doctor checks Python/Node, Stockfish path/version, DB writable, network/API reachability optionally, optional LCZero/Maia/Syzygy/Ollama availability. Provide production-style local build/serve command and optional Compose config; no compulsory paid cloud or LLM. App remains usable when Chess.com unavailable for cached/PGN games. Fresh install steps verified on an actual supported environment; record unsupported platforms explicitly.
+Final repo must include a README with macOS Apple Silicon/Intel, Linux (Windows supported if tested, otherwise explicitly unverified), prerequisites and versions, Stockfish installation (e.g. `brew install stockfish`), engine path discovery, Python venv and JS package install using lockfile, DB migration, start/stop commands, ports, environment configuration, troubleshooting and screenshots. Provide `scripts/setup`, `scripts/dev`, `scripts/test`, `scripts/doctor`, `scripts/backup` (or equivalent commands) and `.env.example` without actual secrets. Doctor checks Python/Node, Stockfish path/version, DB writable, network/API reachability optionally, optional LCZero/Maia/Syzygy/Ollama availability. Provide a production-style local build/serve command; no compulsory paid cloud or LLM. App remains usable when Chess.com unavailable for cached/PGN games. Fresh install steps verified on an actual supported environment; record unsupported platforms explicitly.
 
 ## 10. Delivery sequence and dependency graph
 
@@ -450,11 +461,11 @@ Final repo must include a README with macOS Apple Silicon/Intel, Linux (Windows 
 | M3 | registry/interface → baseline metric/tactics/opening/time/history tools + UI → optional adapters → presets/compare → QA | Functional analysis toolkit, explained methods, optional adapters and transparent availability |
 | M4 | evidence schema/context → provider+validation and chat UI → practice/history/training → real-model test + full regression | Working grounded AI coach with fallback and complete local release |
 
-Do not implement future milestone UI as inert controls. Stubs only in development branches with clear tests/flags, not release acceptance. Each milestone updates README, API contracts, tests, migrations, release notes and `docs/agent/STATUS.md`. Milestone gates are owner-reviewable, not automatic approval to deploy remotely.
+Do not implement future milestone UI as inert controls. Stubs only in development branches with clear tests/flags, not release acceptance. Each milestone updates README, API contracts, tests, migrations, release notes and `docs/agent/STATUS.md`. Milestone gates are owner-reviewable, not approval to deploy. Production deployment may only begin after all four milestones are complete and explicitly approved (§0.1).
 
 ## 11. Acceptance and completion definition
 
-A feature is DONE only when code is integrated into main, tests pass, manual evidence is recorded where needed, errors/empty/loading states implemented, docs and license notes updated, and the counterpart agent reviews the relevant diff. A milestone is DONE only when all its MUST requirements pass, including real integrations that apply, and optional dependencies are explicitly marked configured/tested or unavailable with reason. If a real engine/provider/network test cannot be run, list it as BLOCKED/NOT VERIFIED, not done. Mock and fixture tests prove logic, not live service compatibility.
+A feature is DONE only when code is integrated into main, tests pass, manual evidence is recorded where needed, errors/empty/loading states implemented, docs and license notes updated, and the counterpart agent reviews the relevant diff. A milestone is DONE only when all its MUST requirements pass on the owner's Mac through the local gate (§0.1), including real integrations that apply, and optional dependencies are explicitly marked configured/tested or unavailable with reason. If a real engine/provider/network test cannot be run, list it as BLOCKED/NOT VERIFIED, not done. Mock and fixture tests prove logic, not live service compatibility.
 
 Final acceptance walkthrough (owner): fresh setup → enter valid public username → load games → select completed game → real Stockfish analysis → review both player scores/counts/phase/opening and best line → flip and navigate → select calendar date/filter older archive → select and compare tools → ask AI Guide about actual move → replay answer → practice → restart/reopen cached game. Verify no data loss, no unexpected paid API, no quota imposed by app, and no background/orphan processes on shutdown. Provide known limitations list, benchmark report, test logs and reproducible commands. If required optional integrations cannot be configured, release notes must describe remaining gap; never present untested provider as working.
 
@@ -462,7 +473,7 @@ Final acceptance walkthrough (owner): fresh setup → enter valid public usernam
 
 ### 12.1 Shared repo, no conflicting edits
 
-Both agents receive **this same master spec**, same initial repo, and owner-provided screenshot references if available. A practical default assignment (owner may reverse): Claude Code handles frontend/UX + coach orchestration and Codex handles backend/data/engine/scoring + infrastructure. Neither is presumed automatically connected to the other. Use Git branches/worktrees, shared task ledger and handoff files; owner or designated integrator handles merges. Do not run simultaneous uncontrolled edits in one working tree. Agents must not commit or expose API keys, screenshots with personal identifiers, or local data. Do not push/deploy unless owner requested and repo access authorized.
+Both agents receive **this same master spec**, same initial repo, and owner-provided screenshot references if available. A practical default assignment (owner may reverse): Claude Code handles frontend/UX + coach orchestration and Codex handles backend/data/engine/scoring + infrastructure. Neither is presumed automatically connected to the other. Use Git branches/worktrees, shared task ledger and handoff files; owner or designated integrator handles merges. Do not run simultaneous uncontrolled edits in one working tree. Agents must not commit or expose API keys, screenshots with personal identifiers, or local data. Push to GitHub for backup only, and never to main without the owner. Do not deploy.
 
 | Milestone | Codex primary implementation | Claude primary implementation | Integration / cross-review |
 |---|---|---|---|

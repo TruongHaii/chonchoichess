@@ -1,0 +1,104 @@
+{
+  "game": {
+    "id": "p779e20782ecddd538763",
+    "source": "pgn",
+    "url": null,
+    "white": {
+      "name": "Alpha",
+      "rating": null,
+      "result": null
+    },
+    "black": {
+      "name": "Beta",
+      "rating": null,
+      "result": null
+    },
+    "playerColor": null,
+    "outcome": null,
+    "result": "1-0",
+    "termination": "checkmated",
+    "timeClass": null,
+    "timeControl": null,
+    "rated": null,
+    "endTime": null,
+    "plyCount": 7,
+    "review": "none"
+  },
+  "initialFen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+  "pgn": "[Event \"Fixture\"]\n[Site \"Local\"]\n[Date \"2026.01.02\"]\n[Round \"1\"]\n[White \"Alpha\"]\n[Black \"Beta\"]\n[Result \"1-0\"]\n[Termination \"Alpha won by checkmate\"]\n\n1. e4 e5 2. Bc4 Nc6 3. Qh5 Nf6 4. Qxf7# 1-0",
+  "moves": [
+    {
+      "ply": 1,
+      "fullmove": 1,
+      "side": "white",
+      "san": "e4",
+      "uci": "e2e4",
+      "fenBefore": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+      "fenAfter": "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
+      "clockMs": null
+    },
+    {
+      "ply": 2,
+      "fullmove": 1,
+      "side": "black",
+      "san": "e5",
+      "uci": "e7e5",
+      "fenBefore": "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
+      "fenAfter": "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2",
+      "clockMs": null
+    },
+    {
+      "ply": 3,
+      "fullmove": 2,
+      "side": "white",
+      "san": "Bc4",
+      "uci": "f1c4",
+      "fenBefore": "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2",
+      "fenAfter": "rnbqkbnr/pppp1ppp/8/4p3/2B1P3/8/PPPP1PPP/RNBQK1NR b KQkq - 1 2",
+      "clockMs": null
+    },
+    {
+      "ply": 4,
+      "fullmove": 2,
+      "side": "black",
+      "san": "Nc6",
+      "uci": "b8c6",
+      "fenBefore": "rnbqkbnr/pppp1ppp/8/4p3/2B1P3/8/PPPP1PPP/RNBQK1NR b KQkq - 1 2",
+      "fenAfter": "r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/8/PPPP1PPP/RNBQK1NR w KQkq - 2 3",
+      "clockMs": null
+    },
+    {
+      "ply": 5,
+      "fullmove": 3,
+      "side": "white",
+      "san": "Qh5",
+      "uci": "d1h5",
+      "fenBefore": "r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/8/PPPP1PPP/RNBQK1NR w KQkq - 2 3",
+      "fenAfter": "r1bqkbnr/pppp1ppp/2n5/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR b KQkq - 3 3",
+      "clockMs": null
+    },
+    {
+      "ply": 6,
+      "fullmove": 3,
+      "side": "black",
+      "san": "Nf6",
+      "uci": "g8f6",
+      "fenBefore": "r1bqkbnr/pppp1ppp/2n5/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR b KQkq - 3 3",
+      "fenAfter": "r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4",
+      "clockMs": null
+    },
+    {
+      "ply": 7,
+      "fullmove": 4,
+      "side": "white",
+      "san": "Qxf7#",
+      "uci": "h5f7",
+      "fenBefore": "r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4",
+      "fenAfter": "r1bqkb1r/pppp1Qpp/2n2n2/4p3/2B1P3/8/PPPP1PPP/RNB1K1NR b KQkq - 0 4",
+      "clockMs": null
+    }
+  ],
+  "latestRunId": null,
+  "activeRunId": null,
+  "failedRun": null
+}

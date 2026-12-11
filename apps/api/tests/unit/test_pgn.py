@@ -1,0 +1,63 @@
+import io
+
+import chess.pgn
+import pytest
+
+from app.errors import AppError
+from app.services import pgn
+from tests.fixtures.golden import BLACK_FIRST, GOLDEN, PROMOTION, REFUSED, RESIGNED, game
+
+
+@pytest.mark.parametrize("name", GOLDEN)
+def test_golden_games(name):
+    text, plies, last, placement, termination = GOLDEN[name]
+    parsed = pgn.parse(text)
+    rows = pgn.rows("g", parsed)
+    assert (len(rows), rows[-1]["san"], rows[-1]["after_fen"].split()[0], parsed.termination) == (plies, last, placement, termination)
+    reference = chess.pgn.read_game(io.StringIO(text))
+    board = reference.board()
+    for row, move in zip(rows, reference.mainline_moves(), strict=True):
+        assert (row["before_fen"], row["san"], row["uci"]) == (board.fen(), board.san(move), move.uci())
+        board.push(move)
+        assert row["after_fen"] == board.fen()
+
+
+@pytest.mark.parametrize("name", REFUSED)
+def test_refused_text(name):
+    text, code = REFUSED[name]
+    with pytest.raises(AppError) as caught:
+        pgn.parse(text)
+    assert caught.value.code == code
+
+
+def test_clocks_sides_and_numbers():
+    assert [r["clock_ms"] for r in pgn.rows("g", pgn.parse(RESIGNED))] == [180000, 178500, 175000, None, None, None]
+    black = pgn.rows("g", pgn.parse(BLACK_FIRST))
+    assert [(r["side"], r["fullmove_no"]) for r in black] == [("black", 1), ("white", 2), ("black", 2)]
+    assert [r["uci"] for r in pgn.rows("g", pgn.parse(PROMOTION))][1:4] == ["a1b2", "g7g8n", "a2a1q"]
+
+
+def test_hostile_text_is_contained():
+    parsed = pgn.parse(game("1. e4 {<script>alert(1)</script>} e5", "1-0").replace("Alpha", "<b>‮evil\x07</b>"))
+    assert parsed.headers["White"] == "<b>evil</b>"  # shown as text by the website, never as markup
+    with pytest.raises(AppError) as caught:
+        pgn.parse("[A \"" + "x" * 300_000 + "\"]")
+    assert (caught.value.code, caught.value.status) == ("PGN_TOO_LARGE", 413)
+
+
+def test_annotations_are_not_mistaken_for_moves():
+    parsed = pgn.parse(game("1. e4! $1 {good (really)} (1. d4 d5 (1... Nf6 2. c4)) 1... e5?! ; aside\n2. 0-0 Nc6", "1-0").replace("2. 0-0", "2. Nf3"))
+    assert [m.uci() for m in parsed.moves] == ["e2e4", "e7e5", "g1f3", "b8c6"]
+
+
+@pytest.mark.parametrize("header, end", [("1-0", "*"), ("1-0", "0-1"), ("*", "1-0"), ("1/2-1/2", "1-0")])
+def test_header_and_move_text_have_to_agree(header, end):
+    text = f'[Event "x"]\n[Result "{header}"]\n\n1. e4 e5 {{1-0 is only a comment}} (1... c5) 2. Nf3 {end}\n'
+    with pytest.raises(AppError) as error:
+        pgn.parse(text)
+    assert error.value.code == "PGN_RESULT_CONFLICT"
+
+
+@pytest.mark.parametrize("header, end", [('[Result "1-0"]', "1-0"), ('[Result "1-0"]', ""), ('[Event "x"]', "1-0")])
+def test_one_result_is_enough(header, end):
+    assert pgn.parse(f"{header}\n\n1. e4 e5 2. Nf3 {end}\n").result == "1-0"

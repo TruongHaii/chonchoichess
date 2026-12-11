@@ -1,0 +1,125 @@
+"""Application factory. One process, loopback only, same origin only."""
+from __future__ import annotations
+
+from contextlib import asynccontextmanager
+import logging
+from pathlib import Path
+import time
+import uuid
+from urllib.parse import urlsplit
+
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, JSONResponse
+from starlette.exceptions import HTTPException
+
+from . import db as database
+from .analysis.engine import Engine, EngineFailed, fingerprint
+from .errors import AppError
+from .routes import router
+from .services.chesscom import Client
+from .services.jobs import Jobs
+from .settings import VERSION, Settings, settings
+
+log = logging.getLogger("chess_lab")
+LOCAL = ("127.0.0.1", "localhost", "[::1]")
+POLICY = "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+
+
+def engine_probe(config: Settings):
+    """Start Stockfish once per binary to learn its version."""
+    known: dict[str, tuple[str | None, str | None]] = {}
+
+    def probe() -> tuple[str | None, str | None]:
+        try:
+            mark = fingerprint(config.engine)
+            if mark not in known:
+                with Engine(config.engine, 1, 16) as engine:
+                    known[mark] = engine.name, None
+            return known[mark]
+        except AppError as error:
+            return None, error.code
+        except EngineFailed:
+            return None, "ENGINE_FAILED"
+    return probe
+
+
+def create(config: Settings | None = None, *, transport=None, make_engine=None, sleep=time.sleep) -> FastAPI:
+    config = config or settings()
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        app.state.database = database.connect(config.database)
+        database.migrate(app.state.database)
+        app.state.factory = database.sessions(app.state.database)
+        app.state.chesscom = Client(transport, sleep)
+        app.state.jobs = Jobs(app.state.factory, config, make_engine)
+        app.state.engine_version = (lambda: ("scripted", None)) if make_engine else engine_probe(config)
+        app.state.jobs.start()
+        try:
+            yield
+        finally:
+            app.state.jobs.stop()
+            app.state.chesscom.close()
+            app.state.database.dispose()
+
+    app = FastAPI(title="Chốn Chơi Chess", version=VERSION, lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url="/api/v1/openapi.json")
+    app.include_router(router)
+
+    def failure(request: Request, status: int, code: str, message: str, retryable=False, details=None) -> JSONResponse:
+        headers = {"Retry-After": str(details["retryAfter"])} if details and "retryAfter" in details else None
+        return JSONResponse(dict(error=dict(code=code, message=message, details=details or {}, retryable=retryable), requestId=getattr(request.state, "id", "")), status, headers)
+
+    @app.exception_handler(AppError)
+    async def known(request: Request, error: AppError):
+        return failure(request, error.status, error.code, error.message, error.retryable, error.details)
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid(request: Request, error: RequestValidationError):
+        fields = [dict(field=".".join(str(p) for p in row["loc"][1:]), problem=row["msg"]) for row in error.errors()[:10]]
+        return failure(request, 422, "INVALID_REQUEST", "The request is not valid", details=dict(fields=fields))
+
+    @app.exception_handler(HTTPException)
+    async def http(request: Request, error: HTTPException):
+        return failure(request, error.status_code, {404: "NOT_FOUND", 405: "METHOD_NOT_ALLOWED"}.get(error.status_code, "HTTP_ERROR"), "Not found" if error.status_code == 404 else "Not allowed")
+
+    @app.middleware("http")
+    async def guard(request: Request, call_next):
+        """Names other than this computer are refused, so a website cannot reach the API through DNS or a form."""
+        request.state.id, begin = uuid.uuid4().hex[:12], time.monotonic()
+        host, origin = request.headers.get("host", ""), request.headers.get("origin")
+        if host.rsplit(":", 1)[0] not in LOCAL:
+            return failure(request, 403, "FORBIDDEN_HOST", "Only this computer may use the app")
+        if request.method not in ("GET", "HEAD"):
+            allowed = {f"http://{name}:{port}" for name in LOCAL for port in (config.port, config.web_port)}
+            if (origin is not None and origin not in allowed) or request.headers.get("sec-fetch-site") in ("cross-site", "same-site"):
+                return failure(request, 403, "FORBIDDEN_ORIGIN", "This request came from another website")
+            size = request.headers.get("content-length", "0")
+            if not size.isdigit() or int(size) > config.max_pgn_bytes * 2 + 4096 or "chunked" in request.headers.get("transfer-encoding", ""):
+                return failure(request, 413, "BODY_TOO_LARGE", "The request is too large")
+        try:
+            response = await call_next(request)
+        except Exception:
+            log.exception("request %s failed", request.state.id)
+            response = failure(request, 500, "INTERNAL", "Something went wrong. The log has the details", True)
+        response.headers.update({"X-Request-ID": request.state.id, "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "Content-Security-Policy": POLICY})
+        if request.url.path.startswith("/api/"):
+            response.headers.setdefault("Cache-Control", "no-store")
+            route = request.scope.get("route")  # the pattern, so the log does not list the players somebody looked up
+            log.info("%s %s %s %s %dms", request.state.id, request.method, getattr(route, "path", "-"), response.status_code, (time.monotonic() - begin) * 1000)
+        return response
+
+    @app.get("/{path:path}", include_in_schema=False)
+    def web(path: str):
+        """The built website. Unknown paths belong to its own router."""
+        root = config.web_dist.resolve()
+        file = (root / path).resolve()
+        if path.startswith("api/") or not root.is_dir():
+            raise HTTPException(404)
+        if path and file.is_relative_to(root) and file.is_file():
+            return FileResponse(file, headers={"Cache-Control": "public, max-age=31536000, immutable" if path.startswith("assets/") else "no-cache"})
+        if Path(path).suffix:
+            raise HTTPException(404)
+        return FileResponse(root / "index.html", headers={"Cache-Control": "no-cache"})
+
+    return app
