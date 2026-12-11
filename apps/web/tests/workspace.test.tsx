@@ -139,6 +139,22 @@ describe('history', () => {
     expect(screen.queryByText(/Đang hiện các ván đã lưu/)).toBeNull();
   });
 
+  it('does not bring the offline notice back after a refresh that worked', async () => {
+    serve({
+      'POST /players/import': () => ({ body: reply('alpha', true) }), 'GET /players/alpha/games': () => ({ body: page(['Beta']) }),
+      'POST /players/alpha/sync': () => ({ body: { months: [], coverage: playerReply.coverage } }),
+    });
+    const { user } = open('/');
+    await user.type(name(), 'alpha{Enter}');
+    await screen.findByText(/Đang hiện các ván đã lưu/);
+    await user.click(screen.getByRole('button', { name: 'Tìm ván mới' }));
+    await waitFor(() => expect(screen.queryByText(/Đang hiện các ván đã lưu/)).toBeNull());
+    const menu = document.querySelector<HTMLElement>('header button')!;
+    await user.click(menu); await user.click(menu);
+    await screen.findByText('Beta');
+    expect(screen.queryByText(/Đang hiện các ván đã lưu/)).toBeNull();
+  });
+
   it('explains a failed load and tries again', async () => {
     let broken = true;
     serve({ 'GET /players/alpha/games': () => (broken ? failure('HTTP_ERROR', 500) : { body: page(['Beta']) }) });

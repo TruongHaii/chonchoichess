@@ -61,3 +61,15 @@ def test_header_and_move_text_have_to_agree(header, end):
 @pytest.mark.parametrize("header, end", [('[Result "1-0"]', "1-0"), ('[Result "1-0"]', ""), ('[Event "x"]', "1-0")])
 def test_one_result_is_enough(header, end):
     assert pgn.parse(f"{header}\n\n1. e4 e5 2. Nf3 {end}\n").result == "1-0"
+
+
+@pytest.mark.parametrize("header, end, code", [("*", "*", "GAME_UNFINISHED"), ("*", "", "GAME_UNFINISHED"), (None, "*", "GAME_UNFINISHED"), ("*", "0-1", "PGN_RESULT_CONFLICT"), ("0-1", "*", "PGN_RESULT_CONFLICT")])
+def test_a_game_marked_as_unfinished_is_refused_even_after_mate(header, end, code):
+    head = f'[Result "{header}"]' if header else '[Event "x"]'
+    with pytest.raises(AppError) as error:
+        pgn.parse(f"{head}\n\n1. f3 e5 2. g4 Qh4# {end}\n")
+    assert error.value.code == code
+
+
+def test_a_mate_without_any_result_is_complete():
+    assert pgn.parse('[Event "x"]\n\n1. f3 e5 2. g4 Qh4#\n').result == "0-1"

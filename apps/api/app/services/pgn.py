@@ -90,7 +90,10 @@ def parse(text: str) -> Parsed:
     headers = {clean(k, 40): clean(v, 300) for k, v in list(game.headers.items())[:60]}
     given, outcome = game.headers.get("Result", "*").strip(), board.outcome()
     header, end = re.search(r'^\s*\[Result\s+"([^"]*)"\]', text, re.M), marker(text)
-    if not outcome and header and end and header[1].strip() in (*RESULTS, "*") and header[1].strip() != end:
+    written = {r for r in (header and header[1].strip(), end) if r in (*RESULTS, "*")}
+    if written == {"*"}:
+        raise refuse("GAME_UNFINISHED", "Only completed games can be reviewed")
+    if len(written) > 1:
         raise refuse("PGN_RESULT_CONFLICT", "The header and the move text give different results", given=header[1].strip(), moves=end)
     if outcome and end in RESULTS and end != outcome.result():
         raise refuse("PGN_RESULT_CONFLICT", "The result does not match the final position", given=end, position=outcome.result())

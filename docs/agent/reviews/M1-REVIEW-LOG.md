@@ -40,3 +40,13 @@ All checks passed. Claude and Codex answered FAIL. Neither repeated a point of r
 7. Codex: a PGN that goes on after an automatic draw is accepted. This stays, because older rules and other sites do not end such games. They were reviewed only in part, which is fixed. See `docs/adr/0003-milestone-1-choices.md`.
 
 The analysis version is now `pipeline_v2`, so reviews made with the old rules are not reused.
+
+## Round 3, on `ad28fcc`
+
+All checks passed. Codex answered FAIL. Claude's review did not run, because the provider was at its limit. Fixed on 2026-12-11, with a failing test first:
+
+1. The test projects inherited `GIT_CONFIG`. This was the open point of milestone 0 and is fixed there.
+2. A PGN that is marked as unfinished was accepted when its last move was mate. It is refused.
+3. The error of one game was shown for the next one, and its retry started the wrong game.
+4. The offline notice came back when the history was closed and opened again.
+5. A client that already had every event of a finished review was kept waiting. It gets an answer that ends the stream.

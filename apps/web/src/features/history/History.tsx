@@ -38,7 +38,10 @@ export function History({ username, selected, onSelect }: { username: string | n
   const games = useGames(username);
   const list = unique(games.data);
   const coverage = games.data?.pages.at(-1)?.coverage;
-  const sync = useMutation({ mutationFn: (older: number) => api.sync(username!, older), onSuccess: () => client.invalidateQueries({ queryKey: ['games', username] }) });
+  const sync = useMutation({ mutationFn: (older: number) => api.sync(username!, older), onSuccess: () => {
+    client.setQueryData(['offline', username], false);
+    return client.invalidateQueries({ queryKey: ['games', username] });
+  } });
   const skipped = Object.entries(coverage?.skipped ?? {}).filter(([reason]) => ['variant', 'unfinished', 'invalid'].includes(reason)).map(([reason, n]) => t(`history.${reason}` as Key, { n }));
   const offline = username !== null && client.getQueryData(['offline', username]) === true && !sync.isSuccess;
 

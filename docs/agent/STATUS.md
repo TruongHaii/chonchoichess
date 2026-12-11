@@ -15,11 +15,11 @@ Updated 2026-12-11.
 
 | Check | Result |
 |---|---|
-| API, engine, scoring, storage | 157 passed, 0 skipped |
-| Website | 90 passed |
+| API, engine, scoring, storage | 164 passed, 0 skipped |
+| Website | 92 passed |
 | Browser, with the real Stockfish | 7 passed |
 | Real Chess.com and Stockfish, restart and killed app | 15 passed |
-| Coordinator (`./lab test`) | 145 run, 143 passed, 2 opt-in launchd tests skipped |
+| Coordinator (`./lab test`) | 150 run, 148 passed, 2 opt-in launchd tests skipped |
 
 Versions: macOS 26.6.2 on Apple M3, Python 3.14.6, Node.js 25.0.0, Stockfish 19. Times and memory are in `docs/analysis/benchmark.md`.
 

@@ -357,3 +357,11 @@ def test_a_process_number_alone_is_never_an_engine(tmp_path):
     _, notes = recorded("/usr/bin/true", tmp_path)
     (notes / f"engine-{os.getpid()}").touch()  # macOS gave the number of an old engine to this program
     assert started(notes) == [os.getpid()] and running(notes) == []
+
+
+def test_a_client_that_has_everything_is_told_to_stop(client, reviewed):
+    run = reviewed()
+    last = len(stream(client, run["id"]))
+    for after in (last, last + 5):
+        reply = client.get(f"{API}/analyses/{run['id']}/events", headers={"Last-Event-ID": str(after)}, timeout=5)
+        assert (reply.status_code, reply.content) == (204, b"")  # an EventSource does not reconnect after this
