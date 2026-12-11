@@ -63,7 +63,7 @@ def create(config: Settings | None = None, *, transport=None, make_engine=None, 
             app.state.chesscom.close()
             app.state.database.dispose()
 
-    app = FastAPI(title="Chess Position Lab", version=VERSION, lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url="/api/v1/openapi.json")
+    app = FastAPI(title="Chốn Chơi Chess", version=VERSION, lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url="/api/v1/openapi.json")
     app.include_router(router)
 
     def failure(request: Request, status: int, code: str, message: str, retryable=False, details=None) -> JSONResponse:
@@ -105,7 +105,8 @@ def create(config: Settings | None = None, *, transport=None, make_engine=None, 
         response.headers.update({"X-Request-ID": request.state.id, "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "Content-Security-Policy": POLICY})
         if request.url.path.startswith("/api/"):
             response.headers.setdefault("Cache-Control", "no-store")
-            log.info("%s %s %s %s %dms", request.state.id, request.method, request.url.path, response.status_code, (time.monotonic() - begin) * 1000)
+            route = request.scope.get("route")  # the pattern, so the log does not list the players somebody looked up
+            log.info("%s %s %s %s %dms", request.state.id, request.method, getattr(route, "path", "-"), response.status_code, (time.monotonic() - begin) * 1000)
         return response
 
     @app.get("/{path:path}", include_in_schema=False)

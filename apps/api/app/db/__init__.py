@@ -67,7 +67,7 @@ def check(path: Path) -> None:
         if (found := db.execute("PRAGMA integrity_check").fetchone()[0]) != "ok":
             raise ValueError(f"{path.name} is damaged: {found}")
         if not db.execute("SELECT 1 FROM sqlite_master WHERE name='alembic_version'").fetchone():
-            raise ValueError(f"{path.name} is not a Chess Position Lab database")
+            raise ValueError(f"{path.name} is not a Chốn Chơi Chess database")
 
 
 def backup(source: Path, target: Path) -> Path:

@@ -170,3 +170,13 @@ def test_settings_are_bounded(monkeypatch):
             patch.setenv(name, value)
             Settings()
     assert dataclasses.is_dataclass(Settings)
+
+
+def test_the_log_names_no_player(client, caplog):
+    caplog.set_level("INFO")
+    client.post("/api/v1/players/import", json=dict(username="alpha"))
+    client.get("/api/v1/players/alpha/games")
+    client.get("/api/v1/players/alpha/nothing")
+    lines = [r.getMessage() for r in caplog.records if r.name.startswith("app") or "ms" in r.getMessage()]
+    assert any("/players/{username}/games 200" in line for line in lines), lines
+    assert "alpha" not in " ".join(lines).lower()

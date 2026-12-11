@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, useEffect, useState } from 'react';
-import { api, type MoveReview, type MoveRow } from '@/api/client';
+import { api, type MoveReview, type MoveRow, type SavedMove } from '@/api/client';
 import { Failure } from '@/components/ui';
 import { bestLine } from '@/features/board/BoardPanel';
 import { type Key, useSettings } from '@/i18n';
@@ -8,6 +8,7 @@ import { type Line, number, showEval, SYMBOL } from '@/lib/chess';
 
 export function Detail({ row, move, gameId, onLine }: { row?: MoveReview; move?: MoveRow; gameId: string; onLine: (line: Line | null) => void }) {
   const { t, lang } = useSettings();
+  const saved = useQuery({ queryKey: ['saved', gameId], queryFn: ({ signal }) => api.savedMoves(gameId, signal) });  // here, so that moving through the game asks only once
   if (!move) return <section className="detail"><p className="muted">{t('detail.start')}</p></section>;
   const loss = row?.lossWinPct;
   const proof = (row?.evidence as { sacrifice?: { san?: string[] } } | undefined)?.sacrifice?.san;
@@ -36,17 +37,15 @@ export function Detail({ row, move, gameId, onLine }: { row?: MoveReview; move?:
       ) : <p className="muted">{t('detail.waiting')}</p>}
       <div className="row detail-tools">
         {line && <button type="button" className="button small" onClick={() => onLine(line)}>{t('detail.line')}</button>}
-        <Bookmark key={`${gameId}-${move.ply}`} gameId={gameId} ply={move.ply} />
+        <Bookmark key={`${gameId}-${move.ply}`} gameId={gameId} ply={move.ply} mine={saved.data?.items.find((item) => item.ply === move.ply && item.kind === 'manual')} />
       </div>
     </section>
   );
 }
 
-function Bookmark({ gameId, ply }: { gameId: string; ply: number }) {
+function Bookmark({ gameId, ply, mine }: { gameId: string; ply: number; mine?: SavedMove }) {
   const { t } = useSettings();
   const client = useQueryClient();
-  const saved = useQuery({ queryKey: ['saved', gameId], queryFn: ({ signal }) => api.savedMoves(gameId, signal) });
-  const mine = saved.data?.items.find((item) => item.ply === ply && item.kind === 'manual');
   const [open, setOpen] = useState(false);
   const [note, setNote] = useState('');
   useEffect(() => setNote(mine?.note ?? ''), [mine?.note]);

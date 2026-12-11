@@ -1,4 +1,4 @@
-# Chess Position Lab
+# Chốn Chơi Chess
 
 Review your finished Chess.com games with Stockfish on your own Mac. Vietnamese and English, no account, no limits and no telemetry.
 

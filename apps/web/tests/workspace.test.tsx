@@ -17,6 +17,7 @@ describe('entry', () => {
     serve({});
     const first = open('/');
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Phân tích cờ vua');
+    expect(document.querySelector('.entry-brand')!.textContent).toBe('Chốn Chơi Chess');
     expect(document.querySelector('input[type=password]')).toBeNull();
     await first.user.click(screen.getByRole('button', { name: 'Switch to English' }));
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Chess analysis');

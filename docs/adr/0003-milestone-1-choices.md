@@ -13,5 +13,6 @@ Accepted on 2026-12-11 for `m1/integration`. The owner can change any of them at
 | Imported PGN games belong to no player | They must not count as games of the selected profile |
 | `Brilliant` and `Great` moves are saved automatically, apart from the user's own saved moves | Both can be removed |
 | The address holds the selected game and half-move. A tried line has its own cursor and is not stored | A link or a reload opens the same position |
+| The site is called Chốn Chơi Chess. The specification, settings, database and export format keep their internal names | Decision of the owner on 2026-12-11. Existing data and scripts keep working |
 | TypeScript 5.9 instead of 7.0 | The generator of the API types does not support 7.0 yet |
 | The installed site is served by the API on one port | One address, no proxy and no second process |

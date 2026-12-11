@@ -238,6 +238,15 @@ describe('saved moves', () => {
     expect(ply(place())).toBe(7);
   });
 
+  it('asks for them once, however fast somebody moves through the game', async () => {
+    const server = serve({ ...reviewed(), 'GET /saved-moves': () => new Promise((done) => setTimeout(() => done({ body: { items: [] } }), 50)) });
+    open(`/study?game=${id}&ply=1`);
+    await screen.findByRole('region', { name: 'Nước đang chọn' });
+    for (let i = 0; i < 6; i++) fireEvent.keyDown(window, { key: 'ArrowRight' });
+    await act(() => new Promise((done) => setTimeout(done, 80)));
+    expect(server.count('GET /saved-moves')).toBe(1);
+  });
+
   it('shows notes as text, never as markup', async () => {
     const item = { ...savedMoves.items[0]!, note: '<img src=x onerror=alert(1)>' };
     serve({ ...reviewed(), 'GET /saved-moves': () => ({ body: { items: [item] } }) });

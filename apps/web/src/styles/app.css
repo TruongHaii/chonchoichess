@@ -53,6 +53,7 @@ textarea { padding: 10px; width: 100%; font: 13px/1.4 ui-monospace, Menlo, monos
 .entry-card { align-self: center; width: min(430px, 100%); display: grid; gap: 14px; padding: 28px; border-radius: 14px; background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow); }
 .entry-card form { display: grid; gap: 8px; } .entry-card label { font-size: .78rem; letter-spacing: .06em; font-weight: 650; }
 .entry-card input { min-height: 46px; font-size: 1.05rem; } .entry-card .primary { min-height: 46px; margin-top: 4px; }
+.entry-brand { display: flex; align-items: center; gap: 12px; font-size: 1.35rem; font-weight: 750; }
 .recent { display: grid; gap: 6px; } .recent .row { justify-content: space-between; } .recent h2 { font-size: .88rem; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; } .chip { border: 1px solid var(--line); border-radius: 99px; background: var(--raised); padding: 5px 12px; }
 .entry-more { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; border-top: 1px solid var(--line); padding-top: 12px; }

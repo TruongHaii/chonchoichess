@@ -256,4 +256,4 @@ def delete_saved_move(saved_id: int, request: Request) -> s.Deleted:
 def export(request: Request) -> JSONResponse:
     """All local data in one JSON file."""
     with request.app.state.factory() as session:
-        return JSONResponse(games.export(session), headers={"Content-Disposition": 'attachment; filename="chess-position-lab.json"'})
+        return JSONResponse(games.export(session), headers={"Content-Disposition": 'attachment; filename="chon-choi-chess.json"'})

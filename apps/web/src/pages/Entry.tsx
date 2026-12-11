@@ -3,7 +3,7 @@ import { type FormEvent, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { api, ApiError } from '@/api/client';
 import { PgnDialog } from '@/components/PgnDialog';
-import { Failure, Preferences } from '@/components/ui';
+import { Failure, Preferences, SITE } from '@/components/ui';
 import { useSettings, useStored } from '@/i18n';
 
 export function Entry() {
@@ -33,7 +33,7 @@ export function Entry() {
     <div className="entry">
       <div className="entry-tools"><Preferences /></div>
       <main className="entry-card">
-        <img src="/mark.svg" alt="" width="52" height="52" />
+        <p className="entry-brand"><img src="/mark.svg" alt="" width="52" height="52" />{SITE}</p>
         <h1>{t('entry.title')}</h1>
         <p className="muted">{t('entry.lead')}</p>
         <form onSubmit={submit} noValidate>

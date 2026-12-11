@@ -1,4 +1,5 @@
 """Run the app as its own process, like scripts/start does, and watch it from outside."""
+import atexit
 import json
 import os
 from pathlib import Path
@@ -6,6 +7,7 @@ import signal
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -24,11 +26,14 @@ class Server:
         with socket.socket() as probe:
             probe.bind(("127.0.0.1", 0))
             self.port = probe.getsockname()[1]
-        self.process = subprocess.Popen([sys.executable, "-m", "app"], cwd=ROOT / "apps/api", stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        self.log = tempfile.TemporaryFile()  # a pipe that nobody reads fills up and stops the app
+        self.process = subprocess.Popen([sys.executable, "-m", "app"], cwd=ROOT / "apps/api", stdout=self.log, stderr=subprocess.STDOUT,
                                         env={**os.environ, "CHESS_LAB_DB": str(database), "CHESS_LAB_PORT": str(self.port), **env})
+        atexit.register(self.process.kill)  # also when a check fails
         for _ in range(150):
             if self.process.poll() is not None:
-                raise RuntimeError("the app stopped: " + self.process.stdout.read().decode()[-2000:])
+                self.log.seek(0)
+                raise RuntimeError("the app stopped: " + self.log.read().decode()[-2000:])
             try:
                 self.call("GET", "/health")
                 return
@@ -60,5 +65,5 @@ class Server:
     def stop(self, sign=signal.SIGTERM) -> float:
         begin = time.time()
         self.process.send_signal(sign)
-        self.process.communicate(timeout=20)
+        self.process.wait(timeout=20)
         return time.time() - begin

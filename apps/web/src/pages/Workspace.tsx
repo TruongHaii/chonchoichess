@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { api } from '@/api/client';
 import { useReview } from '@/api/useReview';
-import { Dialog, Failure, IconButton, Preferences } from '@/components/ui';
+import { Dialog, Failure, IconButton, Preferences, SITE } from '@/components/ui';
 import { BoardPanel } from '@/features/board/BoardPanel';
 import { History } from '@/features/history/History';
 import { ReviewPanel } from '@/features/review/ReviewPanel';
@@ -57,7 +57,7 @@ export function Workspace({ username }: { username: string | null }) {
       <a className="skip" href="#board">{t('app.skip')}</a>
       <header className="top">
         <IconButton icon="menu" label={t('app.menu')} pressed={narrow ? drawer : !collapsed} onClick={() => (narrow ? setDrawer(true) : setCollapsed(!collapsed))} />
-        <Link to="/" className="brand"><img src="/mark.svg" alt="" width="26" height="26" /><span>Chess Position Lab</span></Link>
+        <Link to="/" className="brand"><img src="/mark.svg" alt="" width="26" height="26" /><span>{SITE}</span></Link>
         <span className="who">{username === null ? t('history.study') : `@${username}`}</span>
         <span className="spacer" />
         <Link to="/" className="button quiet">{t('app.change')}</Link>

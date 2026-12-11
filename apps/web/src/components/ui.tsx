@@ -1,6 +1,8 @@
 import { type ReactNode, useLayoutEffect, useRef } from 'react';
 import { useSettings } from '@/i18n';
 
+export const SITE = 'Chốn Chơi Chess';
+
 const PATHS = {
   menu: 'M3 5h14M3 10h14M3 15h14', first: 'M5 4v12M15 4l-7 6 7 6', previous: 'M13 4l-7 6 7 6', next: 'M7 4l7 6-7 6', last: 'M15 4v12M5 4l7 6-7 6',
   play: 'M6 4l10 6-10 6z', pause: 'M7 4v12M13 4v12', flip: 'M6.5 16V4M3 7.5L6.5 4 10 7.5M13.5 4v12M10 12.5l3.5 3.5 3.5-3.5', copy: 'M7 7h9v9H7zM4 13V4h9',
