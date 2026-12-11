@@ -173,6 +173,8 @@ class Jobs:
         expired = lambda: time.monotonic() > deadline
         with self._factory() as db:
             game = db.get(Game, run.game_id)
+        if game is None:
+            return self._finish(run, "cancelled", "DELETED")
         rows, engine, status, code = [], None, "completed", None
         try:
             parsed = pgn.parse(game.pgn)
@@ -192,6 +194,8 @@ class Jobs:
                 self._emit(run, "progress", dict(done=len(rows), total=run.total))
         except uci.Cancelled:
             status, code = ("failed", "JOB_TIMEOUT") if expired() and not flag.is_set() else ("cancelled", "SHUTDOWN" if self._closing else None)
+        except IntegrityError:
+            status, code = "cancelled", "DELETED"  # the game was deleted during its review
         except uci.EngineFailed as error:
             log.warning("engine failed in %s: %s", run.id, error)
             status, code = "failed", "ENGINE_FAILED"
@@ -204,9 +208,9 @@ class Jobs:
 
     def _finish(self, run: AnalysisRun, status: str, code: str | None, rows: list[dict] = (), summary: dict | None = None) -> None:
         with self._factory.begin() as db:
-            if db.get(AnalysisRun, run.id) is None:
-                return  # the user deleted the game meanwhile
-            db.execute(update(AnalysisRun).where(AnalysisRun.id == run.id).values(status=status, error_code=code, finished_at=int(time.time()), summary_json=summary))
+            kept = db.execute(update(AnalysisRun).where(AnalysisRun.id == run.id).values(status=status, error_code=code, finished_at=int(time.time()), summary_json=summary)).rowcount
+            if not kept:
+                status, code = "cancelled", "DELETED"
             if status == "completed":
                 db.add_all(SavedMove(profile="local", game_id=run.game_id, ply=r["ply"], run_id=run.id, kind="auto", category=r["classification"], note="", created_at=int(time.time()))
                            for r in rows if r["classification"] in ("brilliant", "great"))

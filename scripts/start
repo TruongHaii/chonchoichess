@@ -1,0 +1,8 @@
+#!/bin/sh
+# Serve the built website and the API on this Mac only. Ctrl+C stops everything, the engine included.
+. "$(dirname "$0")/common.sh"
+ready
+if [ ! -f apps/web/dist/index.html ] || [ -n "$(find apps/web/src apps/web/public apps/web/index.html -newer apps/web/dist/index.html -print -quit)" ]; then npm --prefix apps/web run build; fi
+echo "Chess Position Lab: http://127.0.0.1:${CHESS_LAB_PORT:-8100}"
+cd apps/api
+exec "$PY" -m app

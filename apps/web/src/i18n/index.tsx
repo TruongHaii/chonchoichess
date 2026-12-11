@@ -43,7 +43,7 @@ const Context = createContext<Settings | null>(null);
 
 export function SettingsProvider({ children }: { children: ReactNode }) {
   const [lang, setLang] = useStored<'vi' | 'en'>('lang', 'vi');
-  const [theme, setTheme] = useStored<Theme>('theme', typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+  const [theme, setTheme] = useStored<Theme>('theme', matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
   useEffect(() => { document.documentElement.lang = lang; }, [lang]);
   useEffect(() => { document.documentElement.dataset.theme = theme; }, [theme]);
   const value = useMemo<Settings>(() => {

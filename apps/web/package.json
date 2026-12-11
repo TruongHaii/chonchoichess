@@ -12,7 +12,7 @@
     "check": "tsc --noEmit",
     "test": "vitest",
     "api": "openapi-typescript ../../contracts/openapi.json -o src/api/schema.d.ts",
-    "e2e": "playwright test --config ../../tests/e2e/playwright.config.ts"
+    "e2e": "NODE_PATH=$PWD/node_modules playwright test --config ../../tests/e2e/playwright.config.ts"
   },
   "dependencies": {
     "@tanstack/react-query": "5.108.7",

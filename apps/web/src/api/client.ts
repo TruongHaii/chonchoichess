@@ -54,6 +54,8 @@ export const api = {
   analyze: (id: string, preset: Preset, force = false) => call<Schemas['AnalysisStarted']>('POST', `/games/${name(id)}/analyses`, { preset, force }),
   analysis: (id: string, signal?: AbortSignal) => call<Analysis>('GET', `/analyses/${name(id)}`, undefined, signal),
   cancel: (id: string) => call<Schemas['RunState']>('POST', `/analyses/${name(id)}/cancel`),
+  removePlayer: (username: string) => call<Schemas['Deleted']>('DELETE', `/players/${name(username)}`),
+  removeGame: (id: string) => call<Schemas['Deleted']>('DELETE', `/games/${name(id)}`),
   savedMoves: (game: string, signal?: AbortSignal) => call<Schemas['SavedMoves']>('GET', `/saved-moves?gameId=${name(game)}`, undefined, signal),
   saveMove: (gameId: string, ply: number, note: string) => call<SavedMove>('POST', '/saved-moves', { gameId, ply, note }),
   removeSaved: (id: number) => call<Schemas['Deleted']>('DELETE', `/saved-moves/${id}`),

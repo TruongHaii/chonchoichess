@@ -1,9 +1,10 @@
 import { type InfiniteData, useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { api, ApiError, type GameCard, type GamePage } from '@/api/client';
+import { useNavigate } from 'react-router';
 import { PgnDialog } from '@/components/PgnDialog';
-import { Failure, Icon, IconButton, Notice } from '@/components/ui';
-import { type Key, useSettings } from '@/i18n';
+import { Dialog, Failure, Icon, IconButton, Notice } from '@/components/ui';
+import { type Key, store, stored, useSettings } from '@/i18n';
 
 /** A link to a player nobody opened here before still works: the import runs first. */
 async function firstPage(username: string, cursor: string | undefined, signal: AbortSignal): Promise<GamePage> {
@@ -61,8 +62,49 @@ export function History({ username, selected, onSelect }: { username: string | n
           : list.length > 0 && <p className="muted small-text">{t('history.end')}</p>)}
       {skipped.length > 0 && <p className="muted small-text">{t('history.skipped', { list: skipped.join(', ') })}</p>}
       {coverage?.lastSyncedAt && <p className="muted small-text">{t('history.synced', { time: new Date(coverage.lastSyncedAt).toLocaleString(lang) })}</p>}
+      <LocalData username={username} selected={selected} />
       {pgn && <PgnDialog onClose={() => setPgn(false)} onImported={(id) => { setPgn(false); onSelect(id); }} />}
     </div>
+  );
+}
+
+function LocalData({ username, selected }: { username: string | null; selected: string | null }) {
+  const { t } = useSettings();
+  const client = useQueryClient();
+  const navigate = useNavigate();
+  const [asking, setAsking] = useState(false);
+  const player = username !== null;
+  const name = username ?? '';
+  const remove = useMutation({
+    mutationFn: () => (player ? api.removePlayer(username) : api.removeGame(selected!)),
+    onSuccess: () => {
+      setAsking(false);
+      if (player) {
+        store('recent', stored<string[]>('recent', []).filter((other) => other !== username));
+        client.clear();
+        void navigate('/');
+      } else {
+        void navigate('/study');
+        void client.invalidateQueries({ queryKey: ['games', null] });
+      }
+    },
+  });
+  return (
+    <details className="local-data small-text">
+      <summary>{t('data.title')}</summary>
+      <a className="button quiet small" href="/api/v1/export" download>{t('data.export')}</a>
+      {(player || selected) && <button type="button" className="button quiet small" onClick={() => setAsking(true)}>{player ? t('data.removePlayer', { name }) : t('data.removeGame')}</button>}
+      {asking && (
+        <Dialog title={player ? t('data.removePlayer', { name }) : t('data.removeGame')} onClose={() => setAsking(false)}>
+          <p>{player ? t('data.confirmPlayer', { name }) : t('data.confirmGame')}</p>
+          {remove.error && <Failure error={remove.error} />}
+          <footer>
+            <button type="button" className="button quiet" onClick={() => setAsking(false)}>{t('pgn.cancel')}</button>
+            <button type="button" className="button danger" disabled={remove.isPending} onClick={() => remove.mutate()}>{t('data.remove')}</button>
+          </footer>
+        </Dialog>
+      )}
+    </details>
   );
 }
 

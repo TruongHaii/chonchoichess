@@ -1,0 +1,7 @@
+#!/bin/sh
+# The quick checks without the internet: API, engine, website. About half a minute.
+. "$(dirname "$0")/common.sh"
+ready
+(cd apps/api && "$PY" -m pytest -q)
+npm --prefix apps/web run check
+npm --prefix apps/web run test -- --run

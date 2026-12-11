@@ -1,6 +1,7 @@
 """Parse and validate one completed standard game. python-chess decides every rule."""
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 import hashlib
 import io
@@ -12,6 +13,8 @@ import chess.pgn
 
 from ..errors import AppError
 from ..settings import settings
+
+logging.getLogger("chess.pgn").setLevel(logging.CRITICAL + 1)  # it would write parts of a refused game to the log
 
 RESULTS = ("1-0", "0-1", "1/2-1/2")
 STANDARD = ("", "standard", "chess", "from position", "normal")

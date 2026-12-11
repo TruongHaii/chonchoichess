@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session, sessionmaker
 def connect(path: Path) -> Engine:
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    engine = create_engine(f"sqlite:///{path}", connect_args={"timeout": 15})
+    engine = create_engine(f"sqlite:///{path}", connect_args={"timeout": 15}, hide_parameters=True)  # errors in the log name no games or notes
 
     @event.listens_for(engine, "connect")
     def prepare(connection, _record):

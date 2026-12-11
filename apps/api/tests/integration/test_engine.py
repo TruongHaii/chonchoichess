@@ -232,3 +232,22 @@ def test_hanging_engine_is_killed(tmp_path):
         engine.search(chess.Board(), Budget(5, .1))
     assert time.monotonic() - begun < 12
     engine.close()
+
+
+def test_deleting_the_game_ends_its_running_review(client, scripted, caplog):
+    scripted.hold = threading.Event()
+    game = client.post("/api/v1/games/import-pgn", json=dict(pgn=golden.MATE)).json()["id"]
+    run = client.post(f"/api/v1/games/{game}/analyses", json={}).json()["id"]
+    jobs = client.app.state.jobs
+    while not scripted.open:
+        time.sleep(.01)
+    assert client.delete(f"/api/v1/games/{game}").json() == {"deleted": 1}
+    scripted.hold.set()
+    for _ in range(300):
+        if (kinds := [e["type"] for e in jobs.events(run, 0)])[-1] == "cancelled":
+            break
+        time.sleep(.01)
+    assert kinds[-1] == "cancelled" and not scripted.open
+    assert not [r for r in caplog.records if r.levelname == "ERROR"]
+    again = client.post("/api/v1/games/import-pgn", json=dict(pgn=golden.MATE)).json()["id"]
+    assert jobs.wait(client.post(f"/api/v1/games/{again}/analyses", json={}).json()["id"]) == "completed"

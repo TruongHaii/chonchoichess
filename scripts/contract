@@ -1,0 +1,5 @@
+#!/bin/sh
+# Write contracts/ from the app, and the types of the website from contracts/.
+. "$(dirname "$0")/common.sh"
+"$PY" scripts/export_contract.py
+npm --prefix apps/web run api

@@ -1,0 +1,17 @@
+# 0003 Choices in milestone 1
+
+Accepted on 2026-12-11 for `m1/integration`. The owner can change any of them at the milestone review.
+
+| Choice | Reason |
+|---|---|
+| Move rows are written when a game is first opened. Every game is still fully checked on import | A month can have 1,000 games. Only a few are opened |
+| Tables and controls for tools, coach and training come with milestones 3 and 4 | Nothing on the screen pretends to work |
+| Filters by date, result, side and time class come with milestone 2 | Their queries belong to the calendar contract |
+| Live events are kept in memory for the last 20 reviews. The result is always read from the database | A client that reconnects after a restart gets the final state |
+| One review runs at a time, with a short queue | Two engines would slow each other down and change results that depend on time |
+| A game with a word that is not a move, comment or result is refused | Skipping it silently would change the game |
+| Imported PGN games belong to no player | They must not count as games of the selected profile |
+| `Brilliant` and `Great` moves are saved automatically, apart from the user's own saved moves | Both can be removed |
+| The address holds the selected game and half-move. A tried line has its own cursor and is not stored | A link or a reload opens the same position |
+| TypeScript 5.9 instead of 7.0 | The generator of the API types does not support 7.0 yet |
+| The installed site is served by the API on one port | One address, no proxy and no second process |

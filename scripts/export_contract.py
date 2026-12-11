@@ -48,6 +48,8 @@ def build() -> dict[str, str]:
             found["events"] = app.state.jobs.events(run["id"], 0)
             client.post(f"{api}/saved-moves", json=dict(gameId=game["id"], ply=7, note="Mate"))
             found["saved-moves"] = client.get(f"{api}/saved-moves?gameId={game['id']}").json()
+            found["golden"] = {name: client.get(f"{api}/games/{client.post(f'{api}/games/import-pgn', json=dict(pgn=pgn)).json()['id']}").json()
+                               for name, (pgn, *_) in golden.GOLDEN.items()}  # the board tests replay these
             found["error"] = client.get(f"{api}/games/unknown").json()
             schema = app.openapi()
     files = {f"examples/{name}.json": steady(data) for name, data in found.items()} | {"openapi.json": schema}

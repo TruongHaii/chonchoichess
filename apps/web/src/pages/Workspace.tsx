@@ -12,7 +12,7 @@ import type { Line } from '@/lib/chess';
 
 function useNarrow(width: number) {
   const query = `(max-width: ${width}px)`;
-  const [narrow, set] = useState(() => typeof matchMedia === 'function' && matchMedia(query).matches);
+  const [narrow, set] = useState(() => matchMedia(query).matches);
   useEffect(() => {
     const media = matchMedia(query);
     const change = () => set(media.matches);

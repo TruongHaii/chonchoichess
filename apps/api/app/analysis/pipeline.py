@@ -123,7 +123,6 @@ class Review:
         white, lines, notes = board.turn, found.lines, [_note("root", found)]
         best, second = lines[0], lines[1] if len(lines) > 1 else None
         played = next((line for line in lines if line.move == move), None)
-        stable = True
         if played is None:
             extra = self._search(board, budget, 1, [move])
             if extra is None:
@@ -141,7 +140,7 @@ class Review:
                 second = other
                 lines = (*again.lines[:2], *(line for line in lines if line.move not in (old.move, move)))
         exact = all(line.eval.bound == "exact-or-unspecified" for line in (best, played))
-        return Root(best, played, second, lines, best.move == move, stable and exact, notes)
+        return Root(best, played, second, lines, best.move == move, exact, notes)
 
     def _ply(self, ply: int, before: tuple[Eval, Search | None], after: tuple[Eval, Search | None], previous_loss: float | None) -> dict:
         board, move = self.parsed.boards[ply - 1], self.parsed.moves[ply - 1]

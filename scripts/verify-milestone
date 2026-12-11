@@ -1,0 +1,25 @@
+#!/bin/sh
+# Every check of one milestone, on this Mac. Needs the internet, Stockfish and the test browser.
+. "$(dirname "$0")/common.sh"
+[ "${1:-}" = 1 ] || { echo 'Only milestone 1 has product checks. ./lab verify 0 checks the coordinator.' >&2; exit 2; }
+# The checks run with another home folder. The browser stays where Playwright installed it.
+real=$("$PY" -c 'import os, pwd; print(pwd.getpwuid(os.getuid()).pw_dir)')
+export PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-$real/Library/Caches/ms-playwright}"
+export CHESS_LAB_PYTHON="$PY" PYTHONWARNINGS=ignore
+need stockfish 'brew install stockfish'
+say 'Versions'
+"$PY" --version; node --version; echo quit | stockfish | head -1
+say 'API, scoring, storage and engine tests'
+(cd apps/api && "$PY" -m pytest -q -p no:cacheprovider)
+say 'The website uses the types of the checked-in contract'
+before=$(cksum < apps/web/src/api/schema.d.ts)
+npm --prefix apps/web run --silent api >/dev/null
+[ "$before" = "$(cksum < apps/web/src/api/schema.d.ts)" ] || { echo 'Run scripts/contract and commit the result.' >&2; exit 1; }
+say 'Website tests and build'
+npm --prefix apps/web run test -- --run
+npm --prefix apps/web run build
+say 'Browser tests with the real engine'
+npm --prefix apps/web run e2e
+say 'Real Chess.com and real Stockfish'
+"$PY" tests/live/smoke.py
+say 'Milestone 1: every check passed'

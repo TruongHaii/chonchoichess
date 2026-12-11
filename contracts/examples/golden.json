@@ -1,0 +1,999 @@
+{
+  "mate": {
+    "game": {
+      "id": "p779e20782ecddd538763",
+      "source": "pgn",
+      "url": null,
+      "white": {
+        "name": "Alpha",
+        "rating": null,
+        "result": null
+      },
+      "black": {
+        "name": "Beta",
+        "rating": null,
+        "result": null
+      },
+      "playerColor": null,
+      "outcome": null,
+      "result": "1-0",
+      "termination": "checkmated",
+      "timeClass": null,
+      "timeControl": null,
+      "rated": null,
+      "endTime": null,
+      "plyCount": 7,
+      "review": "completed"
+    },
+    "initialFen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+    "pgn": "[Event \"Fixture\"]\n[Site \"Local\"]\n[Date \"2026.01.02\"]\n[Round \"1\"]\n[White \"Alpha\"]\n[Black \"Beta\"]\n[Result \"1-0\"]\n[Termination \"Alpha won by checkmate\"]\n\n1. e4 e5 2. Bc4 Nc6 3. Qh5 Nf6 4. Qxf7# 1-0",
+    "moves": [
+      {
+        "ply": 1,
+        "fullmove": 1,
+        "side": "white",
+        "san": "e4",
+        "uci": "e2e4",
+        "fenBefore": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+        "fenAfter": "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
+        "clockMs": null
+      },
+      {
+        "ply": 2,
+        "fullmove": 1,
+        "side": "black",
+        "san": "e5",
+        "uci": "e7e5",
+        "fenBefore": "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
+        "fenAfter": "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2",
+        "clockMs": null
+      },
+      {
+        "ply": 3,
+        "fullmove": 2,
+        "side": "white",
+        "san": "Bc4",
+        "uci": "f1c4",
+        "fenBefore": "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2",
+        "fenAfter": "rnbqkbnr/pppp1ppp/8/4p3/2B1P3/8/PPPP1PPP/RNBQK1NR b KQkq - 1 2",
+        "clockMs": null
+      },
+      {
+        "ply": 4,
+        "fullmove": 2,
+        "side": "black",
+        "san": "Nc6",
+        "uci": "b8c6",
+        "fenBefore": "rnbqkbnr/pppp1ppp/8/4p3/2B1P3/8/PPPP1PPP/RNBQK1NR b KQkq - 1 2",
+        "fenAfter": "r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/8/PPPP1PPP/RNBQK1NR w KQkq - 2 3",
+        "clockMs": null
+      },
+      {
+        "ply": 5,
+        "fullmove": 3,
+        "side": "white",
+        "san": "Qh5",
+        "uci": "d1h5",
+        "fenBefore": "r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/8/PPPP1PPP/RNBQK1NR w KQkq - 2 3",
+        "fenAfter": "r1bqkbnr/pppp1ppp/2n5/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR b KQkq - 3 3",
+        "clockMs": null
+      },
+      {
+        "ply": 6,
+        "fullmove": 3,
+        "side": "black",
+        "san": "Nf6",
+        "uci": "g8f6",
+        "fenBefore": "r1bqkbnr/pppp1ppp/2n5/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR b KQkq - 3 3",
+        "fenAfter": "r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4",
+        "clockMs": null
+      },
+      {
+        "ply": 7,
+        "fullmove": 4,
+        "side": "white",
+        "san": "Qxf7#",
+        "uci": "h5f7",
+        "fenBefore": "r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4",
+        "fenAfter": "r1bqkb1r/pppp1Qpp/2n2n2/4p3/2B1P3/8/PPPP1PPP/RNB1K1NR b KQkq - 0 4",
+        "clockMs": null
+      }
+    ],
+    "latestRunId": "00000000000000000000000000000000",
+    "activeRunId": null
+  },
+  "resigned": {
+    "game": {
+      "id": "pb6a2183b6938a5c560f3",
+      "source": "pgn",
+      "url": null,
+      "white": {
+        "name": "Alpha",
+        "rating": null,
+        "result": null
+      },
+      "black": {
+        "name": "Beta",
+        "rating": null,
+        "result": null
+      },
+      "playerColor": null,
+      "outcome": null,
+      "result": "0-1",
+      "termination": "resigned",
+      "timeClass": null,
+      "timeControl": null,
+      "rated": null,
+      "endTime": null,
+      "plyCount": 6,
+      "review": "none"
+    },
+    "initialFen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+    "pgn": "[Event \"Fixture\"]\n[Site \"Local\"]\n[Date \"2026.01.02\"]\n[Round \"1\"]\n[White \"Alpha\"]\n[Black \"Beta\"]\n[Result \"0-1\"]\n[Termination \"Beta won by resignation\"]\n\n1. e4 {[%clk 0:03:00]} 1... e5 {[%clk 0:02:58.5]} 2. Nf3 {[%clk 0:02:55]} 2... Nc6 3. Bb5 a6 0-1",
+    "moves": [
+      {
+        "ply": 1,
+        "fullmove": 1,
+        "side": "white",
+        "san": "e4",
+        "uci": "e2e4",
+        "fenBefore": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+        "fenAfter": "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
+        "clockMs": 180000
+      },
+      {
+        "ply": 2,
+        "fullmove": 1,
+        "side": "black",
+        "san": "e5",
+        "uci": "e7e5",
+        "fenBefore": "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
+        "fenAfter": "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2",
+        "clockMs": 178500
+      },
+      {
+        "ply": 3,
+        "fullmove": 2,
+        "side": "white",
+        "san": "Nf3",
+        "uci": "g1f3",
+        "fenBefore": "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2",
+        "fenAfter": "rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2",
+        "clockMs": 175000
+      },
+      {
+        "ply": 4,
+        "fullmove": 2,
+        "side": "black",
+        "san": "Nc6",
+        "uci": "b8c6",
+        "fenBefore": "rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2",
+        "fenAfter": "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3",
+        "clockMs": null
+      },
+      {
+        "ply": 5,
+        "fullmove": 3,
+        "side": "white",
+        "san": "Bb5",
+        "uci": "f1b5",
+        "fenBefore": "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3",
+        "fenAfter": "r1bqkbnr/pppp1ppp/2n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 3 3",
+        "clockMs": null
+      },
+      {
+        "ply": 6,
+        "fullmove": 3,
+        "side": "black",
+        "san": "a6",
+        "uci": "a7a6",
+        "fenBefore": "r1bqkbnr/pppp1ppp/2n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 3 3",
+        "fenAfter": "r1bqkbnr/1ppp1ppp/p1n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 0 4",
+        "clockMs": null
+      }
+    ],
+    "latestRunId": null,
+    "activeRunId": null
+  },
+  "timeout": {
+    "game": {
+      "id": "pb441a56de4e7b438bffb",
+      "source": "pgn",
+      "url": null,
+      "white": {
+        "name": "Alpha",
+        "rating": null,
+        "result": null
+      },
+      "black": {
+        "name": "Beta",
+        "rating": null,
+        "result": null
+      },
+      "playerColor": null,
+      "outcome": null,
+      "result": "1-0",
+      "termination": "timeout",
+      "timeClass": null,
+      "timeControl": null,
+      "rated": null,
+      "endTime": null,
+      "plyCount": 4,
+      "review": "none"
+    },
+    "initialFen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+    "pgn": "[Event \"Fixture\"]\n[Site \"Local\"]\n[Date \"2026.01.02\"]\n[Round \"1\"]\n[White \"Alpha\"]\n[Black \"Beta\"]\n[Result \"1-0\"]\n[Termination \"Alpha won on time\"]\n\n1. d4 d5 2. c4 e6 1-0",
+    "moves": [
+      {
+        "ply": 1,
+        "fullmove": 1,
+        "side": "white",
+        "san": "d4",
+        "uci": "d2d4",
+        "fenBefore": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+        "fenAfter": "rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR b KQkq - 0 1",
+        "clockMs": null
+      },
+      {
+        "ply": 2,
+        "fullmove": 1,
+        "side": "black",
+        "san": "d5",
+        "uci": "d7d5",
+        "fenBefore": "rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR b KQkq - 0 1",
+        "fenAfter": "rnbqkbnr/ppp1pppp/8/3p4/3P4/8/PPP1PPPP/RNBQKBNR w KQkq - 0 2",
+        "clockMs": null
+      },
+      {
+        "ply": 3,
+        "fullmove": 2,
+        "side": "white",
+        "san": "c4",
+        "uci": "c2c4",
+        "fenBefore": "rnbqkbnr/ppp1pppp/8/3p4/3P4/8/PPP1PPPP/RNBQKBNR w KQkq - 0 2",
+        "fenAfter": "rnbqkbnr/ppp1pppp/8/3p4/2PP4/8/PP2PPPP/RNBQKBNR b KQkq - 0 2",
+        "clockMs": null
+      },
+      {
+        "ply": 4,
+        "fullmove": 2,
+        "side": "black",
+        "san": "e6",
+        "uci": "e7e6",
+        "fenBefore": "rnbqkbnr/ppp1pppp/8/3p4/2PP4/8/PP2PPPP/RNBQKBNR b KQkq - 0 2",
+        "fenAfter": "rnbqkbnr/ppp2ppp/4p3/3p4/2PP4/8/PP2PPPP/RNBQKBNR w KQkq - 0 3",
+        "clockMs": null
+      }
+    ],
+    "latestRunId": null,
+    "activeRunId": null
+  },
+  "castling": {
+    "game": {
+      "id": "pcd20c8debb199a1b733d",
+      "source": "pgn",
+      "url": null,
+      "white": {
+        "name": "Alpha",
+        "rating": null,
+        "result": null
+      },
+      "black": {
+        "name": "Beta",
+        "rating": null,
+        "result": null
+      },
+      "playerColor": null,
+      "outcome": null,
+      "result": "1/2-1/2",
+      "termination": "agreed",
+      "timeClass": null,
+      "timeControl": null,
+      "rated": null,
+      "endTime": null,
+      "plyCount": 12,
+      "review": "none"
+    },
+    "initialFen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+    "pgn": "[Event \"Fixture\"]\n[Site \"Local\"]\n[Date \"2026.01.02\"]\n[Round \"1\"]\n[White \"Alpha\"]\n[Black \"Beta\"]\n[Result \"1/2-1/2\"]\n[Termination \"Game drawn by agreement\"]\n\n1. e4 e5 2. Nf3 d6 3. Bc4 Be6 4. O-O Nc6 5. d3 Qd7 6. Nc3 O-O-O 1/2-1/2",
+    "moves": [
+      {
+        "ply": 1,
+        "fullmove": 1,
+        "side": "white",
+        "san": "e4",
+        "uci": "e2e4",
+        "fenBefore": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+        "fenAfter": "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
+        "clockMs": null
+      },
+      {
+        "ply": 2,
+        "fullmove": 1,
+        "side": "black",
+        "san": "e5",
+        "uci": "e7e5",
+        "fenBefore": "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
+        "fenAfter": "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2",
+        "clockMs": null
+      },
+      {
+        "ply": 3,
+        "fullmove": 2,
+        "side": "white",
+        "san": "Nf3",
+        "uci": "g1f3",
+        "fenBefore": "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2",
+        "fenAfter": "rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2",
+        "clockMs": null
+      },
+      {
+        "ply": 4,
+        "fullmove": 2,
+        "side": "black",
+        "san": "d6",
+        "uci": "d7d6",
+        "fenBefore": "rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2",
+        "fenAfter": "rnbqkbnr/ppp2ppp/3p4/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 0 3",
+        "clockMs": null
+      },
+      {
+        "ply": 5,
+        "fullmove": 3,
+        "side": "white",
+        "san": "Bc4",
+        "uci": "f1c4",
+        "fenBefore": "rnbqkbnr/ppp2ppp/3p4/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 0 3",
+        "fenAfter": "rnbqkbnr/ppp2ppp/3p4/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 1 3",
+        "clockMs": null
+      },
+      {
+        "ply": 6,
+        "fullmove": 3,
+        "side": "black",
+        "san": "Be6",
+        "uci": "c8e6",
+        "fenBefore": "rnbqkbnr/ppp2ppp/3p4/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 1 3",
+        "fenAfter": "rn1qkbnr/ppp2ppp/3pb3/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 2 4",
+        "clockMs": null
+      },
+      {
+        "ply": 7,
+        "fullmove": 4,
+        "side": "white",
+        "san": "O-O",
+        "uci": "e1g1",
+        "fenBefore": "rn1qkbnr/ppp2ppp/3pb3/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 2 4",
+        "fenAfter": "rn1qkbnr/ppp2ppp/3pb3/4p3/2B1P3/5N2/PPPP1PPP/RNBQ1RK1 b kq - 3 4",
+        "clockMs": null
+      },
+      {
+        "ply": 8,
+        "fullmove": 4,
+        "side": "black",
+        "san": "Nc6",
+        "uci": "b8c6",
+        "fenBefore": "rn1qkbnr/ppp2ppp/3pb3/4p3/2B1P3/5N2/PPPP1PPP/RNBQ1RK1 b kq - 3 4",
+        "fenAfter": "r2qkbnr/ppp2ppp/2npb3/4p3/2B1P3/5N2/PPPP1PPP/RNBQ1RK1 w kq - 4 5",
+        "clockMs": null
+      },
+      {
+        "ply": 9,
+        "fullmove": 5,
+        "side": "white",
+        "san": "d3",
+        "uci": "d2d3",
+        "fenBefore": "r2qkbnr/ppp2ppp/2npb3/4p3/2B1P3/5N2/PPPP1PPP/RNBQ1RK1 w kq - 4 5",
+        "fenAfter": "r2qkbnr/ppp2ppp/2npb3/4p3/2B1P3/3P1N2/PPP2PPP/RNBQ1RK1 b kq - 0 5",
+        "clockMs": null
+      },
+      {
+        "ply": 10,
+        "fullmove": 5,
+        "side": "black",
+        "san": "Qd7",
+        "uci": "d8d7",
+        "fenBefore": "r2qkbnr/ppp2ppp/2npb3/4p3/2B1P3/3P1N2/PPP2PPP/RNBQ1RK1 b kq - 0 5",
+        "fenAfter": "r3kbnr/pppq1ppp/2npb3/4p3/2B1P3/3P1N2/PPP2PPP/RNBQ1RK1 w kq - 1 6",
+        "clockMs": null
+      },
+      {
+        "ply": 11,
+        "fullmove": 6,
+        "side": "white",
+        "san": "Nc3",
+        "uci": "b1c3",
+        "fenBefore": "r3kbnr/pppq1ppp/2npb3/4p3/2B1P3/3P1N2/PPP2PPP/RNBQ1RK1 w kq - 1 6",
+        "fenAfter": "r3kbnr/pppq1ppp/2npb3/4p3/2B1P3/2NP1N2/PPP2PPP/R1BQ1RK1 b kq - 2 6",
+        "clockMs": null
+      },
+      {
+        "ply": 12,
+        "fullmove": 6,
+        "side": "black",
+        "san": "O-O-O",
+        "uci": "e8c8",
+        "fenBefore": "r3kbnr/pppq1ppp/2npb3/4p3/2B1P3/2NP1N2/PPP2PPP/R1BQ1RK1 b kq - 2 6",
+        "fenAfter": "2kr1bnr/pppq1ppp/2npb3/4p3/2B1P3/2NP1N2/PPP2PPP/R1BQ1RK1 w - - 3 7",
+        "clockMs": null
+      }
+    ],
+    "latestRunId": null,
+    "activeRunId": null
+  },
+  "en passant": {
+    "game": {
+      "id": "p846cd31290ed6150d846",
+      "source": "pgn",
+      "url": null,
+      "white": {
+        "name": "Alpha",
+        "rating": null,
+        "result": null
+      },
+      "black": {
+        "name": "Beta",
+        "rating": null,
+        "result": null
+      },
+      "playerColor": null,
+      "outcome": null,
+      "result": "1/2-1/2",
+      "termination": "unknown",
+      "timeClass": null,
+      "timeControl": null,
+      "rated": null,
+      "endTime": null,
+      "plyCount": 6,
+      "review": "none"
+    },
+    "initialFen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+    "pgn": "[Event \"Fixture\"]\n[Site \"Local\"]\n[Date \"2026.01.02\"]\n[Round \"1\"]\n[White \"Alpha\"]\n[Black \"Beta\"]\n[Result \"1/2-1/2\"]\n\n1. e4 a6 2. e5 d5 3. exd6 cxd6 1/2-1/2",
+    "moves": [
+      {
+        "ply": 1,
+        "fullmove": 1,
+        "side": "white",
+        "san": "e4",
+        "uci": "e2e4",
+        "fenBefore": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+        "fenAfter": "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
+        "clockMs": null
+      },
+      {
+        "ply": 2,
+        "fullmove": 1,
+        "side": "black",
+        "san": "a6",
+        "uci": "a7a6",
+        "fenBefore": "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
+        "fenAfter": "rnbqkbnr/1ppppppp/p7/8/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2",
+        "clockMs": null
+      },
+      {
+        "ply": 3,
+        "fullmove": 2,
+        "side": "white",
+        "san": "e5",
+        "uci": "e4e5",
+        "fenBefore": "rnbqkbnr/1ppppppp/p7/8/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2",
+        "fenAfter": "rnbqkbnr/1ppppppp/p7/4P3/8/8/PPPP1PPP/RNBQKBNR b KQkq - 0 2",
+        "clockMs": null
+      },
+      {
+        "ply": 4,
+        "fullmove": 2,
+        "side": "black",
+        "san": "d5",
+        "uci": "d7d5",
+        "fenBefore": "rnbqkbnr/1ppppppp/p7/4P3/8/8/PPPP1PPP/RNBQKBNR b KQkq - 0 2",
+        "fenAfter": "rnbqkbnr/1pp1pppp/p7/3pP3/8/8/PPPP1PPP/RNBQKBNR w KQkq d6 0 3",
+        "clockMs": null
+      },
+      {
+        "ply": 5,
+        "fullmove": 3,
+        "side": "white",
+        "san": "exd6",
+        "uci": "e5d6",
+        "fenBefore": "rnbqkbnr/1pp1pppp/p7/3pP3/8/8/PPPP1PPP/RNBQKBNR w KQkq d6 0 3",
+        "fenAfter": "rnbqkbnr/1pp1pppp/p2P4/8/8/8/PPPP1PPP/RNBQKBNR b KQkq - 0 3",
+        "clockMs": null
+      },
+      {
+        "ply": 6,
+        "fullmove": 3,
+        "side": "black",
+        "san": "cxd6",
+        "uci": "c7d6",
+        "fenBefore": "rnbqkbnr/1pp1pppp/p2P4/8/8/8/PPPP1PPP/RNBQKBNR b KQkq - 0 3",
+        "fenAfter": "rnbqkbnr/1p2pppp/p2p4/8/8/8/PPPP1PPP/RNBQKBNR w KQkq - 0 4",
+        "clockMs": null
+      }
+    ],
+    "latestRunId": null,
+    "activeRunId": null
+  },
+  "promotion": {
+    "game": {
+      "id": "p912f47ec58ff75ec465a",
+      "source": "pgn",
+      "url": null,
+      "white": {
+        "name": "Alpha",
+        "rating": null,
+        "result": null
+      },
+      "black": {
+        "name": "Beta",
+        "rating": null,
+        "result": null
+      },
+      "playerColor": null,
+      "outcome": null,
+      "result": "1/2-1/2",
+      "termination": "unknown",
+      "timeClass": null,
+      "timeControl": null,
+      "rated": null,
+      "endTime": null,
+      "plyCount": 5,
+      "review": "none"
+    },
+    "initialFen": "8/6P1/8/8/8/8/p7/k3K3 w - - 0 1",
+    "pgn": "[Event \"Fixture\"]\n[Site \"Local\"]\n[Date \"2026.01.02\"]\n[Round \"1\"]\n[White \"Alpha\"]\n[Black \"Beta\"]\n[Result \"1/2-1/2\"]\n[SetUp \"1\"]\n[FEN \"8/6P1/8/8/8/8/p7/k3K3 w - - 0 1\"]\n\n1. Kd2 Kb2 2. g8=N a1=Q 3. Nf6 1/2-1/2",
+    "moves": [
+      {
+        "ply": 1,
+        "fullmove": 1,
+        "side": "white",
+        "san": "Kd2",
+        "uci": "e1d2",
+        "fenBefore": "8/6P1/8/8/8/8/p7/k3K3 w - - 0 1",
+        "fenAfter": "8/6P1/8/8/8/8/p2K4/k7 b - - 1 1",
+        "clockMs": null
+      },
+      {
+        "ply": 2,
+        "fullmove": 1,
+        "side": "black",
+        "san": "Kb2",
+        "uci": "a1b2",
+        "fenBefore": "8/6P1/8/8/8/8/p2K4/k7 b - - 1 1",
+        "fenAfter": "8/6P1/8/8/8/8/pk1K4/8 w - - 2 2",
+        "clockMs": null
+      },
+      {
+        "ply": 3,
+        "fullmove": 2,
+        "side": "white",
+        "san": "g8=N",
+        "uci": "g7g8n",
+        "fenBefore": "8/6P1/8/8/8/8/pk1K4/8 w - - 2 2",
+        "fenAfter": "6N1/8/8/8/8/8/pk1K4/8 b - - 0 2",
+        "clockMs": null
+      },
+      {
+        "ply": 4,
+        "fullmove": 2,
+        "side": "black",
+        "san": "a1=Q",
+        "uci": "a2a1q",
+        "fenBefore": "6N1/8/8/8/8/8/pk1K4/8 b - - 0 2",
+        "fenAfter": "6N1/8/8/8/8/8/1k1K4/q7 w - - 0 3",
+        "clockMs": null
+      },
+      {
+        "ply": 5,
+        "fullmove": 3,
+        "side": "white",
+        "san": "Nf6",
+        "uci": "g8f6",
+        "fenBefore": "6N1/8/8/8/8/8/1k1K4/q7 w - - 0 3",
+        "fenAfter": "8/8/5N2/8/8/8/1k1K4/q7 b - - 1 3",
+        "clockMs": null
+      }
+    ],
+    "latestRunId": null,
+    "activeRunId": null
+  },
+  "repetition": {
+    "game": {
+      "id": "p0774d14666eab21995ef",
+      "source": "pgn",
+      "url": null,
+      "white": {
+        "name": "Alpha",
+        "rating": null,
+        "result": null
+      },
+      "black": {
+        "name": "Beta",
+        "rating": null,
+        "result": null
+      },
+      "playerColor": null,
+      "outcome": null,
+      "result": "1/2-1/2",
+      "termination": "repetition",
+      "timeClass": null,
+      "timeControl": null,
+      "rated": null,
+      "endTime": null,
+      "plyCount": 8,
+      "review": "none"
+    },
+    "initialFen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+    "pgn": "[Event \"Fixture\"]\n[Site \"Local\"]\n[Date \"2026.01.02\"]\n[Round \"1\"]\n[White \"Alpha\"]\n[Black \"Beta\"]\n[Result \"1/2-1/2\"]\n[Termination \"Game drawn by repetition\"]\n\n1. Nf3 Nf6 2. Ng1 Ng8 3. Nf3 Nf6 4. Ng1 Ng8 1/2-1/2",
+    "moves": [
+      {
+        "ply": 1,
+        "fullmove": 1,
+        "side": "white",
+        "san": "Nf3",
+        "uci": "g1f3",
+        "fenBefore": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+        "fenAfter": "rnbqkbnr/pppppppp/8/8/8/5N2/PPPPPPPP/RNBQKB1R b KQkq - 1 1",
+        "clockMs": null
+      },
+      {
+        "ply": 2,
+        "fullmove": 1,
+        "side": "black",
+        "san": "Nf6",
+        "uci": "g8f6",
+        "fenBefore": "rnbqkbnr/pppppppp/8/8/8/5N2/PPPPPPPP/RNBQKB1R b KQkq - 1 1",
+        "fenAfter": "rnbqkb1r/pppppppp/5n2/8/8/5N2/PPPPPPPP/RNBQKB1R w KQkq - 2 2",
+        "clockMs": null
+      },
+      {
+        "ply": 3,
+        "fullmove": 2,
+        "side": "white",
+        "san": "Ng1",
+        "uci": "f3g1",
+        "fenBefore": "rnbqkb1r/pppppppp/5n2/8/8/5N2/PPPPPPPP/RNBQKB1R w KQkq - 2 2",
+        "fenAfter": "rnbqkb1r/pppppppp/5n2/8/8/8/PPPPPPPP/RNBQKBNR b KQkq - 3 2",
+        "clockMs": null
+      },
+      {
+        "ply": 4,
+        "fullmove": 2,
+        "side": "black",
+        "san": "Ng8",
+        "uci": "f6g8",
+        "fenBefore": "rnbqkb1r/pppppppp/5n2/8/8/8/PPPPPPPP/RNBQKBNR b KQkq - 3 2",
+        "fenAfter": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 4 3",
+        "clockMs": null
+      },
+      {
+        "ply": 5,
+        "fullmove": 3,
+        "side": "white",
+        "san": "Nf3",
+        "uci": "g1f3",
+        "fenBefore": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 4 3",
+        "fenAfter": "rnbqkbnr/pppppppp/8/8/8/5N2/PPPPPPPP/RNBQKB1R b KQkq - 5 3",
+        "clockMs": null
+      },
+      {
+        "ply": 6,
+        "fullmove": 3,
+        "side": "black",
+        "san": "Nf6",
+        "uci": "g8f6",
+        "fenBefore": "rnbqkbnr/pppppppp/8/8/8/5N2/PPPPPPPP/RNBQKB1R b KQkq - 5 3",
+        "fenAfter": "rnbqkb1r/pppppppp/5n2/8/8/5N2/PPPPPPPP/RNBQKB1R w KQkq - 6 4",
+        "clockMs": null
+      },
+      {
+        "ply": 7,
+        "fullmove": 4,
+        "side": "white",
+        "san": "Ng1",
+        "uci": "f3g1",
+        "fenBefore": "rnbqkb1r/pppppppp/5n2/8/8/5N2/PPPPPPPP/RNBQKB1R w KQkq - 6 4",
+        "fenAfter": "rnbqkb1r/pppppppp/5n2/8/8/8/PPPPPPPP/RNBQKBNR b KQkq - 7 4",
+        "clockMs": null
+      },
+      {
+        "ply": 8,
+        "fullmove": 4,
+        "side": "black",
+        "san": "Ng8",
+        "uci": "f6g8",
+        "fenBefore": "rnbqkb1r/pppppppp/5n2/8/8/8/PPPPPPPP/RNBQKBNR b KQkq - 7 4",
+        "fenAfter": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 8 5",
+        "clockMs": null
+      }
+    ],
+    "latestRunId": null,
+    "activeRunId": null
+  },
+  "stalemate": {
+    "game": {
+      "id": "p3c2dd38caefb61e27235",
+      "source": "pgn",
+      "url": null,
+      "white": {
+        "name": "Alpha",
+        "rating": null,
+        "result": null
+      },
+      "black": {
+        "name": "Beta",
+        "rating": null,
+        "result": null
+      },
+      "playerColor": null,
+      "outcome": null,
+      "result": "1/2-1/2",
+      "termination": "stalemate",
+      "timeClass": null,
+      "timeControl": null,
+      "rated": null,
+      "endTime": null,
+      "plyCount": 19,
+      "review": "none"
+    },
+    "initialFen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+    "pgn": "[Event \"Fixture\"]\n[Site \"Local\"]\n[Date \"2026.01.02\"]\n[Round \"1\"]\n[White \"Alpha\"]\n[Black \"Beta\"]\n[Result \"1/2-1/2\"]\n\n1. e3 a5 2. Qh5 Ra6 3. Qxa5 h5 4. h4 Rah6 5. Qxc7 f6 6. Qxd7+ Kf7 7. Qxb7 Qd3 8. Qxb8 Qh7 9. Qxc8 Kg6 10. Qe6 1/2-1/2",
+    "moves": [
+      {
+        "ply": 1,
+        "fullmove": 1,
+        "side": "white",
+        "san": "e3",
+        "uci": "e2e3",
+        "fenBefore": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+        "fenAfter": "rnbqkbnr/pppppppp/8/8/8/4P3/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
+        "clockMs": null
+      },
+      {
+        "ply": 2,
+        "fullmove": 1,
+        "side": "black",
+        "san": "a5",
+        "uci": "a7a5",
+        "fenBefore": "rnbqkbnr/pppppppp/8/8/8/4P3/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
+        "fenAfter": "rnbqkbnr/1ppppppp/8/p7/8/4P3/PPPP1PPP/RNBQKBNR w KQkq - 0 2",
+        "clockMs": null
+      },
+      {
+        "ply": 3,
+        "fullmove": 2,
+        "side": "white",
+        "san": "Qh5",
+        "uci": "d1h5",
+        "fenBefore": "rnbqkbnr/1ppppppp/8/p7/8/4P3/PPPP1PPP/RNBQKBNR w KQkq - 0 2",
+        "fenAfter": "rnbqkbnr/1ppppppp/8/p6Q/8/4P3/PPPP1PPP/RNB1KBNR b KQkq - 1 2",
+        "clockMs": null
+      },
+      {
+        "ply": 4,
+        "fullmove": 2,
+        "side": "black",
+        "san": "Ra6",
+        "uci": "a8a6",
+        "fenBefore": "rnbqkbnr/1ppppppp/8/p6Q/8/4P3/PPPP1PPP/RNB1KBNR b KQkq - 1 2",
+        "fenAfter": "1nbqkbnr/1ppppppp/r7/p6Q/8/4P3/PPPP1PPP/RNB1KBNR w KQk - 2 3",
+        "clockMs": null
+      },
+      {
+        "ply": 5,
+        "fullmove": 3,
+        "side": "white",
+        "san": "Qxa5",
+        "uci": "h5a5",
+        "fenBefore": "1nbqkbnr/1ppppppp/r7/p6Q/8/4P3/PPPP1PPP/RNB1KBNR w KQk - 2 3",
+        "fenAfter": "1nbqkbnr/1ppppppp/r7/Q7/8/4P3/PPPP1PPP/RNB1KBNR b KQk - 0 3",
+        "clockMs": null
+      },
+      {
+        "ply": 6,
+        "fullmove": 3,
+        "side": "black",
+        "san": "h5",
+        "uci": "h7h5",
+        "fenBefore": "1nbqkbnr/1ppppppp/r7/Q7/8/4P3/PPPP1PPP/RNB1KBNR b KQk - 0 3",
+        "fenAfter": "1nbqkbnr/1pppppp1/r7/Q6p/8/4P3/PPPP1PPP/RNB1KBNR w KQk - 0 4",
+        "clockMs": null
+      },
+      {
+        "ply": 7,
+        "fullmove": 4,
+        "side": "white",
+        "san": "h4",
+        "uci": "h2h4",
+        "fenBefore": "1nbqkbnr/1pppppp1/r7/Q6p/8/4P3/PPPP1PPP/RNB1KBNR w KQk - 0 4",
+        "fenAfter": "1nbqkbnr/1pppppp1/r7/Q6p/7P/4P3/PPPP1PP1/RNB1KBNR b KQk - 0 4",
+        "clockMs": null
+      },
+      {
+        "ply": 8,
+        "fullmove": 4,
+        "side": "black",
+        "san": "Rah6",
+        "uci": "a6h6",
+        "fenBefore": "1nbqkbnr/1pppppp1/r7/Q6p/7P/4P3/PPPP1PP1/RNB1KBNR b KQk - 0 4",
+        "fenAfter": "1nbqkbnr/1pppppp1/7r/Q6p/7P/4P3/PPPP1PP1/RNB1KBNR w KQk - 1 5",
+        "clockMs": null
+      },
+      {
+        "ply": 9,
+        "fullmove": 5,
+        "side": "white",
+        "san": "Qxc7",
+        "uci": "a5c7",
+        "fenBefore": "1nbqkbnr/1pppppp1/7r/Q6p/7P/4P3/PPPP1PP1/RNB1KBNR w KQk - 1 5",
+        "fenAfter": "1nbqkbnr/1pQpppp1/7r/7p/7P/4P3/PPPP1PP1/RNB1KBNR b KQk - 0 5",
+        "clockMs": null
+      },
+      {
+        "ply": 10,
+        "fullmove": 5,
+        "side": "black",
+        "san": "f6",
+        "uci": "f7f6",
+        "fenBefore": "1nbqkbnr/1pQpppp1/7r/7p/7P/4P3/PPPP1PP1/RNB1KBNR b KQk - 0 5",
+        "fenAfter": "1nbqkbnr/1pQpp1p1/5p1r/7p/7P/4P3/PPPP1PP1/RNB1KBNR w KQk - 0 6",
+        "clockMs": null
+      },
+      {
+        "ply": 11,
+        "fullmove": 6,
+        "side": "white",
+        "san": "Qxd7+",
+        "uci": "c7d7",
+        "fenBefore": "1nbqkbnr/1pQpp1p1/5p1r/7p/7P/4P3/PPPP1PP1/RNB1KBNR w KQk - 0 6",
+        "fenAfter": "1nbqkbnr/1p1Qp1p1/5p1r/7p/7P/4P3/PPPP1PP1/RNB1KBNR b KQk - 0 6",
+        "clockMs": null
+      },
+      {
+        "ply": 12,
+        "fullmove": 6,
+        "side": "black",
+        "san": "Kf7",
+        "uci": "e8f7",
+        "fenBefore": "1nbqkbnr/1p1Qp1p1/5p1r/7p/7P/4P3/PPPP1PP1/RNB1KBNR b KQk - 0 6",
+        "fenAfter": "1nbq1bnr/1p1Qpkp1/5p1r/7p/7P/4P3/PPPP1PP1/RNB1KBNR w KQ - 1 7",
+        "clockMs": null
+      },
+      {
+        "ply": 13,
+        "fullmove": 7,
+        "side": "white",
+        "san": "Qxb7",
+        "uci": "d7b7",
+        "fenBefore": "1nbq1bnr/1p1Qpkp1/5p1r/7p/7P/4P3/PPPP1PP1/RNB1KBNR w KQ - 1 7",
+        "fenAfter": "1nbq1bnr/1Q2pkp1/5p1r/7p/7P/4P3/PPPP1PP1/RNB1KBNR b KQ - 0 7",
+        "clockMs": null
+      },
+      {
+        "ply": 14,
+        "fullmove": 7,
+        "side": "black",
+        "san": "Qd3",
+        "uci": "d8d3",
+        "fenBefore": "1nbq1bnr/1Q2pkp1/5p1r/7p/7P/4P3/PPPP1PP1/RNB1KBNR b KQ - 0 7",
+        "fenAfter": "1nb2bnr/1Q2pkp1/5p1r/7p/7P/3qP3/PPPP1PP1/RNB1KBNR w KQ - 1 8",
+        "clockMs": null
+      },
+      {
+        "ply": 15,
+        "fullmove": 8,
+        "side": "white",
+        "san": "Qxb8",
+        "uci": "b7b8",
+        "fenBefore": "1nb2bnr/1Q2pkp1/5p1r/7p/7P/3qP3/PPPP1PP1/RNB1KBNR w KQ - 1 8",
+        "fenAfter": "1Qb2bnr/4pkp1/5p1r/7p/7P/3qP3/PPPP1PP1/RNB1KBNR b KQ - 0 8",
+        "clockMs": null
+      },
+      {
+        "ply": 16,
+        "fullmove": 8,
+        "side": "black",
+        "san": "Qh7",
+        "uci": "d3h7",
+        "fenBefore": "1Qb2bnr/4pkp1/5p1r/7p/7P/3qP3/PPPP1PP1/RNB1KBNR b KQ - 0 8",
+        "fenAfter": "1Qb2bnr/4pkpq/5p1r/7p/7P/4P3/PPPP1PP1/RNB1KBNR w KQ - 1 9",
+        "clockMs": null
+      },
+      {
+        "ply": 17,
+        "fullmove": 9,
+        "side": "white",
+        "san": "Qxc8",
+        "uci": "b8c8",
+        "fenBefore": "1Qb2bnr/4pkpq/5p1r/7p/7P/4P3/PPPP1PP1/RNB1KBNR w KQ - 1 9",
+        "fenAfter": "2Q2bnr/4pkpq/5p1r/7p/7P/4P3/PPPP1PP1/RNB1KBNR b KQ - 0 9",
+        "clockMs": null
+      },
+      {
+        "ply": 18,
+        "fullmove": 9,
+        "side": "black",
+        "san": "Kg6",
+        "uci": "f7g6",
+        "fenBefore": "2Q2bnr/4pkpq/5p1r/7p/7P/4P3/PPPP1PP1/RNB1KBNR b KQ - 0 9",
+        "fenAfter": "2Q2bnr/4p1pq/5pkr/7p/7P/4P3/PPPP1PP1/RNB1KBNR w KQ - 1 10",
+        "clockMs": null
+      },
+      {
+        "ply": 19,
+        "fullmove": 10,
+        "side": "white",
+        "san": "Qe6",
+        "uci": "c8e6",
+        "fenBefore": "2Q2bnr/4p1pq/5pkr/7p/7P/4P3/PPPP1PP1/RNB1KBNR w KQ - 1 10",
+        "fenAfter": "5bnr/4p1pq/4Qpkr/7p/7P/4P3/PPPP1PP1/RNB1KBNR b KQ - 2 10",
+        "clockMs": null
+      }
+    ],
+    "latestRunId": null,
+    "activeRunId": null
+  },
+  "black first": {
+    "game": {
+      "id": "pfb0b7f9eb389683d9811",
+      "source": "pgn",
+      "url": null,
+      "white": {
+        "name": "Alpha",
+        "rating": null,
+        "result": null
+      },
+      "black": {
+        "name": "Beta",
+        "rating": null,
+        "result": null
+      },
+      "playerColor": null,
+      "outcome": null,
+      "result": "1/2-1/2",
+      "termination": "unknown",
+      "timeClass": null,
+      "timeControl": null,
+      "rated": null,
+      "endTime": null,
+      "plyCount": 3,
+      "review": "none"
+    },
+    "initialFen": "4k3/8/8/8/8/8/4P3/4K3 b - - 0 1",
+    "pgn": "[Event \"Fixture\"]\n[Site \"Local\"]\n[Date \"2026.01.02\"]\n[Round \"1\"]\n[White \"Alpha\"]\n[Black \"Beta\"]\n[Result \"1/2-1/2\"]\n[SetUp \"1\"]\n[FEN \"4k3/8/8/8/8/8/4P3/4K3 b - - 0 1\"]\n\n1... Kd7 2. Kd2 Kd6 1/2-1/2",
+    "moves": [
+      {
+        "ply": 1,
+        "fullmove": 1,
+        "side": "black",
+        "san": "Kd7",
+        "uci": "e8d7",
+        "fenBefore": "4k3/8/8/8/8/8/4P3/4K3 b - - 0 1",
+        "fenAfter": "8/3k4/8/8/8/8/4P3/4K3 w - - 1 2",
+        "clockMs": null
+      },
+      {
+        "ply": 2,
+        "fullmove": 2,
+        "side": "white",
+        "san": "Kd2",
+        "uci": "e1d2",
+        "fenBefore": "8/3k4/8/8/8/8/4P3/4K3 w - - 1 2",
+        "fenAfter": "8/3k4/8/8/8/8/3KP3/8 b - - 2 2",
+        "clockMs": null
+      },
+      {
+        "ply": 3,
+        "fullmove": 2,
+        "side": "black",
+        "san": "Kd6",
+        "uci": "d7d6",
+        "fenBefore": "8/3k4/8/8/8/8/3KP3/8 b - - 2 2",
+        "fenAfter": "8/8/3k4/8/8/8/3KP3/8 w - - 3 3",
+        "clockMs": null
+      }
+    ],
+    "latestRunId": null,
+    "activeRunId": null
+  }
+}
