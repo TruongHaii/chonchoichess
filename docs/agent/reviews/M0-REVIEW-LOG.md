@@ -48,13 +48,13 @@ Round 8 suspected that sandboxed code could hard-link or clone a hidden file int
 
 `processes.kill_inside` asks `lsof` for the working directory of this user's processes that are younger than the disposable folder (Codex rounds 15 and 19). Which processes sit in a folder cannot be found without looking at their working directories. It covers macOS system binaries, whose environment `marked` cannot read. Only processes inside the disposable folder are stopped, and nothing read is stored, printed or sent.
 
-## Open after round 20
+## Findings of round 20, fixed on 2026-12-11
 
-On 2026-12-11 the owner allowed Milestone 1 to start without Codex's pass on Milestone 0. `./lab approve 0` stays closed until both reviews pass. These findings are fixed alongside Milestone 1, before the coordinator runs any product task:
+On 2026-12-11 the owner allowed Milestone 1 to start without Codex's pass on Milestone 0. `./lab approve 0` stays closed until both reviews pass. Each finding has a test that failed before its fix:
 
-1. A release review reads HEAD twice, so a verdict can reach the marker of a commit checked out in between.
-2. A commit by the owner after a crash between merge and record makes an integrated candidate look dropped, with its owed review.
-3. A manual completion record hides a task that a late review reopened.
-4. The installer's cleanup can remove a job that another installer loaded after the check.
-5. The installer accepts any tick as proof that the service ran.
-6. The tail of a milestone script's output goes into evidence meant for Git.
+1. A release review read HEAD twice. It now reads it once, and evidence, checks and the verdict all belong to that commit.
+2. A commit by the owner after a crash between merge and record made an integrated candidate look dropped. A verified candidate that is in the branch now counts as integrated, and its owed review stays.
+3. A manual completion record hid a reopened task. A late rejection now remembers the commit it was made on, and only a newer completion counts. Discarding the task keeps this.
+4. The installer's cleanup could remove a job of another installer. After a failed load it now removes only its own file, which it creates exclusively.
+5. The installer accepted any tick. The service now reports a random value that only its own installation knows.
+6. Milestone evidence kept the end of the script's output. It now keeps only counts of passed, failed and skipped tests.

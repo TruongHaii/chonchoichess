@@ -59,9 +59,9 @@ def database(state):
     CREATE TABLE IF NOT EXISTS providers(name TEXT PRIMARY KEY, until REAL NOT NULL DEFAULT 0, strikes INTEGER NOT NULL DEFAULT 0);
     CREATE TABLE IF NOT EXISTS owed(task TEXT PRIMARY KEY, base TEXT, revision TEXT, reviewer TEXT);
     """)
-    for table, column, kind in (('scheduler', 'starts', 'INTEGER NOT NULL DEFAULT 0'), ('jobs', 'errors', 'INTEGER NOT NULL DEFAULT 0'), ('jobs', 'reopened', 'INTEGER NOT NULL DEFAULT 0'),
+    for table, column, kind in (('scheduler', 'starts', 'INTEGER NOT NULL DEFAULT 0'), ('jobs', 'errors', 'INTEGER NOT NULL DEFAULT 0'), ('jobs', 'reopened', 'INTEGER NOT NULL DEFAULT 0'), ('jobs', 'rejected', 'TEXT'),
                                 ('owed', 'errors', 'INTEGER NOT NULL DEFAULT 0'),
-                                ('scheduler', 'problem', "TEXT NOT NULL DEFAULT ''"), ('scheduler', 'ticked', 'REAL NOT NULL DEFAULT 0')):
+                                ('scheduler', 'problem', "TEXT NOT NULL DEFAULT ''"), ('scheduler', 'ticked', 'REAL NOT NULL DEFAULT 0'), ('scheduler', 'service', "TEXT NOT NULL DEFAULT ''")):
         if column not in {row['name'] for row in db.execute(f'PRAGMA table_info({table})')}:
             db.execute(f'ALTER TABLE {table} ADD COLUMN {column} {kind}')
     with db:
@@ -83,10 +83,17 @@ def block(db, reason):
     record(db, 'Blocked: ' + reason)
 
 
-def recorded_completions():
+def contains(head, revision):
+    return not subprocess.run(['git', 'merge-base', '--is-ancestor', revision, head], cwd=ROOT, capture_output=True).returncode
+
+
+def recorded_completions(jobs=()):
     """Tasks finished outside the queue, committed by the integrator with their evidence."""
+    # A late review rejected everything up to this commit. Only a newer completion counts again.
+    stale = {r['id']: r['rejected'] for r in jobs if r['rejected']}
     result = subprocess.run(['git', 'show', 'HEAD:' + COMPLETED], cwd=ROOT, capture_output=True, text=True)
-    return {key: row['commit'] for key, row in json.loads(result.stdout).items()} if not result.returncode else {}
+    rows = json.loads(result.stdout) if not result.returncode else {}
+    return {key: row['commit'] for key, row in rows.items() if key not in stale or not contains(stale[key], row['commit'])}
 
 
 def status(db):
@@ -95,7 +102,7 @@ def status(db):
         raise ValueError('Run ./lab setup on the integration branch first')
     result = dict(row)
     rows = [dict(r) for r in db.execute('SELECT * FROM jobs ORDER BY rowid')]
-    result.update(completed={**recorded_completions(), **{r['id']: r['candidate'] for r in rows if r['phase'] == 'done'}}, jobs=rows,
+    result.update(completed={**recorded_completions(rows), **{r['id']: r['candidate'] for r in rows if r['phase'] == 'done'}}, jobs=rows,
                   providers={r['name']: dict(available=r['until'] <= time.time(), until=r['until']) for r in db.execute('SELECT * FROM providers')},
                   cross_reviews_owed={r['task']: r['reviewer'] for r in db.execute('SELECT * FROM owed')},
                   approvals={r['milestone']: r['revision'] for r in db.execute('SELECT * FROM approvals')})
@@ -108,7 +115,7 @@ def require_ready(s):
     if git('status', '--porcelain'):
         raise ValueError('The integration checkout has uncommitted changes')
     for name, revision in [*s['completed'].items(), *((f'approved M{n}', r) for n, r in s['approvals'].items())]:
-        if subprocess.run(['git', 'merge-base', '--is-ancestor', revision, 'HEAD'], cwd=ROOT, capture_output=True).returncode:
+        if not contains('HEAD', revision):
             raise ValueError(f'Restore the revision of {name} before proceeding')
 
 
@@ -170,7 +177,7 @@ def settle_owed(db, state, row):
         if answer and answer['verdict'] == 'PASS':
             record(db, f"{row['task']} cross-reviewed by {row['reviewer']}")
         else:
-            db.execute("UPDATE jobs SET phase='working',attempt=1,errors=0,reopened=reopened+1,base=?,candidate=NULL WHERE id=?", (git('rev-parse', 'HEAD'), row['task']))
+            db.execute("UPDATE jobs SET phase='working',attempt=1,errors=0,reopened=reopened+1,base=?1,rejected=?1,candidate=NULL WHERE id=?2", (git('rev-parse', 'HEAD'), row['task']))
             record(db, f"{row['task']} reopened by late {row['reviewer']} review")
             # Earlier milestones are covered by the next approval. After the last one there is none, so M4 opens again.
             if db.execute('SELECT milestone FROM scheduler').fetchone()[0] > LAST:
@@ -231,8 +238,10 @@ def tick(db, state):
     with db:
         db.execute("INSERT OR IGNORE INTO jobs(id,base,attempt,phase) VALUES(?,?,1,'working')", (key, head))
     job = db.execute('SELECT * FROM jobs WHERE id=?', (key,)).fetchone()
-    if job['phase'] == 'verified' and head in (job['base'], job['candidate']):
-        if head != job['candidate']:
+    # After a crash between merge and record, the owner may have committed on top of the candidate.
+    integrated = job['phase'] == 'verified' and contains(head, job['candidate'])
+    if integrated or job['phase'] == 'verified' and head == job['base']:
+        if not integrated:
             try:
                 git('merge', '--ff-only', job['candidate'])
             except subprocess.CalledProcessError as error:
@@ -305,9 +314,9 @@ def gate(db, n):
     return f'APPROVE M{n}' + (f' WITHOUT {" AND ".join(missing).upper()} REVIEW' if missing else '')
 
 
-def rejected(n, provider):
-    """Exists while this provider's last review of the current code was a FAIL, whatever the evidence file says."""
-    return state_dir() / f'rejected-m{n}-{provider}-{evidence.digest(ROOT)[:20]}'
+def rejected(n, provider, revision='HEAD'):
+    """Exists while this provider's last review of this code was a FAIL, whatever the evidence file says."""
+    return state_dir() / f'rejected-m{n}-{provider}-{evidence.digest(ROOT, revision)[:20]}'
 
 
 def outcome(code, output, **details):
@@ -317,9 +326,9 @@ def outcome(code, output, **details):
                 output=processes.end(output.strip(), 1500), **details)
 
 
-def unproven(n):
-    """Exists while the last verification of the current code has not passed. One marker per version of the code."""
-    return state_dir() / f'unproven-m{n}-{evidence.digest(ROOT)[:20]}'
+def unproven(n, revision='HEAD'):
+    """Exists while the last verification of this code has not passed. One marker per version of the code."""
+    return state_dir() / f'unproven-m{n}-{evidence.digest(ROOT, revision)[:20]}'
 
 
 def verify(db, state, n):
@@ -328,7 +337,7 @@ def verify(db, state, n):
         raise ValueError('Commit all work before collecting evidence')
     head = git('rev-parse', 'HEAD')
     registry = processes.Registry(state / 'child.json')
-    pending = unproven(n)
+    pending = unproven(n, head)
     pending.touch()
     # Every check fails until it reports. A timeout, crash or kill cannot leave an earlier pass behind.
     evidence.store(ROOT, n, head, checks={name: dict(result='fail', reason='did not finish', revision=head)
@@ -384,8 +393,10 @@ def collect(db, n, state, head, registry):
         begin, command = time.time(), ['sh', 'scripts/verify-milestone', str(n)]
         code, output = sandbox.verify(ROOT, head, command, ['python', 'npm'], state / 'cache', [ROOT, state], registry=registry, network=True, timeout=5400)
         print(processes.end(worker.redact(output), 6000))
+        # Agents write this script and what it prints. Only its counts go into a file that is meant for Git.
+        counts = ', '.join(re.findall(r'\b\d{1,6} (?:live checks passed|passed|failed|skipped)\b', output))
         return evidence.store(ROOT, n, head, checks=dict(milestone=outcome(
-            code, output, command=' '.join(command), seconds=round(time.time() - begin), revision=head)))
+            code, counts, command=' '.join(command), seconds=round(time.time() - begin), revision=head)))
 
 
 def release_review(db, state, n, provider):
@@ -398,14 +409,15 @@ def release_review(db, state, n, provider):
         raise ValueError(f'{provider} is at its limit. ./lab status shows when it returns')
     scope = ('the development coordinator in automation/, tests/automation/, automation/launch_agent.py and lab'
              if n == 0 else f'milestone {n} of CHESS_POSITION_LAB_MASTER_SPEC.md')
-    head, data = git('rev-parse', 'HEAD'), evidence.load(ROOT, n)
-    checks = data.get('checks', {}) if data.get('digest') == evidence.digest(ROOT) else {}
-    found = ['the last verification did not pass'] if unproven(n).exists() else evidence.failing(ROOT, dict(checks=checks), required(n))
+    head = git('rev-parse', 'HEAD')  # read once. Everything below is about this commit, even if the branch moves
+    data = evidence.load(ROOT, n, head)
+    checks = data.get('checks', {}) if data.get('digest') == evidence.digest(ROOT, head) else {}
+    found = ['the last verification did not pass'] if unproven(n, head).exists() else evidence.failing(ROOT, dict(checks=checks), required(n), head)
     if found:
         raise ValueError(f'The reviewer needs passing checks of this code ({found[0]}). Run ./lab verify {n} and commit the evidence first')
     directory = state / 'workers' / f'release-{n}'
     directory.mkdir(parents=True, exist_ok=True)
-    marker = rejected(n, provider)  # named before the review, so it belongs to the reviewed code even if HEAD moves
+    marker = rejected(n, provider, head)
     try:
         answer = worker.review(ROOT, directory, head, head, f'This is a release review of {scope}. Read that code directly. '
                                'The diff is empty by design. Previous findings are in docs/agent/reviews. Findings recorded there as refuted or '
@@ -458,7 +470,7 @@ def main():
         except BlockingIOError:
             if action == 'service':
                 with db:  # the service works, the owner's own run is just ahead of it
-                    db.execute('UPDATE scheduler SET ticked=?', (time.time(),))
+                    db.execute('UPDATE scheduler SET ticked=?,service=?', (time.time(), os.environ.get('LAB_SERVICE_RUN', '')))
                 return
             raise ValueError('The coordinator is already running. Use ./lab stop, then retry') from None
         run_locked(db, state, action, args)
@@ -523,7 +535,9 @@ def run_locked(db, state, action, args):
                 worker.save(pointer, dict(late=late))
             else:
                 pointer.unlink(missing_ok=True)
-            db.execute('DELETE FROM jobs WHERE id=?', (args.target,))
+            db.execute('DELETE FROM jobs WHERE id=? AND rejected IS NULL', (args.target,))
+            # What a late review rejected stays rejected, so this task cannot count as done again by itself.
+            db.execute("UPDATE jobs SET phase='working',attempt=1,errors=0,base=?,candidate=NULL WHERE id=?", (git('rev-parse', 'HEAD'), args.target))
             db.execute('DELETE FROM owed WHERE task=?', (args.target,))
             record(db, f'Owner discarded the {args.target} candidate. Its work/ branches remain')
         return
@@ -540,6 +554,8 @@ def run_locked(db, state, action, args):
             db.execute("UPDATE scheduler SET mode='ready' WHERE mode IN ('paused','stopped')")
     with db:
         db.execute('UPDATE scheduler SET ticked=?', (time.time(),))
+        if action == 'service':
+            db.execute('UPDATE scheduler SET service=?', (os.environ.get('LAB_SERVICE_RUN', ''),))
     try:
         while tick(db, state):
             pass

@@ -21,8 +21,8 @@ def digest(root, revision='HEAD'):
     return hashlib.sha256(b'\0'.join(keep)).hexdigest()
 
 
-def load(root, milestone):
-    result = subprocess.run(['git', 'show', f'HEAD:{FOLDER}/m{milestone}.json'], cwd=root, capture_output=True, text=True)
+def load(root, milestone, revision='HEAD'):
+    result = subprocess.run(['git', 'show', f'{revision}:{FOLDER}/m{milestone}.json'], cwd=root, capture_output=True, text=True)
     return json.loads(result.stdout) if not result.returncode else {}
 
 
@@ -47,15 +47,15 @@ def seen(data):
     return hashlib.sha256(json.dumps(data.get('checks', {}), sort_keys=True).encode()).hexdigest()
 
 
-def same_code(root, revision):
+def same_code(root, revision, code='HEAD'):
     try:
-        return bool(revision) and digest(root, revision) == digest(root)
+        return bool(revision) and digest(root, revision) == digest(root, code)
     except subprocess.CalledProcessError:
         return False
 
 
-def failing(root, data, required):
-    """Why the recorded checks do not prove the current code. Empty when they do."""
+def failing(root, data, required, code='HEAD'):
+    """Why the recorded checks do not prove this code. Empty when they do."""
     found = []
     for name in required:
         row = data.get('checks', {}).get(name, {})
@@ -64,7 +64,7 @@ def failing(root, data, required):
             found.append(f'check {name} is {row.get("result", "missing")}')
         elif row.get('exit') != 0:
             found.append(f'check {name} has exit status {row.get("exit")}')
-        elif not same_code(root, row.get('revision')):
+        elif not same_code(root, row.get('revision'), code):
             found.append(f'check {name} ran on different code')
     return found
 
