@@ -14,6 +14,6 @@ export default defineConfig({
   retries: 0,
   timeout: 90_000,
   reporter: [['list']],
-  use: { baseURL: `http://127.0.0.1:${port}`, viewport: { width: 1440, height: 900 }, locale: 'vi-VN', timezoneId: 'Asia/Ho_Chi_Minh', colorScheme: 'light', screenshot: 'only-on-failure' },
+  use: { baseURL: `http://127.0.0.1:${port}`, viewport: { width: 1440, height: 900 }, locale: 'vi-VN', timezoneId: 'Asia/Ho_Chi_Minh', colorScheme: 'light', contextOptions: { reducedMotion: 'reduce' }, screenshot: 'only-on-failure' },
   webServer: { command: `"${python}" "${__dirname}/server.py" ${port}`, url: `http://127.0.0.1:${port}/api/v1/health`, reuseExistingServer: false, timeout: 30_000, gracefulShutdown: { signal: 'SIGTERM', timeout: 5_000 } },
 });
