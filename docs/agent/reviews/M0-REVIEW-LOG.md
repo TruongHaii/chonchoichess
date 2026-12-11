@@ -76,3 +76,12 @@ All checks passed and Claude's review passed. Codex found four points, all confi
 2. After the owner typed the approval, only the commit and the files were checked again. Now the whole gate is, including the branch.
 3. A hard kill during verification left the sandbox folder and possibly a detached process. The folder is recorded before it is created, and the next run removes both.
 4. Some tests left temporary folders. All of them now clean up.
+
+## Round 23, on `925b95f`: open
+
+All checks passed and Claude's review passed. Codex answered FAIL with four new points. They are **not fixed and not confirmed yet**. Work on them waits for the owner, so that the rounds do not go on without end:
+
+1. The test projects inherit `GIT_CONFIG`. If it names a settings file of the owner, the tests write to that file.
+2. A hard kill during the live check of the subscription CLIs can leave one CLI running, because its record is inside the folder of that check.
+3. When a sandbox folder cannot be removed, its record is dropped and nothing tries again.
+4. One test cleans up before it looks, so it could not notice that a child process survived.
