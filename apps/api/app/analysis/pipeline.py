@@ -11,7 +11,7 @@ from .engine import Budget, Cancelled, EngineFailed, Line, Search, legal
 from .performance import estimate
 from .scoring import Eval, chance, white_chance
 
-VERSION = "pipeline_v2"
+VERSION = "pipeline_v3"
 
 
 @dataclass(frozen=True)
@@ -73,6 +73,12 @@ def _better(a: Eval, b: Eval, white: bool) -> bool:
     return rank(a) > rank(b)
 
 
+def _shared(one: Line, other: Line) -> int | None:
+    """The depth that both moves can reach, or None when they were already judged at the same one."""
+    depths = one.eval.depth, other.eval.depth
+    return None if None in depths or depths[0] == depths[1] else min(depths)
+
+
 def _note(kind: str, s: Search) -> dict:
     return dict(kind=kind, depth=s.depth, targetDepth=s.target, nodes=s.nodes, ms=s.ms, multipv=len(s.lines))
 
@@ -127,27 +133,32 @@ class Review:
         best, second = lines[0], lines[1] if len(lines) > 1 else None
         played = next((line for line in lines if line.move == move), None)
         if played is None:
-            extra = self._search(board, budget, 1, [move])
+            # The time limit may have ended the wide search early. The played move goes as deep as the others came, and no deeper.
+            extra = self._search(board, Budget(min(budget.depth, best.eval.depth or budget.depth), budget.seconds), 1, [move])
             if extra is None:
                 return Root(best, None, second, lines, False, False, notes)
             played = extra.lines[0]
             notes.append(_note("played", extra))
-            if _better(played.eval, best.eval, white):
-                # The wider search missed it. Both moves are compared again at one higher budget.
-                again = self._search(board, Budget(budget.depth + 2, budget.seconds * 2), 2, [best.move, move])
-                if again is None or len(again.lines) < 2:
-                    return Root(best, played, second, lines, False, False, notes)
-                notes.append(_note("comparison", again))
-                old, (best, other) = best, again.lines[:2]
-                played = best if best.move == move else other
-                rest = [line for line in lines if line.move not in (old.move, move)]
-                second = other
-                for line in rest:  # not part of the comparison, but maybe the closest alternative
-                    if _better(line.eval, second.eval, white):
-                        second = line
-                lines = (*again.lines[:2], *rest)
+        goal = budget.depth + 2 if _better(played.eval, best.eval, white) else _shared(best, played)
+        for _ in range(2):
+            if goal is None:
+                break
+            # The wider search missed the move, or the two were not searched equally deep. Both are compared in one search.
+            again = self._search(board, Budget(goal, budget.seconds * 2), 2, [best.move, move])
+            if again is None or len(again.lines) < 2:
+                return Root(best, played, second, lines, False, False, notes)
+            notes.append(_note("comparison", again))
+            pair, (best, other) = {best.move, move}, again.lines[:2]
+            played = best if best.move == move else other
+            rest = [line for line in lines if line.move not in pair]
+            second = other
+            for line in rest:  # not part of the comparison, but maybe the closest alternative
+                if _better(line.eval, second.eval, white):
+                    second = line
+            lines = (best, other, *rest)
+            goal = _shared(best, played)
         exact = all(line.eval.bound == "exact-or-unspecified" for line in (best, played))
-        return Root(best, played, second, lines, best.move == move, exact, notes)
+        return Root(best, played, second, lines, best.move == move, exact and goal is None, notes)
 
     def _ply(self, ply: int, before: tuple[Eval, Search | None], after: tuple[Eval, Search | None], previous_loss: float | None) -> dict:
         board, move = self.parsed.boards[ply - 1], self.parsed.moves[ply - 1]

@@ -19,6 +19,7 @@ from sqlalchemy.exc import OperationalError
 from app.analysis.engine import Budget, Cancelled, Engine, EngineFailed, evaluation
 from app.db.models import AnalysisRun
 from app.main import create
+from app.services.jobs import KEEP_EVENTS
 from app.settings import find_engine
 from tests.conftest import ORIGIN, ScriptedEngine, provider_game
 from tests.engines import recorded, running, started
@@ -90,6 +91,22 @@ def test_repeated_clicks_share_one_job_and_the_queue_is_bounded(held):
     assert [r.status_code for r in others] == [202, 202, 202, 429] and others[-1].json()["error"]["code"] == "QUEUE_FULL"
     gate.set()
     assert {client.app.state.jobs.wait(r.json()["id"]) for r in others[:3]} == {"completed"}
+
+
+def test_other_reviews_never_push_out_the_events_of_a_running_one(held):
+    client, _, gate = held
+    run = begin(client, add(client, golden.MATE)).json()["id"]
+    while client.get(f"{API}/analyses/{run}").json()["status"] != "running":
+        time.sleep(.01)
+    other = add(client, golden.TIMEOUT)
+    for _ in range(KEEP_EVENTS + 5):
+        client.post(f"{API}/analyses/{begin(client, other).json()['id']}/cancel")
+    seen = client.get(f"{API}/analyses/{run}").json()["lastSeq"]
+    assert seen >= 2
+    gate.set()
+    assert client.app.state.jobs.wait(run) == "completed"
+    assert [e["seq"] for e in stream(client, run)][0] == 1 and stream(client, run, after=seen)[0]["seq"] == seen + 1
+    assert len(client.app.state.jobs._events) <= KEEP_EVENTS
 
 
 def test_cancel_running_and_waiting(held):

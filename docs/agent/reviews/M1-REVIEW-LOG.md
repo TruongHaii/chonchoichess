@@ -56,3 +56,15 @@ All checks passed. Codex answered FAIL. Claude's review did not run, because the
 The owner accepted a sidebar change for milestone 1 on 2026-12-11: the list switches between a player and imported PGNs, and can show one day. A first version of it was found in this folder. Before it was committed, these points were fixed with tests: a day of a running month showed old results, a month that began after the import looked empty, half-typed years gave an error, the list covered a game that was just imported on a phone, and a deleted player was still remembered.
 
 The browser tests now choose a free port. Before, two runs at the same time could not start.
+
+## Round 4, `998eab5`
+
+Checks passed. Claude: PASS without findings. Codex: FAIL with five points.
+
+| Point | Result |
+|---|---|
+| The played and the best move could be judged at different depths when the time limit ended a search | Fixed, `pipeline_v3`. In the stored Standard reviews this was so for 148 of 348 moves. Two real games reviewed again had none, in the same time. Earlier reviews keep their version and can be analyzed again |
+| Many cancelled reviews could push out the events of a running one | Fixed. Only finished reviews are forgotten |
+| A second, different result inside the move text was accepted | Fixed. A result followed by more moves is refused too |
+| A test used a fixed process marker, so that two runs of the tests could stop each other | Fixed with a random marker |
+| The browser tests read Playwright's cache in the home folder | Kept, see ADR 0003. The folder is readable only and holds no private data |

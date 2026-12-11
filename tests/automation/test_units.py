@@ -430,10 +430,11 @@ class ProcessTest(unittest.TestCase):
     def test_outer_run_finds_the_children_of_an_inner_one(self):
         """The live check starts its own runs. After a hard kill only the record of the outer run is left."""
         folder = folder_for(self)
+        marker = 'outer' + os.urandom(8).hex()  # another run of these tests must not find this one
         inner = f"import subprocess, sys; p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'], start_new_session=True, cwd='/tmp'); open({str(folder / 'pid')!r}, 'w').write(str(p.pid)); import time; time.sleep(60)"
         outer = f"import sys; sys.path.insert(0, {str(SOURCE / 'automation')!r}); import processes; processes.run([sys.executable, '-c', {inner!r}], {str(folder)!r})"
         begin = time.time()
-        owner = subprocess.Popen([sys.executable, '-c', outer], env={**os.environ, 'LAB_RUN': 'outermarker'})
+        owner = subprocess.Popen([sys.executable, '-c', outer], env={**os.environ, 'LAB_RUN': marker})
         try:
             while not ((folder / 'pid').exists() and (folder / 'pid').read_text()):
                 self.assertLess(time.time() - begin, 20)
@@ -442,11 +443,11 @@ class ProcessTest(unittest.TestCase):
             owner.wait()
             child = int((folder / 'pid').read_text())
             self.assertNotEqual(processes.started(child), '')
-            (folder / 'child.json').write_text(json.dumps(dict(marker='outermarker', since=begin, seen={})))
+            (folder / 'child.json').write_text(json.dumps(dict(marker=marker, since=begin, seen={})))
             self.assertTrue(processes.Registry(folder / 'child.json').reap())
             self.assertEqual(processes.started(child), '')
         finally:
-            processes.kill(processes.marked('outermarker', begin))
+            processes.kill(processes.marked(marker, begin))
 
     def test_long_output_keeps_its_end(self):
         with tempfile.TemporaryDirectory() as temp:

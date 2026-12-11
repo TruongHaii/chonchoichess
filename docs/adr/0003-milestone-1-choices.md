@@ -17,4 +17,5 @@ Accepted on 2026-12-11 for `m1/integration`. The owner can change any of them at
 | The address holds the selected game and half-move. A tried line has its own cursor and is not stored | A link or a reload opens the same position |
 | The site is called Chốn Chơi Chess. The specification, settings, database and export format keep their internal names | Decision of the owner on 2026-12-11. Existing data and scripts keep working |
 | TypeScript 5.9 instead of 7.0 | The generator of the API types does not support 7.0 yet |
+| The browser tests use the Chromium that Playwright keeps in the user's cache folder. The sandbox may read that one folder and never write to it | It is a program like Python, Node.js and Stockfish, which are not part of the project either. A copy in each test folder would be about 300 MB |
 | The installed site is served by the API on one port | One address, no proxy and no second process |

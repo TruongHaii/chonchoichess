@@ -73,3 +73,14 @@ def test_a_game_marked_as_unfinished_is_refused_even_after_mate(header, end, cod
 
 def test_a_mate_without_any_result_is_complete():
     assert pgn.parse('[Event "x"]\n\n1. f3 e5 2. g4 Qh4#\n').result == "0-1"
+
+
+@pytest.mark.parametrize("moves, code", [("1. e4 0-1 1-0", "PGN_RESULT_CONFLICT"), ("1. e4 * 1-0", "PGN_RESULT_CONFLICT"), ("1. e4 1/2-1/2 e5 1-0", "PGN_RESULT_CONFLICT"), ("1. e4 1-0 e5 1-0", "PGN_INVALID"), ("1. e4 1-0 e5", "PGN_INVALID")])
+def test_a_result_inside_the_moves_is_refused(moves, code):
+    with pytest.raises(AppError) as error:
+        pgn.parse(f'[Result "1-0"]\n\n{moves}\n')
+    assert error.value.code == code
+
+
+def test_results_in_comments_mean_nothing():
+    assert pgn.parse('[Result "1-0"]\n\n1. e4 {0-1} (1. d4 {0-1}) e5 ; 1/2-1/2\n2. Nf3 1-0\n').result == "1-0"

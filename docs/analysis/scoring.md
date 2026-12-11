@@ -4,7 +4,7 @@ These are the app's own public rules. They are not the formulas of Chess.com or 
 
 | Version | Covers |
 |---|---|
-| `pipeline_v2` | Which positions are searched, and how |
+| `pipeline_v3` | Which positions are searched, and how |
 | `scoring_v1`, `public_formula_v1` | Winning chance, loss, accuracy |
 | `classifier_v1` | The ten move labels |
 | `phase_v1` | Opening, middlegame, endgame |
@@ -19,7 +19,7 @@ These are the app's own public rules. They are not the formulas of Chess.com or 
 
 A game with N half-moves has N + 1 evaluated positions. The move history goes to the engine, so it knows about repetitions. A position that the rules have ended is not searched. A resignation, a lost clock or an agreed draw ends the game but not the position, so the engine's evaluation stays.
 
-A played move outside the listed lines is searched alone with the same budget. If it then scores higher than the best line, both moves are searched again together, 2 half-moves deeper and with twice the time, and that comparison counts. If the comparison fails, or a score is only an upper or lower bound, the move gets no label and the reason `UNSTABLE_SEARCH`. Reached depth, nodes and time are stored for each search. A search that stops at its time limit can give a slightly different result on another run.
+A played move outside the listed lines is searched alone, as deep as the listed lines really came and with the same time limit. If it then scores higher than the best line, both moves are searched again together, 2 half-moves deeper and with twice the time, and that comparison counts. If the best and the played move were not searched equally deep, for example because the time ran out between two lines, both are searched again together at the depth that both can reach. If the comparison fails, the depths still differ, or a score is only an upper or lower bound, the move gets no label and the reason `UNSTABLE_SEARCH`. Reached depth, nodes and time are stored for each search. A search that stops at its time limit can give a slightly different result on another run.
 
 ## Numbers
 

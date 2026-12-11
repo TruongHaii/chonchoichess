@@ -138,8 +138,10 @@ class Jobs:
         events = self._events.setdefault(run.id, [])
         self._events.move_to_end(run.id)
         events.append(dict(runId=run.id, gameId=run.game_id, seq=len(events) + 1, type=kind, payload=payload))
-        while len(self._events) > KEEP_EVENTS and next(iter(self._events)) != run.id:
-            self._events.popitem(last=False)
+        # Only finished reviews are forgotten. A client still counts the events of the others.
+        ended = [name for name, kept in self._events.items() if name != run.id and kept[-1]["type"] in DONE]
+        for name in ended[:max(0, len(self._events) - KEEP_EVENTS)]:
+            del self._events[name]
 
     def events(self, run_id: str, after: int) -> list[dict] | None:
         """None: nothing is kept for this run, so the client has to read its snapshot."""
