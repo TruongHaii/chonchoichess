@@ -22,7 +22,7 @@ class ServiceTest(Project):
         self.make()
         config = plistlib.loads(subprocess.check_output([sys.executable, 'automation/launch_agent.py', 'print'], cwd=self.root, env=self.env))
         self.assertEqual(config['ProgramArguments'], [str(self.root / 'lab'), 'service'])
-        self.assertEqual(set(config['EnvironmentVariables']), {'PATH'})
+        self.assertEqual(set(config['EnvironmentVariables']), {'PATH', 'LAB_SERVICE_RUN'})
         self.assertTrue(config['StandardErrorPath'].endswith('chess-lab/service.log'))
 
     def test_protected_folders_are_refused(self):
@@ -45,6 +45,37 @@ class ServiceTest(Project):
         self.assertIn('already loaded', result.stderr)
         self.assertEqual(log.read_text().split(), ['print'])
         self.assertFalse((home / 'Library/LaunchAgents').exists())
+
+    @unittest.skipUnless(sys.platform == 'darwin', 'launchd')
+    def test_failed_load_removes_only_its_own_file(self):
+        self.make()
+        home, log = self.root.parent / 'home', self.bin / 'launchctl-calls'
+        self.env.update(HOME=str(home), LAB_SERVICE_LABEL='local.chess-position-lab.test-stub')
+        # Nothing is loaded at the check, then another installer is faster and this bootstrap fails.
+        (self.bin / 'launchctl').write_text(f'#!/bin/sh\necho "$1" >> {log}\nexit 5\n')
+        (self.bin / 'launchctl').chmod(0o755)
+        result = self.agent('install')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(log.read_text().split(), ['print', 'bootstrap'])
+        self.assertEqual(list((home / 'Library/LaunchAgents').iterdir()), [])
+
+    @unittest.skipUnless(sys.platform == 'darwin', 'launchd')
+    def test_a_run_by_the_owner_does_not_prove_the_service(self):
+        self.make()
+        home = self.root.parent / 'home'
+        self.env.update(HOME=str(home), LAB_SERVICE_LABEL='local.chess-position-lab.test-stub', LAB_SERVICE_WAIT='3')
+        loaded = self.bin / 'loaded'
+        # Loading works, but only the owner's own command runs. The service never does.
+        (self.bin / 'launchctl').write_text(f'#!/bin/sh\ncase "$1" in print) test -f {loaded};; bootstrap) touch {loaded}; cd {self.root}; {sys.executable} automation/control.py service >/dev/null;; '
+                                            f'bootout) rm -f {loaded};; esac\n')
+        (self.bin / 'launchctl').chmod(0o755)
+        result = self.agent('install')
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn('did not run', result.stderr)
+        self.assertFalse(loaded.exists())
+        (self.bin / 'launchctl').write_text((self.bin / 'launchctl').read_text().replace(
+            f'{sys.executable} automation', f'LAB_SERVICE_RUN=$(plutil -extract EnvironmentVariables.LAB_SERVICE_RUN raw "$3") {sys.executable} automation'))
+        self.assertEqual(self.agent('install').returncode, 0)
 
     @unittest.skipUnless(sys.platform == 'darwin', 'launchd')
     def test_failed_uninstall_is_reported_and_keeps_the_file(self):

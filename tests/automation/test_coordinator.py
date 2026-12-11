@@ -126,7 +126,8 @@ class RecoverableFailureTest(Project):
                 self.lab('pause')
                 head = self.git('rev-parse', 'HEAD')
                 old = self.git('rev-parse', 'HEAD~1')
-                self.sql(f"INSERT INTO jobs(id,base,attempt,phase,candidate) VALUES('T1','{old}',1,'verified','{old}')")
+                dropped = self.git('commit-tree', '-p', old, '-m', 'never integrated', 'HEAD^{tree}')
+                self.sql(f"INSERT INTO jobs(id,base,attempt,phase,candidate) VALUES('T1','{old}',1,'verified','{dropped}')")
                 self.sql(f"INSERT INTO owed(task,base,revision,reviewer) VALUES('T1','{old}','{head}','nobody')")
                 if action == 'discard':
                     self.lab('discard', 'T1', say='DISCARD T1')
@@ -475,6 +476,19 @@ class CrashTest(Project):
         self.assertEqual(head, self.git('rev-parse', 'HEAD'))
         self.assertEqual(self.job()['phase'], 'done')
 
+    def test_commit_after_a_crash_between_merge_and_journal_keeps_the_candidate_and_its_review(self):
+        self.make(behave=AvailabilityTest.LIMITED % 'codex')
+        self.lab('start')
+        self.assertEqual(self.status()['cross_reviews_owed'], {'T1': 'codex'})
+        self.sql("UPDATE jobs SET phase='verified'")  # the crash came after the merge and before this record
+        (self.root / 'owner.txt').write_text('work of the owner')
+        self.commit('owner')
+        before = len(self.calls())
+        self.lab('start')
+        self.assertEqual(self.job()['phase'], 'done')
+        self.assertEqual(len(self.calls()), before)
+        self.assertEqual(self.status()['cross_reviews_owed'], {'T1': 'codex'})
+
     def test_moved_branch_restarts_the_task(self):
         self.make(behave='os.kill(os.getppid(), signal.SIGKILL); reply = ""')
         self.lab('start', ok=None)
@@ -570,6 +584,28 @@ class OperatorTest(Project):
         self.lab('start')
         self.assertEqual(len([c for c in self.calls() if 'implement' in c]), 1)
         self.assertIn('ONLY T2', self.prompt(0))
+
+    def test_older_completion_record_does_not_hide_a_reopened_task(self):
+        self.make()
+        self.lab('start')
+        record = self.root / 'docs/agent/completed.json'
+        record.write_text(json.dumps({'T1': {'commit': self.git('rev-parse', 'HEAD')}}))
+        self.commit('record T1')
+        head = self.git('rev-parse', 'HEAD')
+        self.sql(f"INSERT INTO owed(task,base,revision,reviewer) VALUES('T1','{self.git('rev-parse', 'HEAD~2')}','{self.git('rev-parse', 'HEAD~1')}','claude')")
+        self.behave("code = int('already integrated' not in prompt); reply = 'usage limit reached' if code else fail('late-defect')")
+        self.lab('start')
+        self.assertNotIn('T1', self.status()['completed'])
+        self.lab('discard', 'T1', say='DISCARD T1')
+        self.assertNotIn('T1', self.status()['completed'])
+        record.write_text(json.dumps({'T1': {'commit': head}}))  # still from before the rejection
+        self.commit('record T1 again')
+        self.assertNotIn('T1', self.status()['completed'])
+        (self.root / 'fix.txt').write_text('repaired by hand')
+        self.commit('repair')
+        record.write_text(json.dumps({'T1': {'commit': self.git('rev-parse', 'HEAD')}}))
+        self.commit('record the repair')
+        self.assertIn('T1', self.status()['completed'])
 
 
 class GateTest(Project):
@@ -731,6 +767,30 @@ class GateTest(Project):
         self.lab('approve', '0', say='APPROVE M0', ok=False)
         self.lab('approve', '0', say='APPROVE M0 WITHOUT CODEX REVIEW')
 
+    def test_verdict_reaches_the_reviewed_commit_when_the_branch_moves_first(self):
+        self.make(approve=False)
+        self.evidence(0, reviews=())
+        reviewed = self.git('rev-parse', 'HEAD')
+        (self.root / 'new.txt').write_text('other code')
+        self.commit('other code')
+        other = self.git('rev-parse', 'HEAD')
+        self.git('reset', '-q', '--hard', reviewed)
+        code = ("import sys; sys.path.insert(0, 'automation'); import control, evidence, worker\n"
+                "state = control.state_dir(); db = control.database(state)\n"
+                "answer = dict(verdict='FAIL', findings=['x']); worker.review = lambda *a, **k: answer\n"
+                "old = control.git('rev-parse', 'HEAD'); real = evidence.load\n"
+                "def load(*a, **k):\n"
+                "    found = real(*a, **k)\n"
+                f"    control.git('reset', '-q', '--hard', '{other}')\n"
+                "    return found\n"
+                "evidence.load = load\n"
+                "try: control.release_review(db, state, 0, 'codex')\n"
+                "except ValueError as error: print(error)\n"
+                "print(control.rejected(0, 'codex', old).exists(), control.rejected(0, 'codex').exists())")
+        result = subprocess.run([sys.executable, '-c', code], cwd=self.root, env=self.env, capture_output=True, text=True)
+        self.assertIn('moved', result.stdout, result.stderr)
+        self.assertEqual(result.stdout.split()[-2:], ['True', 'False'])
+
     def test_recorded_limits_hold_for_release_commands(self):
         self.make(approve=False, behave='reply = PASS')
         (self.root / 'lab').write_text('#!/bin/sh\n')
@@ -826,7 +886,7 @@ class GateTest(Project):
         self.env['HOME'] = str(home)
         (self.root / 'scripts').mkdir()
         (self.root / 'scripts/verify-milestone').write_text(
-            f'cat {home}/decoy && echo HOME-OPEN || echo HOME-CLOSED\ncat {self.root}/.git/chess-lab/queue.sqlite >/dev/null && echo STATE-OPEN || echo STATE-CLOSED\nexit 7\n')
+            f'cat {home}/decoy && echo HOME-OPEN || echo HOME-CLOSED\ncat {self.root}/.git/chess-lab/queue.sqlite >/dev/null && echo STATE-OPEN || echo STATE-CLOSED\necho "== 3 passed, 1 skipped in 2 s"\nexit 7\n')
         for name, text in {'apps/api/requirements.lock': '', 'apps/web/package.json': '{"name":"x","version":"1.0.0"}',
                            'apps/web/package-lock.json': '{"name":"x","version":"1.0.0","lockfileVersion":3,"packages":{"":{"name":"x","version":"1.0.0"}}}'}.items():
             (self.root / name).parent.mkdir(parents=True, exist_ok=True)
@@ -840,7 +900,8 @@ class GateTest(Project):
         # A killed run could leave a launchd job behind, so that test stays with the owner.
         self.assertIn('network 1 launchd 0', result.stdout)
         self.assertEqual((checks['milestone']['exit'], checks['tests']['exit']), (7, 0))
-        self.assertIn('HOME-CLOSED', checks['milestone']['output'])
+        # The script and what it prints are written by agents, and this file goes into Git.
+        self.assertEqual(checks['milestone']['output'], '3 passed, 1 skipped')
 
     @unittest.skipUnless(sys.platform == 'darwin', 'verification is sandboxed on macOS')
     def test_candidate_code_cannot_reach_coordinator_state(self):

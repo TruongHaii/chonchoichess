@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 import time
+import uuid
 
 import processes  # noqa: F401  (drops Git variables that point elsewhere)
 
@@ -28,7 +29,7 @@ def blocked(*paths):
     return [str(p) for p in paths for name in BLOCKED if Path(p).resolve().is_relative_to(home / name)]
 
 
-def configuration():
+def configuration(run=''):
     paths = [str(Path(sys.executable).parent)]
     for executable in ('codex', 'claude', 'node', 'git'):
         location = shutil.which(executable)
@@ -40,7 +41,7 @@ def configuration():
         'Label': LABEL,
         'ProgramArguments': [str(ROOT / 'lab'), 'service'],
         'WorkingDirectory': str(ROOT),
-        'EnvironmentVariables': {'PATH': ':'.join(dict.fromkeys(paths))},
+        'EnvironmentVariables': {'PATH': ':'.join(dict.fromkeys(paths)), 'LAB_SERVICE_RUN': run},
         'RunAtLoad': True,
         'StartInterval': 60,
         'ProcessType': 'Background',
@@ -50,9 +51,10 @@ def configuration():
     }
 
 
-def ticked():
+def served():
+    """The installation whose service ran last. A run by the owner does not change it."""
     result = subprocess.run([str(ROOT / 'lab'), 'status'], capture_output=True, text=True)
-    return json.loads(result.stdout)['ticked'] if not result.returncode else 0
+    return json.loads(result.stdout)['service'] if not result.returncode else ''
 
 
 def uninstall(path, domain):
@@ -93,18 +95,25 @@ def main():
     if not subprocess.run(['launchctl', 'print', f'{domain}/{LABEL}'], capture_output=True).returncode:
         # Checked before anything is written: the cleanup below must only ever remove what this run started.
         sys.exit(f'{LABEL} is already loaded from another file. Remove it first: launchctl bootout {domain}/{LABEL}')
-    before = ticked()
+    run = uuid.uuid4().hex  # only this installation's job knows it
     path.parent.mkdir(exist_ok=True, parents=True)
-    path.write_bytes(plistlib.dumps(configuration()))
+    try:
+        with path.open('xb') as file:  # two installers cannot both own the file
+            file.write(plistlib.dumps(configuration(run)))
+    except FileExistsError:
+        sys.exit('Already installed. Run uninstall first')
     result = subprocess.run(['launchctl', 'bootstrap', domain, str(path)], capture_output=True, text=True)
-    end = time.time() + 20
-    while not result.returncode and time.time() < end:
-        if ticked() > before:
+    if result.returncode:
+        path.unlink()  # nothing was loaded by this run, so a job with this label belongs to somebody else
+        sys.exit('launchd did not accept the service. ' + result.stderr.strip())
+    end = time.time() + int(os.environ.get('LAB_SERVICE_WAIT', 20))
+    while time.time() < end:
+        if served() == run:
             print('Installed', LABEL, 'and confirmed one service tick')
             return
         time.sleep(.5)
     uninstall(path, domain)
-    sys.exit('The service did not run, so it was removed. ' + (result.stderr.strip() or f'See {state() / "service.log"}'))
+    sys.exit(f'The service did not run, so it was removed. See {state() / "service.log"}')
 
 
 if __name__ == '__main__':
