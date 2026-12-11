@@ -6,7 +6,7 @@ import sys
 import tempfile
 import time
 
-from server import Server, processes
+from server import Server, alive
 
 PLAYER = os.environ.get("CHESS_LAB_SMOKE_PLAYER", "erik")  # a founder of Chess.com, with a public profile
 passed = 0
@@ -22,7 +22,7 @@ def ok(value, text: str):
 
 def gone(pids: list[int]) -> bool:
     for _ in range(50):
-        if not set(pids) & processes().keys():
+        if not any(map(alive, pids)):
             return True
         time.sleep(.1)
     return False

@@ -15,6 +15,19 @@ import urllib.request
 ROOT = Path(__file__).resolve().parents[2]
 
 
+def engines(parent: int) -> list[int]:
+    """Stockfish processes of one app. The sandbox of the gate allows pgrep, not ps."""
+    return [int(pid) for pid in subprocess.run(["pgrep", "-P", str(parent), "stockfish"], capture_output=True, text=True).stdout.split()]
+
+
+def alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+
+
 def processes() -> dict[int, tuple[int, int, str]]:
     """pid: (parent, resident KiB, command)"""
     rows = subprocess.run(["ps", "-axo", "pid=,ppid=,rss=,comm="], capture_output=True, text=True).stdout.splitlines()
@@ -60,7 +73,7 @@ class Server:
         raise RuntimeError("the review did not finish")
 
     def engines(self) -> list[int]:
-        return [pid for pid, (parent, _, name) in processes().items() if parent == self.process.pid and "stockfish" in name]
+        return engines(self.process.pid)
 
     def stop(self, sign=signal.SIGTERM) -> float:
         begin = time.time()

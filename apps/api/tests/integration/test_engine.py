@@ -161,8 +161,8 @@ def test_missing_engine_is_explained(config, provider, tmp_path):
 
 
 def children() -> set[str]:
-    rows = subprocess.run(["ps", "-o", "pid=,comm=", "-g", str(os.getpgrp())], capture_output=True, text=True).stdout.splitlines()
-    return {row.split()[0] for row in rows if "stockfish" in row}
+    """Engines started by this process. The sandbox of the milestone gate allows pgrep, not ps."""
+    return set(subprocess.run(["pgrep", "-P", str(os.getpid()), "stockfish"], capture_output=True, text=True).stdout.split())
 
 
 @real
