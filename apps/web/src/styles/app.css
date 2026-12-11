@@ -150,3 +150,10 @@ table { border-collapse: collapse; width: 100%; } .scores { table-layout: fixed;
   .board-row { grid-template-columns: 28px minmax(0, 1fr); gap: 5px; } .controls { gap: 4px; } .position { order: -1; flex-basis: 100%; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+.source-switch { display: flex; gap: .25rem; margin-bottom: 1rem; }
+.source-switch button { flex: 1; min-height: 40px; padding: .4rem .25rem; border: 1px solid var(--line); border-radius: .5rem; background: transparent; color: inherit; font-size: .9rem; }
+.source-switch button[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--surface); font-weight: 700; }
+.sidebar-day { display: grid; gap: .35rem; margin-bottom: .75rem; }
+.sidebar-day input { width: 100%; min-height: 40px; }
+.sidebar-day .link { justify-self: start; }

@@ -54,10 +54,19 @@ def import_player(body: s.ImportPlayer, request: Request) -> s.PlayerReply:
 
 
 @router.get("/players/{username}/games")
-def list_games(username: str, request: Request, cursor: str | None = None, limit: Limit = 30) -> s.GamePage:
+def list_games(username: str, request: Request, cursor: str | None = None, limit: Limit = 30,
+               start: Annotated[int | None, Query(ge=0, le=253402300799)] = None,
+               end: Annotated[int | None, Query(ge=0, le=253402300799)] = None) -> s.GamePage:
+    """Newest first. `start` and `end` (exclusive, UTC seconds) limit the list to one day of the user's calendar."""
+    if (start is None) != (end is None) or (start is not None and not 0 < end - start <= 26 * 3600):
+        raise AppError("INVALID_DATE_RANGE", 422, "Supply both bounds of one local calendar day")
+    if start is not None and not cursor:
+        games.cover(request.app.state.factory, request.app.state.chesscom, username, start, end)
     with request.app.state.factory() as session:
         player = games.player(session, username)
         rows = select(Game, PlayerGame).join(PlayerGame).where(PlayerGame.player_id == player.id)
+        if start is not None:
+            rows = rows.where(Game.end_time_utc >= start, Game.end_time_utc < end)
         found, more = games.page(session, rows, cursor, limit, Game.end_time_utc)
         review = games.review_status(session, [g.id for g, _ in found])
         return s.GamePage(items=[_card(g, review.get(g.id, "none"), link) for g, link in found], next_cursor=more, coverage=s.Coverage(**games.coverage(session, player)))

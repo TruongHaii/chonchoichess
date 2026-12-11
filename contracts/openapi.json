@@ -134,6 +134,7 @@
     "/api/v1/players/{username}/games": {
       "get": {
         "summary": "List Games",
+        "description": "Newest first. `start` and `end` (exclusive, UTC seconds) limit the list to one day of the user's calendar.",
         "operationId": "list_games_api_v1_players__username__games_get",
         "parameters": [
           {
@@ -171,6 +172,42 @@
               "minimum": 1,
               "default": 30,
               "title": "Limit"
+            }
+          },
+          {
+            "name": "start",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 253402300799,
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Start"
+            }
+          },
+          {
+            "name": "end",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 253402300799,
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "End"
             }
           }
         ],

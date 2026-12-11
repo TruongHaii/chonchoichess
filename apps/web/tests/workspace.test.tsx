@@ -1,4 +1,5 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { dayRange } from '@/features/history/History';
 import { describe, expect, it } from 'vitest';
 import type { GameCard, GamePage } from '@/api/client';
 import { en, vi as vietnamese } from '@/i18n/messages';
@@ -282,5 +283,95 @@ describe('shell', () => {
       expect(marks(en[key as keyof typeof en]), key).toEqual(marks(text));
     }
     expect(Object.keys(en).sort()).toEqual(Object.keys(vietnamese).sort());
+  });
+});
+
+describe('sidebar', () => {
+  it('switches the single sidebar and restores the selected player day', async () => {
+    serve({ 'GET /players/alpha/games': () => ({ body: page(['Beta']) }),
+      'GET /games/imported': () => ({ body: { items: [], nextCursor: null, coverage: null } }) });
+    const { user } = open('/players/alpha');
+    await screen.findByText('Beta');
+    fireEvent.change(screen.getByLabelText('Ngày xem lại'), { target: { value: '2026-12-10' } });
+    await user.click(screen.getByRole('button', { name: 'PGN đã nhập' }));
+    await screen.findByText('Chưa có ván nào được nhập.');
+    expect(screen.queryByText('Beta')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Lịch sử người chơi' }));
+    await screen.findByText('Beta');
+    expect(screen.getByLabelText('Ngày xem lại')).toHaveProperty('value', '2026-12-10');
+  });
+
+  it('opens a sidebar import in the PGN list, outside the player profile', async () => {
+    serve({ ...gameRoutes(), 'GET /players/alpha/games': () => ({ body: page(['PlayerListOpponent']) }),
+      'POST /games/import-pgn': () => ({ body: { id, created: true } }) });
+    const { user, place } = open('/players/alpha');
+    await screen.findByText('PlayerListOpponent');
+    expect(screen.queryByRole('button', { name: 'Nhập một ván PGN' })).toBeNull();
+    expect(screen.queryByRole('textbox', { name: 'USERNAME CHESS.COM' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'PGN đã nhập' }));
+    await user.click(await screen.findByRole('button', { name: 'Nhập một ván PGN' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Nội dung PGN' }), { target: { value: '1. e4 1-0' } });
+    await user.click(screen.getByRole('button', { name: 'Nhập ván' }));
+    await screen.findByRole('group', { name: /Bàn cờ/ });
+    expect(place()).toBe('/study?game=' + id + '&ply=0');
+    expect(screen.getByRole('button', { name: 'PGN đã nhập' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.queryByText('PlayerListOpponent')).toBeNull();
+  });
+
+  it('asks for one local day, also when the clocks change, and not for half a date', async () => {
+    const zone = process.env.TZ;
+    try {
+      process.env.TZ = 'Australia/Melbourne';
+      const hours = (day: string) => { const range = dayRange(day)!; return (range.end - range.start) / 3600; };
+      expect([hours('2026-04-05'), hours('2026-10-04'), hours('2028-02-29'), hours('2026-12-31')]).toEqual([25, 23, 24, 24]);
+      expect(dayRange('2026-12-10')!.start).toBe(Date.UTC(2026, 11, 9, 13) / 1000);
+    } finally {
+      if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone;
+    }
+    expect(['', '0002-12-10', '0202-12-10', 'x', '1969-12-31'].map(dayRange)).toEqual([undefined, undefined, undefined, undefined, undefined]);
+    const asked: (string | null)[] = [];
+    serve({ 'GET /players/alpha/games': (_, url) => { asked.push(url.searchParams.get('start')); return { body: page(url.searchParams.get('start') ? [] : ['Beta']) }; } });
+    const { user } = open('/players/alpha');
+    await screen.findByText('Beta');
+    fireEvent.change(screen.getByLabelText('Ngày xem lại'), { target: { value: '0002-12-10' } });
+    fireEvent.change(screen.getByLabelText('Ngày xem lại'), { target: { value: '2026-12-10' } });
+    await screen.findByText('Không có ván nào trong ngày này.');
+    expect(asked).toEqual([null, String(dayRange('2026-12-10')!.start)]);
+    await user.click(screen.getByRole('button', { name: 'Tất cả các ngày' }));
+    await screen.findByText('Beta');
+  });
+
+  it('says that a day could not be loaded, and never that it has no games', async () => {
+    serve({ 'GET /players/alpha/games': (_, url) => (url.searchParams.get('start') ? failure('OFFLINE', 503, {}, true) : { body: page(['Beta']) }) });
+    open('/players/alpha');
+    await screen.findByText('Beta');
+    fireEvent.change(screen.getByLabelText('Ngày xem lại'), { target: { value: '2026-12-10' } });
+    await screen.findByText(/Không kết nối được Chess.com/);
+    expect(screen.queryByText('Không có ván nào trong ngày này.')).toBeNull();
+  });
+
+  it('shows an imported game on a phone and not the list above it', async () => {
+    resize(375);
+    serve({ ...gameRoutes(), 'GET /players/alpha/games': () => ({ body: page(['Beta']) }), 'POST /games/import-pgn': () => ({ body: { id, created: true } }) });
+    const { user } = open('/players/alpha');
+    await user.click(await screen.findByRole('button', { name: 'Ẩn hoặc hiện lịch sử ván đấu' }));
+    await user.click(await screen.findByRole('button', { name: 'PGN đã nhập' }));
+    await user.click(await screen.findByRole('button', { name: 'Nhập một ván PGN' }));  // the list is still open after the switch
+    fireEvent.change(screen.getByRole('textbox', { name: 'Nội dung PGN' }), { target: { value: '1. e4 1-0' } });
+    await user.click(screen.getByRole('button', { name: 'Nhập ván' }));
+    await screen.findByRole('group', { name: /Bàn cờ/ });
+    expect(document.querySelector('dialog[open]')).toBeNull();
+  });
+
+  it('forgets the last player with the player and with the list of names', async () => {
+    serve({ 'GET /players/alpha/games': () => ({ body: page(['Beta']) }), 'DELETE /players/alpha': () => ({ body: { deleted: 1 } }), 'GET /games/imported': () => ({ body: { items: [], nextCursor: null, coverage: null } }) });
+    const { user, place } = open('/players/alpha');
+    await screen.findByText('Beta');
+    await waitFor(() => expect(localStorage.getItem('cpl.lastHistoryPlayer')).toBe('"alpha"'));
+    await user.click(screen.getByText('Dữ liệu trên máy này'));
+    await user.click(screen.getByRole('button', { name: /alpha/ }));
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Xóa' }));
+    await waitFor(() => expect(place()).toBe('/'));
+    expect(localStorage.getItem('cpl.lastHistoryPlayer')).toBe('""');
   });
 });

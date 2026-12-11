@@ -46,7 +46,7 @@ const name = encodeURIComponent;
 
 export const api = {
   importPlayer: (username: string) => call<PlayerReply>('POST', '/players/import', { username }),
-  games: (username: string, cursor?: string, signal?: AbortSignal) => call<GamePage>('GET', `/players/${name(username)}/games?limit=30${cursor ? `&cursor=${name(cursor)}` : ''}`, undefined, signal),
+  games: (username: string, cursor?: string, signal?: AbortSignal, range?: { start: number; end: number }) => call<GamePage>('GET', `/players/${name(username)}/games?limit=30${range ? `&start=${range.start}&end=${range.end}` : ''}${cursor ? `&cursor=${name(cursor)}` : ''}`, undefined, signal),
   sync: (username: string, older = 0) => call<Schemas['SyncReply']>('POST', `/players/${name(username)}/sync`, { older }),
   importPgn: (pgn: string) => call<Schemas['ImportedGame']>('POST', '/games/import-pgn', { pgn }),
   importedGames: (cursor?: string, signal?: AbortSignal) => call<GamePage>('GET', `/games/imported?limit=30${cursor ? `&cursor=${name(cursor)}` : ''}`, undefined, signal),

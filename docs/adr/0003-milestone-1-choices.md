@@ -6,7 +6,8 @@ Accepted on 2026-12-11 for `m1/integration`. The owner can change any of them at
 |---|---|
 | Move rows are written when a game is first opened. Every game is still fully checked on import | A month can have 1,000 games. Only a few are opened |
 | Tables and controls for tools, coach and training come with milestones 3 and 4 | Nothing on the screen pretends to work |
-| Filters by date, result, side and time class come with milestone 2 | Their queries belong to the calendar contract |
+| The history can show one day of the user's own calendar, and the list switches between a player and imported PGNs | Decision of the owner on 2026-12-11, ahead of milestone 2 |
+| The calendar, date ranges and filters by result, side and time class stay in milestone 2 | Their queries belong to the calendar contract |
 | Live events are kept in memory for the last 20 reviews. The result is always read from the database | A client that reconnects after a restart gets the final state |
 | One review runs at a time, with a short queue | Two engines would slow each other down and change results that depend on time |
 | A game with a word that is not a move, comment or result is refused | Skipping it silently would change the game |

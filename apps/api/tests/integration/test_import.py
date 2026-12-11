@@ -239,3 +239,67 @@ def test_a_game_opens_while_a_review_writes(client, provider, monkeypatch):
     reply = client.get(f"{API}/games/{card}?player=alpha")
     writers[0].join()
     assert reply.status_code == 200 and len(reply.json()["moves"]) == 6
+
+
+def test_review_day_syncs_older_archives_then_filters_before_pagination(client, provider):
+    start = calendar.timegm((2025, 1, 31, 17, 0, 0))
+    end = start + 86400
+    for month in range(3, 8):
+        provider.add(f"2025-{month:02}", provider_game(100 + month))
+    provider.add("2025-01", provider_game(1, end=start - 2), provider_game(2, end=start - 2))
+    provider.add("2025-02", provider_game(3, end=end - 4), provider_game(4, end=end - 4))
+    assert add(client).json()["coverage"]["hasOlder"]
+    provider.requests.clear()
+    query = f"?start={start}&end={end}&limit=1"
+    first = cards(client, query)
+    assert len(first["items"]) == 1 and first["nextCursor"]
+    second = cards(client, query + "&cursor=" + first["nextCursor"])
+    assert len(second["items"]) == 1 and second["nextCursor"] is None
+    assert first["items"][0]["id"] != second["items"][0]["id"]
+    assert {r.url.path.rsplit("/games/", 1)[1] for r in provider.requests} == {"2025/01", "2025/02"}
+    assert cards(client, "?start=5&end=3")["error"]["code"] == "INVALID_DATE_RANGE"
+
+
+def day(client, year, month, number):
+    start = calendar.timegm((year, month, number, 0, 0, 0))
+    return cards(client, f"?start={start}&end={start + 86400}")
+
+
+def test_a_day_of_the_running_month_is_brought_up_to_date(client, provider, monkeypatch):
+    clock = [calendar.timegm((2026, 1, 10, 12, 0, 0))]
+    monkeypatch.setattr("app.services.games.now", lambda: clock[0])
+    provider.add("2026-01", provider_game(1, end=clock[0] - 3600))
+    add(client)
+    provider.add("2026-01", provider_game(2, end=clock[0] + 600))  # later on the same day
+    clock[0] += 3600
+    assert len(day(client, 2026, 1, 10)["items"]) == 2
+    provider.requests.clear()
+    assert len(day(client, 2026, 1, 10)["items"]) == 2 and provider.requests == []  # not again right away
+    provider.add("2026-02", provider_game(3, end=calendar.timegm((2026, 2, 3, 9, 0, 0))))
+    clock[0] = calendar.timegm((2026, 2, 3, 12, 0, 0))
+    assert len(day(client, 2026, 2, 3)["items"]) == 1  # a month that the stored list does not have yet
+    provider.requests.clear()
+    assert day(client, 2026, 1, 20)["items"] == [] and len(provider.requests) == 1  # January went on after its download
+    provider.requests.clear()
+    assert day(client, 2026, 1, 20)["items"] == day(client, 2026, 5, 1)["items"] == [] and provider.requests == []  # complete, and the future
+
+
+def test_a_day_without_connection_shows_stored_games_and_never_a_false_zero(client, provider, monkeypatch):
+    clock = [calendar.timegm((2026, 1, 10, 12, 0, 0))]
+    monkeypatch.setattr("app.services.games.now", lambda: clock[0])
+    for month in range(6, 12):
+        provider.add(f"2025-{month:02}", provider_game(month, end=calendar.timegm((2025, month, 5, 0, 0, 0))))
+    provider.add("2026-01", provider_game(1, end=clock[0] - 3600))
+    add(client)
+    provider.offline = True
+    clock[0] += 3600
+    assert len(day(client, 2026, 1, 10)["items"]) == 1
+    assert day(client, 2025, 6, 5)["error"]["code"] == "OFFLINE"  # known month, never downloaded
+    clock[0] = calendar.timegm((2026, 2, 3, 12, 0, 0))
+    assert day(client, 2026, 2, 3)["error"]["code"] == "OFFLINE"  # nobody knows whether there is a February
+
+
+@pytest.mark.parametrize("query", ["start=5", "end=5", "start=5&end=5", "start=0&end=200000", "start=-5&end=5"])
+def test_only_one_day_can_be_asked_for(client, provider, query):
+    add(client)
+    assert client.get(f"{API}/players/alpha/games?{query}").status_code == 422

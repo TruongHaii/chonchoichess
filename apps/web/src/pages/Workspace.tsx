@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
-import { Link, useSearchParams } from 'react-router';
+import { Link, useLocation, useSearchParams } from 'react-router';
 import { api } from '@/api/client';
 import { useReview } from '@/api/useReview';
 import { Dialog, Failure, IconButton, Preferences, SITE } from '@/components/ui';
@@ -28,7 +28,8 @@ export function Workspace({ username }: { username: string | null }) {
   const [search, setSearch] = useSearchParams();
   const [collapsed, setCollapsed] = useStored('collapsed', false);
   const narrow = useNarrow(1100);
-  const [drawer, setDrawer] = useState(false);
+  const location = useLocation();
+  const [drawer, setDrawer] = useState(narrow && location.state?.sidebarOpen === true);  // a switch of the list keeps it open on a phone
   const gameId = search.get('game');
   const detail = useQuery({ queryKey: ['game', gameId, username], queryFn: ({ signal }) => api.game(gameId!, username ?? undefined, signal), enabled: !!gameId });
   const review = useReview(detail.data);

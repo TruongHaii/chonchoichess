@@ -4,7 +4,7 @@ import { Link, useNavigate } from 'react-router';
 import { api, ApiError } from '@/api/client';
 import { PgnDialog } from '@/components/PgnDialog';
 import { Failure, Preferences, SITE } from '@/components/ui';
-import { useSettings, useStored } from '@/i18n';
+import { store, useSettings, useStored } from '@/i18n';
 
 export function Entry() {
   const { t } = useSettings();
@@ -46,7 +46,7 @@ export function Entry() {
         {load.error && <Failure error={load.error} retry={load.error instanceof ApiError && load.error.retryable ? () => load.mutate(name) : undefined} />}
         {recent.length > 0 && (
           <section aria-label={t('entry.recent')} className="recent">
-            <div className="row"><h2>{t('entry.recent')}</h2><button type="button" className="link" onClick={() => setRecent([])}>{t('entry.clear')}</button></div>
+            <div className="row"><h2>{t('entry.recent')}</h2><button type="button" className="link" onClick={() => { setRecent([]); store('lastHistoryPlayer', ''); }}>{t('entry.clear')}</button></div>
             <div className="chips">{recent.map((other) => <button type="button" key={other} className="chip" disabled={load.isPending} onClick={() => { setName(other); load.mutate(other); }}>{other}</button>)}</div>
           </section>
         )}

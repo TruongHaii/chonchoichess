@@ -50,3 +50,9 @@ All checks passed. Codex answered FAIL. Claude's review did not run, because the
 3. The error of one game was shown for the next one, and its retry started the wrong game.
 4. The offline notice came back when the history was closed and opened again.
 5. A client that already had every event of a finished review was kept waiting. It gets an answer that ends the stream.
+
+## Added after round 3
+
+The owner accepted a sidebar change for milestone 1 on 2026-12-11: the list switches between a player and imported PGNs, and can show one day. A first version of it was found in this folder. Before it was committed, these points were fixed with tests: a day of a running month showed old results, a month that began after the import looked empty, half-typed years gave an error, the list covered a game that was just imported on a phone, and a deleted player was still remembered.
+
+The browser tests now choose a free port. Before, two runs at the same time could not start.
