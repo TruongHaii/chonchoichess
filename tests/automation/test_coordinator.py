@@ -543,9 +543,10 @@ class OperatorTest(Project):
     def test_killed_verification_leaves_no_folder_and_no_process(self):
         self.make(task(verify=['sh', 'scripts/check']), files={'scripts/check': 'pwd > "$TMPDIR/../place"; sleep 60'})
         process = self.popen('start')
-        record = self.root / '.git/chess-lab/box'
-        self.wait(lambda: record.exists() and (Path(record.read_text()) / 'place').exists())
-        box = Path(record.read_text())
+        records = self.root / '.git/chess-lab/boxes'
+        boxes = lambda: [Path(record.read_text()) for record in records.glob('*')]
+        self.wait(lambda: any((box / 'place').exists() for box in boxes()))
+        box = boxes()[0]
         self.addCleanup(shutil.rmtree, box, True)
         process.kill()
         process.wait()
@@ -555,7 +556,7 @@ class OperatorTest(Project):
         self.lab('pause')
         self.lab('setup')
         self.assertIsNotNone(lost.wait(5))
-        self.assertFalse(box.exists() or record.exists())
+        self.assertFalse(box.exists() or boxes())
 
     def test_second_coordinator_is_refused_clearly(self):
         self.make(behave='time.sleep(60)\n' + GOOD)
@@ -1005,6 +1006,17 @@ class EnvironmentTest(Project):
         self.lab('start')
         self.assertIn('T1', self.status()['completed'])
         self.assertFalse((other / '.git/chess-lab').exists())
+
+    def test_no_git_settings_file_of_the_owner_is_written(self):
+        self.make()
+        owners = self.root.parent / 'owner-settings'
+        owners.write_text('[user]\n\tname = Owner\n')
+        code = ('import sys; sys.path.insert(0, "tests/automation"); import support, subprocess, live_smoke, tempfile; '
+                'live_smoke.fixture(tempfile.mkdtemp(dir=sys.argv[1]))')
+        subprocess.run([sys.executable, '-c', code, str(self.root.parent)], cwd=self.root, env={**self.env, 'GIT_CONFIG': str(owners)}, check=True, capture_output=True)
+        self.env['GIT_CONFIG'] = str(owners)
+        self.lab('start')
+        self.assertEqual(owners.read_text(), '[user]\n\tname = Owner\n')
 
     def test_git_hooks_never_run(self):
         self.make()
