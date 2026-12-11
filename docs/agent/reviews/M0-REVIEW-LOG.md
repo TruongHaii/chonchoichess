@@ -31,6 +31,8 @@ The first review is in `M0-REVIEW.md`. Later rounds reviewed the whole coordinat
 | 18, Codex | `d77b2f7` | FAIL, 5 | Official. Crash between saving and recording a late rejection, loose marker match, test using the owner's folders, deleted or respelled manifest keeping its lock, unbounded integration failures |
 | 19 | `ec10fc2` | PASS | Official. Saw the recorded checks: 133 tests (2 opt-in skipped) and all four live checks passed |
 | 19, Codex | `ec10fc2` | FAIL, 4 | Official. No new approval after a repair of the approved last milestone, installer removing a job it did not start, Git template folder in fixtures, folder scan (accepted below) |
+| 20 | `94dd07f` | none | Official checks passed: 136 tests (2 opt-in skipped) and all four live checks. Claude reached its limit, so it gave no verdict |
+| 20, Codex | `94dd07f` | FAIL, 6 | Official. Open, listed below |
 
 ## Refuted
 
@@ -45,3 +47,14 @@ Round 8 suspected that sandboxed code could hard-link or clone a hidden file int
 `processes.marked` reads the command line and environment of this user's processes that started after the run did, and keeps only matching PIDs in memory (Codex round 14). Without it, a child that detaches between two samples keeps running. Nothing read is stored, printed or sent.
 
 `processes.kill_inside` asks `lsof` for the working directory of this user's processes that are younger than the disposable folder (Codex rounds 15 and 19). Which processes sit in a folder cannot be found without looking at their working directories. It covers macOS system binaries, whose environment `marked` cannot read. Only processes inside the disposable folder are stopped, and nothing read is stored, printed or sent.
+
+## Open after round 20
+
+On 2026-12-11 the owner allowed Milestone 1 to start without Codex's pass on Milestone 0. `./lab approve 0` stays closed until both reviews pass. These findings are fixed alongside Milestone 1, before the coordinator runs any product task:
+
+1. A release review reads HEAD twice, so a verdict can reach the marker of a commit checked out in between.
+2. A commit by the owner after a crash between merge and record makes an integrated candidate look dropped, with its owed review.
+3. A manual completion record hides a task that a late review reopened.
+4. The installer's cleanup can remove a job that another installer loaded after the check.
+5. The installer accepts any tick as proof that the service ran.
+6. The tail of a milestone script's output goes into evidence meant for Git.
