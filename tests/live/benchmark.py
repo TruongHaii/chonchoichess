@@ -11,10 +11,7 @@ import chess
 import chess.engine
 import chess.pgn
 
-from server import ROOT, Server, processes
-
-sys.path.insert(0, str(ROOT / "apps/api"))
-from app.settings import find_engine  # noqa: E402
+from server import Server, find_engine, processes
 
 
 def self_play(plies: int, seed: int = 0) -> str:

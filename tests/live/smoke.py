@@ -6,7 +6,8 @@ import sys
 import tempfile
 import time
 
-from server import Server, alive
+from server import Server
+from tests.engines import alive
 
 PLAYER = os.environ.get("CHESS_LAB_SMOKE_PLAYER", "erik")  # a founder of Chess.com, with a public profile
 passed = 0
@@ -18,6 +19,14 @@ def ok(value, text: str):
         sys.exit(f"FAILED: {text}")
     passed += 1
     print("ok  ", text)
+
+
+def working(app: Server) -> list[int]:
+    for _ in range(400):
+        if found := app.engines():
+            return found
+        time.sleep(.05)
+    sys.exit("FAILED: no engine started")
 
 
 def gone(pids: list[int]) -> bool:
@@ -60,10 +69,8 @@ with tempfile.TemporaryDirectory() as temp:
     ok(again["cacheHit"] and again["id"] == first["id"], "a second request uses the stored review")
 
     started = app.call("POST", f"/games/{game}/analyses", dict(preset="standard"))
-    while not app.engines():
-        time.sleep(.05)
+    engines = working(app)
     time.sleep(1)
-    engines = app.engines()
     seconds = app.stop()
     ok(gone(engines), f"stopped during a review in {seconds:.1f} s, no Stockfish left")
 
@@ -72,9 +79,7 @@ with tempfile.TemporaryDirectory() as temp:
     stopped = app.call("GET", f"/analyses/{started['id']}")
     ok(stopped["status"] in ("failed", "cancelled"), f"the interrupted review is marked: {stopped['status']} {stopped['errorCode'] or ''}")
     app.call("POST", f"/games/{game}/analyses", dict(preset="standard"))
-    while not app.engines():
-        time.sleep(.05)
-    engines = app.engines()
+    engines = working(app)
     app.stop(signal.SIGKILL)
     ok(gone(engines), "even a killed app leaves no Stockfish behind")
     app = Server(database)

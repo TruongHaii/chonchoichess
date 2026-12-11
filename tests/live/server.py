@@ -13,23 +13,13 @@ import urllib.error
 import urllib.request
 
 ROOT = Path(__file__).resolve().parents[2]
-
-
-def engines(parent: int) -> list[int]:
-    """Stockfish processes of one app. The sandbox of the gate allows pgrep, not ps."""
-    return [int(pid) for pid in subprocess.run(["pgrep", "-P", str(parent), "stockfish"], capture_output=True, text=True).stdout.split()]
-
-
-def alive(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)
-        return True
-    except ProcessLookupError:
-        return False
+sys.path.insert(0, str(ROOT / "apps/api"))
+from app.settings import find_engine  # noqa: E402
+from tests.engines import recorded, running  # noqa: E402
 
 
 def processes() -> dict[int, tuple[int, int, str]]:
-    """pid: (parent, resident KiB, command)"""
+    """pid: (parent, resident KiB, command). Not available in the sandbox of the gate."""
     rows = subprocess.run(["ps", "-axo", "pid=,ppid=,rss=,comm="], capture_output=True, text=True).stdout.splitlines()
     return {int(p): (int(parent), int(rss), name) for p, parent, rss, name in (row.split(None, 3) for row in rows)}
 
@@ -39,9 +29,10 @@ class Server:
         with socket.socket() as probe:
             probe.bind(("127.0.0.1", 0))
             self.port = probe.getsockname()[1]
+        engine, self.notes = recorded(find_engine(), database.parent)
         self.log = tempfile.TemporaryFile()  # a pipe that nobody reads fills up and stops the app
         self.process = subprocess.Popen([sys.executable, "-m", "app"], cwd=ROOT / "apps/api", stdout=self.log, stderr=subprocess.STDOUT,
-                                        env={**os.environ, "CHESS_LAB_DB": str(database), "CHESS_LAB_PORT": str(self.port), **env})
+                                        env={**os.environ, "CHESS_LAB_DB": str(database), "CHESS_LAB_PORT": str(self.port), "CHESS_LAB_ENGINE": engine, **env})
         atexit.register(self.process.kill)  # also when a check fails
         for _ in range(150):
             if self.process.poll() is not None:
@@ -73,7 +64,7 @@ class Server:
         raise RuntimeError("the review did not finish")
 
     def engines(self) -> list[int]:
-        return engines(self.process.pid)
+        return running(self.notes)
 
     def stop(self, sign=signal.SIGTERM) -> float:
         begin = time.time()

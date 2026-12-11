@@ -17,6 +17,7 @@ from app.db.models import AnalysisRun
 from app.main import create
 from app.settings import find_engine
 from tests.conftest import ORIGIN, ScriptedEngine
+from tests.engines import recorded, running, started
 from tests.fixtures import golden
 
 API = "/api/v1"
@@ -160,14 +161,10 @@ def test_missing_engine_is_explained(config, provider, tmp_path):
         assert (reply.status_code, reply.json()["error"]["code"]) == (503, "ENGINE_UNAVAILABLE")
 
 
-def children() -> set[str]:
-    """Engines started by this process. The sandbox of the milestone gate allows pgrep, not ps."""
-    return set(subprocess.run(["pgrep", "-P", str(os.getpid()), "stockfish"], capture_output=True, text=True).stdout.split())
-
-
 @real
-def test_stockfish_reviews_a_game(config, provider):
-    with TestClient(create(config, transport=httpx.MockTransport(provider)), base_url=ORIGIN) as client:
+def test_stockfish_reviews_a_game(config, provider, tmp_path):
+    engine, notes = recorded(config.engine, tmp_path)
+    with TestClient(create(dataclasses.replace(config, engine=engine), transport=httpx.MockTransport(provider)), base_url=ORIGIN) as client:
         assert "Stockfish" in client.get(f"{API}/health").json()["engine"]["version"]
         game = add(client, golden.CASTLING)
         run = begin(client, game, preset="quick").json()["id"]
@@ -186,7 +183,7 @@ def test_stockfish_reviews_a_game(config, provider):
                     copy.push_uci(uci)
         assert "Stockfish" in data["engine"]["name"] and len(data["engine"]["fingerprint"]) == 64
         assert begin(client, game, preset="quick").json()["cacheHit"] is True
-    assert children() == set()
+    assert started(notes) and not running(notes)
 
 
 @real
@@ -201,9 +198,11 @@ def test_stockfish_mates_and_signs():
 
 
 @real
-def test_stockfish_stops_on_cancel_and_after_a_crash():
-    engine = Engine(find_engine(), 1, 16)
+def test_stockfish_stops_on_cancel_and_after_a_crash(tmp_path):
+    command, notes = recorded(find_engine(), tmp_path)
+    engine = Engine(command, 1, 16)
     engine.start()
+    assert len(running(notes)) == 1
     begun, flag = time.monotonic(), threading.Event()
     threading.Timer(.5, flag.set).start()
     with pytest.raises(Cancelled):
@@ -216,7 +215,7 @@ def test_stockfish_stops_on_cancel_and_after_a_crash():
     engine.start()
     assert engine.search(chess.Board(), Budget(5, 5)).lines
     engine.close()
-    assert children() == set()
+    assert len(started(notes)) >= 2 and not running(notes)
 
 
 def test_hanging_engine_is_killed(tmp_path):
