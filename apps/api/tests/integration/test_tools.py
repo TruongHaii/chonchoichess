@@ -254,10 +254,12 @@ def test_the_registry_refuses_cycles_unknown_requirements_and_twins():
 def test_the_review_tools_are_installed_and_say_when_wdl_is_missing(config, provider, scripted, imported_factory=None):
     """The scripted engine of these tests reports no WDL, so expected points are unavailable and the others work."""
     with TestClient(create(config, transport=httpx.MockTransport(provider), make_engine=lambda: scripted), base_url=ORIGIN) as client:
-        ids = [t["id"] for t in client.get(f"{API}/tools").json()["tools"]]
+        ids = [t["id"] for t in client.get(f"{API}/tools").json()["tools"]][:6]
         assert ids == ["centipawn-loss", "win-chance", "accuracy", "candidate-lines", "critical-moments", "expected-points"]
         game = client.post(f"{API}/games/import-pgn", json=dict(pgn=golden.MATE)).json()["id"]
         client.app.state.jobs.wait(client.post(f"{API}/games/{game}/analyses", json={}).json()["id"])
         found = {tool: run(client, tool, gameId=game).json() for tool in ids}
         assert {tool: r["status"] for tool, r in found.items()} == dict.fromkeys(ids[:-1], "completed") | {"expected-points": "unavailable"}
         assert found["expected-points"]["errorCode"] == "NO_WDL"
+        board = {tool: run(client, tool, gameId=game).json()["status"] for tool in ("positional", "opening", "phase", "endgame")}
+        assert board == dict(positional="completed", opening="completed", phase="completed", endgame="unavailable")  # a mate in four reaches no endgame

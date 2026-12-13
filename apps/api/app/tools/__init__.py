@@ -1,9 +1,9 @@
 """The analysis tools of milestone 3. Only the tools listed here are installed."""
 from __future__ import annotations
 
-from . import metrics
+from . import features, metrics
 from .base import Tool
 
 
 def default_tools() -> list[Tool]:
-    return [tool() for tool in metrics.TOOLS]
+    return [tool() for tool in (*metrics.TOOLS, *features.TOOLS)]
