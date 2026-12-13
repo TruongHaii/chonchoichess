@@ -23,5 +23,16 @@
     }
   },
   "digest": "422027f13144f94d368a6a3821f8621ecc1a1db3f19afe7648beee5bb3e84025",
-  "reviews": {}
+  "reviews": {
+    "claude": {
+      "checks": "7c9a63a4e9e5397a0fb0980d222c668804615a523b0511df8bf12c2f9cb1582b",
+      "findings": [
+        "apps/api/app/tools/runner.py:222-224: `_history` builds `tactics[review_id]` from every completed `tactics` ToolRun of the player's games. It does not filter on `ToolRun.ply IS NULL`. The Tools tab starts move-scope runs (ToolsTab.tsx:22,69 sends `ply`), and a move-scope run holds only that one ply's events. Scenario: the owner runs tactics on a whole game, then opens one move in move scope. The newer single-ply run replaces the game result for that review (the loop is ordered by created_at), so `performance-trends` `_motifs` (history.py:105-117) counts only that move's motifs for the game. The player's played/missed motif counts on the trends card and the dashboard come out too low, and the result is still marked completed. This breaks the 7.6 rule that historical aggregates match the DB. The `found[\"tactics\"]` cache input (runner.py:144) has the same missing filter.",
+        "apps/api/app/tools/history.py:170-179 with runner.py:218-233: performance-trends calls games compatible when they share the scoring, accuracy and classifier versions. It ignores the review level. `_history` takes the newest review of each game whatever its preset, so Quick (depth 13, MultiPV 2), Standard (depth 18, MultiPV 3) and Deep (depth 24, MultiPV 5) reviews (pipeline.py:34) are averaged into one ACPL, accuracy and error-rate interval. Depth and MultiPV change the losses and labels; for example, the second-line gap behind Great/Miss needs MultiPV \u2265 2 at a common depth. Section 7.3 requires like-for-like comparison and 7.2 requires no mixing of incompatible runs. The rows in `data.games` do not show the preset, so the reader cannot see the mix. The only test (test_tool_history.py:54-57) uses `preset=\"standard\"` everywhere, so it cannot catch this.",
+        "apps/api/app/tools/history.py:203-211 and metrics.py:25-26/178, tactics.py:158-159, history.py:43-44: ADR 0005 ('Settings are checked before a run is stored') says out-of-range settings are refused with 422 TOOL_SETTINGS. Several tools skip this. `PerformanceTrends.validate` only calls `check_range`, which never checks `last`. `CriticalMoments`, `Tactics` and `TimeManagement` use a no-op validate even though they have numeric settings (`limit`/`threshold`, `threshold`, `pressureShare`/`pressureSeconds`/`important`). Scenario: POST /tools/performance-trends/runs with `settings: {last: -3}`, or /tools/critical-moments/runs with `{limit: -1}`. The slice `games[:-3]` / `moments[:-1]` quietly drops the oldest games or the smallest moment, and the run is stored and cached as `completed`. A non-numeric value (e.g. `{threshold: \"x\"}`) is stored and then fails as TOOL_FAILED instead of being refused at submit."
+      ],
+      "revision": "58b912e44a4693bd879ee80714534fe8083a9dbf",
+      "verdict": "FAIL"
+    }
+  }
 }
