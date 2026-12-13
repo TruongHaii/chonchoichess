@@ -18,6 +18,9 @@ export type RunEvent = Schemas['RunEvent'];
 export type Color = MoveRow['side'];
 export type Category = NonNullable<MoveReview['classification']>;
 export type Preset = Schemas['AnalysisRequest']['preset'];
+export type ToolCard = Schemas['ToolCard'];
+export type ToolRun = Schemas['ToolRunReply'];
+export type ToolRunRequest = Schemas['ToolRunRequest'];
 
 /** Every failure has the code of the server, or NETWORK when the server was not reached. */
 export class ApiError extends Error {
@@ -62,4 +65,9 @@ export const api = {
   savedMoves: (game: string, signal?: AbortSignal) => call<Schemas['SavedMoves']>('GET', `/saved-moves?gameId=${name(game)}`, undefined, signal),
   saveMove: (gameId: string, ply: number, note: string) => call<SavedMove>('POST', '/saved-moves', { gameId, ply, note }),
   removeSaved: (id: number) => call<Schemas['Deleted']>('DELETE', `/saved-moves/${id}`),
+  tools: (signal?: AbortSignal) => call<Schemas['ToolCatalog']>('GET', '/tools', undefined, signal),
+  runTool: (tool: string, body: ToolRunRequest) => call<ToolRun>('POST', `/tools/${name(tool)}/runs`, body),
+  toolRun: (id: string, signal?: AbortSignal) => call<ToolRun>('GET', `/tool-runs/${name(id)}`, undefined, signal),
+  cancelTool: (id: string) => call<ToolRun>('POST', `/tool-runs/${name(id)}/cancel`),
+  gameToolRuns: (game: string, signal?: AbortSignal) => call<Schemas['ToolRuns']>('GET', `/games/${name(game)}/tool-runs`, undefined, signal),
 };

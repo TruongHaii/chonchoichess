@@ -169,8 +169,8 @@ class CandidateLines(_Stored):
 
 
 class CriticalMoments(_Stored):
-    metadata = ToolMetadata(id="critical-moments", version="1", priority="P0", scope=("game",), settings=dict(limit=5, threshold=10.0),
-                            algorithm="Moves ranked by their drop in winning chance, with mate changes first. Moves within two half-moves of each other "
+    metadata = ToolMetadata(id="critical-moments", version="2", priority="P0", scope=("game",), settings=dict(limit=5, threshold=10.0),
+                            algorithm="Moves ranked by their drop in winning chance. A mate that appears or is lost always counts, whatever its drop. Moves within two half-moves of each other "
                                       "form one moment, so a mistake and its punishment are not counted twice. A missed chance is a big drop right after "
                                       "an opponent's mistake.")
 
@@ -193,7 +193,7 @@ class CriticalMoments(_Stored):
                                 mate=_mate(worst), kind="mate" if _mate(worst) else "missed-chance" if missed else "mistake", plies=[r["ply"] for r in group],
                                 missedPly=missed["ply"] if missed else None,
                                 before=_round(mover_chance(worst["positionBefore"], worst["side"])), after=_round(mover_chance(worst["positionAfter"], worst["side"]))))
-        moments.sort(key=lambda m: (m["mate"] is None, -(m["drop"] or 0)))
+        moments.sort(key=lambda m: -(m["drop"] or 0))  # a missed mate that stays winning is not worse than a lost game
         chosen = moments[:limit]
         return ToolResult(status="completed", coverage=self.coverage(context), warnings=self.warnings(context), evidence=self.evidence(context, [loss[m["ply"]] for m in chosen]),
                           metrics=(Metric(name="moments", value=len(moments), unit="count"),), data=dict(moments=chosen, threshold=threshold))

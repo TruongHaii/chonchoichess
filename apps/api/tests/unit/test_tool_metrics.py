@@ -83,7 +83,7 @@ def test_candidate_lines_include_the_played_move_also_outside_the_top_lines():
     assert run(metrics.CandidateLines).data["ranks"] == dict(white={"1": 2, "outside": 1}, black={"outside": 2})
 
 
-def test_critical_moments_group_neighbours_and_put_mates_first():
+def test_critical_moments_group_neighbours_and_count_every_mate_change():
     result = run(metrics.CriticalMoments)
     moments = result.data["moments"]
     assert len(moments) == 1 and moments[0]["ply"] == 4 and moments[0]["plies"] == [3, 4] and moments[0]["mate"] == "allowed-mate"
@@ -109,3 +109,11 @@ def test_expected_points_use_normalised_wdl_and_need_it():
     assert metrics._points([0, 0, 0], "white") is None and metrics._points([5, -1, 996], "white") is None
     none = run(metrics.ExpectedPoints, rows=tuple({**r, "positionBefore": {**r["positionBefore"], "wdl": None}} for r in ROWS))
     assert none.status == "unavailable" and none.reason == "NO_WDL"
+
+
+def test_a_missed_mate_that_stays_winning_ranks_below_a_lost_game():
+    rows = (row(1, "Qd1", "d8d1", ev(mate=3), ev(900), None, 2.5), row(2, "Kh8", "g8h8", ev(900), ev(900), 0, 0.0),
+            row(3, "a3", "a2a3", ev(900), ev(900), 0, 0.0), row(4, "a6", "a7a6", ev(900), ev(900), 0, 0.0),
+            row(5, "Bc4", "f1c4", ev(300), ev(-300), 600, 56.6))
+    moments = run(metrics.CriticalMoments, rows=rows).data["moments"]
+    assert [(m["ply"], m["mate"]) for m in moments] == [(5, None), (1, "lost-own-mate")]
