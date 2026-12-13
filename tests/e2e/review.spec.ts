@@ -295,7 +295,10 @@ test('the whole path works with the keyboard alone', async ({ page }) => {
 test('the AI guide explains a reviewed move, replays its line, keeps its answer and leads to practice', async ({ page }) => {
   await enter(page);
   await openGame(page, 'Duke_and_Count');
-  await analyze(page);
+  // An earlier test may have reviewed this game on the same server already; then its review opens at once.
+  // The button shows for a moment while a stored review loads, so wait for the review before deciding.
+  const stored = await page.getByRole('row', { name: /^Độ chính xác/ }).waitFor({ timeout: 5_000 }).then(() => true, () => false);
+  if (!stored) await analyze(page);
   await finished(page);
   await page.getByRole('tab', { name: 'Các nước' }).click();
   await page.locator('.moves tbody tr', { hasText: 'Nxb5' }).first().click();

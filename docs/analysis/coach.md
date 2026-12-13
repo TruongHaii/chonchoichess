@@ -15,7 +15,9 @@ during a game. Every concrete thing it says comes from stored records and is che
    searched by Stockfish (depth 16, 3 s each) *before* the model is asked, and enter the packet as `ply50:try1` with
    their line. Without Stockfish they are reported as not checked.
 3. **Model** (`provider.py`). A local Ollama server only: `http://127.0.0.1`, `localhost` or `[::1]`, no redirects, no
-   remote provider, no API key. The answer is forced into the JSON schema of section 8.4 (`format`), with
+   remote provider, no API key. The answer is forced into the JSON schema of section 8.4 (`format`), built for each
+   question so that only its own evidence ids and the lines of the selected position can be written, and a board arrow
+   names a record whose move the server draws. The packet explains from whose side its figures are. Also
    `think: false`, temperature 0.2, an output limit, a context limit and a time limit. A watcher closes the connection
    on cancel or timeout, also before the first word. Prompts and answers are never logged.
 4. **Validator** (`validate.py`). Problem codes:
@@ -28,8 +30,9 @@ during a game. Every concrete thing it says comes from stored records and is che
    | `UNKNOWN_LINE`, `LINE_MISMATCH`, `ILLEGAL_MOVE`, `WRONG_POSITION` | a recommendation that is not the first move of a verified line of this position |
    | `NUMBER_MISMATCH` | a number in a claim that the cited records do not hold (44.7 may be written 44,7 or 45) |
    | `UNSUPPORTED_MATE` | mate claimed where no record holds a mate |
-   | `WRONG_BEST`, `WRONG_SIDE`, `WRONG_RESULT` | "the best move is X", "White played X", "Black won" against the records |
-   | `ANNOTATION` | a board arrow that is not the move of its record |
+   | `WRONG_BEST`, `WRONG_SIDE`, `WRONG_RESULT` | "the best move is X", "X was the best", "White played X", "Black won" against the records |
+   | `WRONG_PIECE` | a move described with another piece, as "Nd5 (the rook…)" |
+   | `ANNOTATION` | a board arrow named by a record that holds no move |
    | `UNSAFE_CONTENT` | HTML, a link or code |
    | `WRONG_LANGUAGE` | Vietnamese asked, English given, or the reverse |
 
@@ -74,8 +77,9 @@ At most `CHESS_LAB_QUEUE` questions wait; one is answered at a time; each can be
 
 ## Choice of the default model
 
-Measured on the owner's Mac (Apple M3, 16 GB, other apps open) with `tests/live/coach.py`, which asks eleven questions
-of every kind in both languages on five real reviewed games. See `docs/analysis/coach-rubric.md` for the results.
+`qwen3.5:4b`, measured on the owner's Mac (Apple M3, 16 GB, other apps open) with `tests/live/coach.py`, which asks
+eleven questions of every kind in both languages on five real reviewed games, against `qwen3:4b` and `qwen3.5:9b`.
+Results, the rubric and the failures found: `docs/analysis/coach-rubric.md`.
 
 ## Privacy
 
