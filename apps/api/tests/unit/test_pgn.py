@@ -96,3 +96,16 @@ def test_two_result_tags_have_to_agree(head):
 def test_a_tag_inside_a_comment_is_no_header():
     text = '[Result "1-0"]\n\n1. e4 {an old note:\n[Result "0-1"]\n} e5 2. Nf3 1-0\n'
     assert pgn.parse(text).result == "1-0"
+
+
+def test_an_escape_line_does_not_end_the_header():
+    with pytest.raises(AppError) as error:
+        pgn.parse('% exported by a tool\n[Result "*"]\n[Result "1-0"]\n\n1. e4 e5 1-0\n')
+    assert error.value.code in ("PGN_RESULT_CONFLICT", "GAME_UNFINISHED")
+
+
+@pytest.mark.parametrize("move", ["e4z", "Nf3x", "e9", "Kxx"])
+def test_every_move_word_has_to_be_a_move(move):
+    with pytest.raises(AppError) as error:
+        pgn.parse(f'[Result "1-0"]\n\n1. {move} 1-0\n')
+    assert error.value.code == "PGN_INVALID"

@@ -101,7 +101,12 @@ class Jobs:
                     db.add(run)
             except IntegrityError:
                 with self._factory() as db:
-                    return db.scalar(same.where(AnalysisRun.status.in_(("queued", "running")))), False
+                    if db.get(Game, game.id) is None:  # deleted since it was read
+                        raise AppError("GAME_NOT_FOUND", 404, "This game is not stored here") from None
+                    active = db.scalar(same.where(AnalysisRun.status.in_(("queued", "running"))))
+                if active is None:
+                    raise
+                return active, False
             self._cancel[run.id] = threading.Event()
             self._emit(run, "queued", dict(total=run.total))
             self._wake.notify_all()

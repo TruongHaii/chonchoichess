@@ -417,3 +417,15 @@ def test_many_health_requests_start_one_engine_for_the_version(monkeypatch, conf
         gate.clear()
         assert len(starts) == 1 and len(answers) == 8
         assert probe() == answers[0] and len(starts) == 1  # a failure is not retried at once either
+
+
+def test_a_game_deleted_while_its_review_is_asked_for_is_reported(client, imported):
+    from app.db.models import Game
+    from app.errors import AppError
+    game = imported()
+    with client.app.state.factory() as db:
+        row = db.get(Game, game)
+    client.delete(f"{API}/games/{game}")
+    with pytest.raises(AppError) as error:
+        client.app.state.jobs.submit(row, "quick", False)
+    assert error.value.code == "GAME_NOT_FOUND"
