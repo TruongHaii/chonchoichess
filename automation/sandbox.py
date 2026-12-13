@@ -242,7 +242,7 @@ def read_plain(box, name, limit=5_000_000):
         return file.read().decode()
 
 
-def generate_lock(kind, tree, cache, hidden=(), registry=None):
+def generate_lock(kind, tree, cache, hidden, registry=None):
     """Resolve the declared dependencies. Agents declare them and never write lock files."""
     source, lock = LOCKS[kind]
     if not (tree / source).exists():
