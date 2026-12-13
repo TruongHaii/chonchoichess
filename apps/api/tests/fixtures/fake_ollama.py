@@ -10,6 +10,7 @@ import time
 class FakeOllama:
     def __init__(self, model: str = "test-model"):
         self.model, self.answers, self.requests, self.delay, self.stalled = model, [], [], 0.0, threading.Event()
+        self.padding = 0  # blank chunks after the answer, as a model stuck in its JSON grammar writes them
         owner = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -42,7 +43,12 @@ class FakeOllama:
                     for start in range(0, len(text), 40):
                         self.wfile.write((json.dumps(dict(message=dict(role="assistant", content=text[start:start + 40]), done=False)) + "\n").encode())
                         self.wfile.flush()
-                    self.wfile.write((json.dumps(dict(message=dict(role="assistant", content=""), done=True, done_reason="stop")) + "\n").encode())
+                    for _ in range(owner.padding):
+                        self.wfile.write((json.dumps(dict(message=dict(role="assistant", content="\n        "), done=False)) + "\n").encode())
+                        self.wfile.flush()
+                        time.sleep(0.002)
+                    reason = "length" if owner.padding else "stop"
+                    self.wfile.write((json.dumps(dict(message=dict(role="assistant", content=""), done=True, done_reason=reason)) + "\n").encode())
                 except (BrokenPipeError, ConnectionResetError):
                     pass
 

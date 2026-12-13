@@ -20,6 +20,21 @@ log = logging.getLogger("chess_lab.coach")
 LOCAL = {"127.0.0.1", "localhost", "::1"}
 
 
+STALL_CHARS = 200  # blank characters in a row that mean the model is stuck
+
+
+def _closed(text: str) -> str | None:
+    """The answer of a model that stalled after its last value: as written, or with its last brace added. Anything
+    else is not an answer. What it says is still checked like every answer."""
+    for candidate in (text, text + "}"):
+        try:
+            json.loads(candidate)
+            return candidate
+        except ValueError:
+            pass
+    return None
+
+
 class ProviderFailed(Exception):
     def __init__(self, code: str, detail: str = ""):
         super().__init__(code)
@@ -111,6 +126,7 @@ class Ollama:
             held.append(conn.sock)
             conn.request("POST", "/api/chat", json.dumps(body), {"Content-Type": "application/json"})
             reply = conn.getresponse()
+            blank, stalled = 0, False
             if reply.status != 200:
                 raise ProviderFailed("PROVIDER_ERROR", f"HTTP {reply.status}")
             while True:
@@ -120,7 +136,12 @@ class Ollama:
                 chunk = json.loads(line)
                 if chunk.get("error"):
                     raise ProviderFailed("PROVIDER_ERROR", str(chunk["error"])[:200])
-                parts.append((chunk.get("message") or {}).get("content", ""))
+                piece = (chunk.get("message") or {}).get("content", "")
+                parts.append(piece)
+                blank = blank + len(piece) if piece and not piece.strip() else 0 if piece else blank
+                if blank >= STALL_CHARS:  # stuck in its JSON grammar, writing blank space until the limit
+                    stalled = True
+                    break
                 if chunk.get("done"):
                     if chunk.get("done_reason") == "length":
                         raise ProviderFailed("TOO_LONG")
@@ -135,5 +156,10 @@ class Ollama:
             if why[0] == "cancelled":
                 raise ProviderCancelled
             raise ProviderFailed("TIMEOUT")
-        log.info("coach model answered in %.1fs (%d chars)", time.monotonic() - begin, sum(map(len, parts)))
-        return "".join(parts)
+        text = "".join(parts)
+        if stalled:
+            text = _closed(text.rstrip())
+            if text is None:
+                raise ProviderFailed("STALLED")
+        log.info("coach model answered in %.1fs (%d chars)", time.monotonic() - begin, len(text))
+        return text

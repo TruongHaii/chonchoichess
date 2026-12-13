@@ -72,7 +72,7 @@ class Draft(Strict):
 
 
 SCHEMA: dict = {  # given to the model as its output format; the same shape as Draft
-    "type": "object", "additionalProperties": False, "required": ["summary", "claims", "recommendations", "boardAnnotations", "uncertainties"],
+    "type": "object", "additionalProperties": False, "required": ["summary", "claims"],  # the rest may be left out, so a model can end
     "properties": {
         "summary": {"type": "string"},
         "claims": {"type": "array", "maxItems": 8, "items": {"type": "object", "additionalProperties": False, "required": ["text", "evidenceIds"],

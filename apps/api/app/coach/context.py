@@ -33,6 +33,14 @@ def number(ply: int, side: str, fullmove: int) -> str:
     return f"{fullmove}." if side == "white" else f"{fullmove}..."
 
 
+# A weakness's figure under a name that says what it is, so that 82.3 is read as an accuracy and not as a share of errors.
+WEAKNESS_FIGURE = {"phase": "accuracyPercent", "blunders": "blundersPerGame", "motif": "timesMissed", "clock": "errorsUnder30Seconds"}
+
+
+def weakness_fact(packet, index: int, w: dict) -> None:
+    packet.fact(f"plan:weakness{index}", kind=w["kind"], detail=w.get("detail"), **{WEAKNESS_FIGURE[w["kind"]]: w["value"]}, games=w["games"])
+
+
 NOTES = {  # how to read the records, sent with every packet
     "eval": "Engine evaluation from White's point of view: + is good for White, - for Black. M+3: White mates in 3.",
     "winChance": "winChance, winChanceBefore, winChanceAfter and winChanceLoss are percentages for the side that made the move of that record (its field side).",
@@ -251,6 +259,6 @@ def for_player(db: Session, player_id: int, language: str, level: str, minimum: 
     packet.fact("plan:phases", **{k: v for k, v in plan["phases"].items() if v is not None})
     packet.fact("plan:mistakes", perGame=plan["mistakes"]["perGame"], byPhase=plan["mistakes"]["byPhase"], categories=plan["mistakes"]["categories"])
     for i, w in enumerate(plan["weaknesses"], 1):
-        packet.fact(f"plan:weakness{i}", kind=w["kind"], value=w["value"], games=w["games"], detail=w.get("detail"))
+        weakness_fact(packet, i, w)
     packet.fact("plan:practice", items=plan["practice"]["items"], solved=plan["practice"]["solved"], attempts=plan["practice"]["attempts"])
     return packet

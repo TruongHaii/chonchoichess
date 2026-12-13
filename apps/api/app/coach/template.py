@@ -6,6 +6,8 @@ beyond the records it has.
 """
 from __future__ import annotations
 
+from .context import WEAKNESS_FIGURE
+
 CLASS = {
     "vi": {"brilliant": "nước xuất sắc", "great": "nước rất hay", "best": "nước tốt nhất", "excellent": "nước rất tốt", "good": "nước tốt",
            "book": "nước khai cuộc", "inaccuracy": "nước chưa chính xác", "mistake": "sai lầm", "miss": "bỏ lỡ cơ hội", "blunder": "sai lầm nghiêm trọng", "forced": "nước bắt buộc"},
@@ -136,6 +138,6 @@ def answer(packet, kind: str, question: str = "") -> dict:
         for k, f in packet.facts.items():
             if k.startswith("plan:weakness"):
                 detail = PHASE[lang].get(f.get("detail") or "", MOTIF[lang].get(f.get("detail") or "", f.get("detail") or ""))
-                claims.append(dict(text=WEAK[lang][f["kind"]].format(detail=detail, value=f["value"], games=f["games"]), evidenceIds=[k]))
+                claims.append(dict(text=WEAK[lang][f["kind"]].format(detail=detail, value=f[WEAKNESS_FIGURE[f["kind"]]], games=f["games"]), evidenceIds=[k]))
         unsure.append("Kế hoạch không hứa hẹn tăng hệ số." if vi else "The plan does not promise a rating gain.")
     return dict(summary=summary, claims=claims[:8], recommendations=recs[:3], boardAnnotations=marks[:6], uncertainties=unsure[:5])

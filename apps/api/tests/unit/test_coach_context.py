@@ -86,3 +86,11 @@ def test_a_player_packet_counts_reviewed_games_and_holds_back_below_five(client,
         packet = context.for_player(db, games.player(db, "alpha").id, "vi", "beginner")
     assert packet.facts["plan:sample"]["reviewedGames"] == 3 and packet.facts["plan:sample"]["enough"] is False
     assert not any(k.startswith("plan:weakness") for k in packet.facts)
+
+
+def test_a_weakness_names_what_its_figure_is(client, provider):
+    from app.coach.context import WEAKNESS_FIGURE
+    assert WEAKNESS_FIGURE == {"phase": "accuracyPercent", "blunders": "blundersPerGame", "motif": "timesMissed", "clock": "errorsUnder30Seconds"}
+    packet = context.Packet("player", "en", "beginner")
+    context.weakness_fact(packet, 1, dict(kind="phase", detail="middlegame", value=82.3, games=5))
+    assert packet.facts["plan:weakness1"] == dict(kind="phase", detail="middlegame", accuracyPercent=82.3, games=5)

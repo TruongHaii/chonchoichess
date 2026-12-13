@@ -68,7 +68,7 @@ class Settings:
     coach_url: str = field(default_factory=lambda: os.environ.get("CHESS_LAB_COACH_URL", "http://127.0.0.1:11434"))
     coach_model: str | None = field(default_factory=lambda: os.environ.get("CHESS_LAB_COACH_MODEL", DEFAULT_COACH_MODEL).strip() or None)
     coach_seconds: int = field(default_factory=lambda: _int("CHESS_LAB_COACH_SECONDS", 180, 10, 900))
-    coach_tokens: int = field(default_factory=lambda: _int("CHESS_LAB_COACH_TOKENS", 900, 100, 4000))
+    coach_tokens: int = field(default_factory=lambda: _int("CHESS_LAB_COACH_TOKENS", 1400, 100, 4000))
     coach_context: int = field(default_factory=lambda: _int("CHESS_LAB_COACH_CONTEXT", 8192, 2048, 32768))
 
 

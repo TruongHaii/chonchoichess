@@ -70,7 +70,7 @@ sh scripts/doctor                 # says whether the guide uses the model or tem
 | `CHESS_LAB_COACH_MODEL` | `qwen3.5:4b` (empty: templates only) | any installed Ollama model |
 | `CHESS_LAB_COACH_URL` | `http://127.0.0.1:11434` | this Mac only |
 | `CHESS_LAB_COACH_SECONDS` | 180 | 10–900 per model call |
-| `CHESS_LAB_COACH_TOKENS` | 900 | 100–4000 output tokens |
+| `CHESS_LAB_COACH_TOKENS` | 1400 | 100–4000 output tokens |
 | `CHESS_LAB_COACH_CONTEXT` | 8192 | 2048–32768 tokens |
 
 At most `CHESS_LAB_QUEUE` questions wait; one is answered at a time; each can be cancelled.

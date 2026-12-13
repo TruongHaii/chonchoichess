@@ -173,3 +173,26 @@ def test_a_question_without_its_selection_is_refused(client, provider, body, cod
     (game, run), = player(client, provider)
     reply = client.post(f"{API}/coach/questions", json=dict(body, gameId=None if body.get("kind") == "plan" else game) if "ply" in body or body["kind"] != "move" else body)
     assert reply.status_code == 422 and reply.json()["error"]["code"] == code
+
+
+@pytest.mark.parametrize("text, closed", [('{"summary": "Ngắn.", "claims": []', '{"summary": "Ngắn.", "claims": []}'), ('{"summary": "Ng', None)])
+def test_a_model_stuck_writing_blank_space_is_stopped_at_once(ollama, text, closed):
+    from app.coach.provider import Budget, ProviderFailed
+    ollama.answers.append(text)
+    ollama.padding = 3000  # six seconds of blank lines if nobody stops reading
+    begin = time.monotonic()
+    model = Ollama(ollama.url, ollama.model)
+    if closed:
+        assert model.complete("s", [dict(role="user", content="q")], {}, Budget(seconds=30, tokens=1400, context=8192), lambda: False) == closed
+    else:
+        with pytest.raises(ProviderFailed) as stuck:
+            model.complete("s", [dict(role="user", content="q")], {}, Budget(seconds=30, tokens=1400, context=8192), lambda: False)
+        assert stuck.value.code == "STALLED"
+    assert time.monotonic() - begin < 2
+
+
+def test_only_the_summary_and_the_claims_are_required_so_a_model_can_end_its_answer():
+    from app.coach import validate
+    assert validate.SCHEMA["required"] == ["summary", "claims"]
+    draft, problems = validate.Draft.model_validate(dict(summary="x", claims=[])), []
+    assert draft.recommendations == [] and draft.boardAnnotations == [] and draft.uncertainties == []
