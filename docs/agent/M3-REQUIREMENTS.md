@@ -22,6 +22,14 @@ in `STATUS.md`.
 | Playing style with sample sizes and intervals, unavailable below the minimum (owner addition) | `test_style.py`, `docs/analysis/style.md` |
 | Tools tab: method, cost, limits, replay of lines, stored runs side by side (7.1) | `lab.test.tsx`, `review.spec.ts` |
 | Player overview from stored tool results, with filters, sample sizes and what is missing (owner addition) | `dashboard.test.tsx`, `review.spec.ts` |
+| Review levels Quick, Standard and Deep (depth 24, five lines, 30 s a position); Deep needs a tick each time (owner addition) | `test_tools.py::test_a_deep_review_really_searches_deeper_and_wider`, `lab.test.tsx` |
+| Deep check: the critical moments searched again far deeper, beside the stored result, without changing the review (owner addition) | `test_tools.py::test_the_deep_check_searches_the_critical_moments_again_and_changes_no_review`, `lab.test.tsx` |
+| Tool sets: Deep, Multi-engine (LCZero, Syzygy), Human/coach (Maia); a set runs only its installed tools and names the missing ones (owner addition) | `lab.test.tsx` |
+| Positional features and tactic squares shown on the board, only on their own position (owner addition) | `test_tool_features.py::test_the_board_can_show_what_each_feature_counts`, `lab.test.tsx` |
+| Counterplay after a tactic: checks, captures with their value, undefended pieces, mate in one (owner addition) | `test_tool_tactics.py`, `lab.test.tsx` |
+| History range for every player tool: local days in the chosen time zone, end time, rating band; unrated games excluded by a band (owner addition) | `test_tool_history.py::test_one_history_range_for_every_player_tool`, `test_local_days_are_turned_into_moments_on_the_server`, `dashboard.test.tsx` |
+| Each tool card says the question it answers and an illustrative example marked as not the player's game (owner addition) | `lab.test.tsx` |
+| Read-only resource page: engine, settings with their variables, levels, queues, storage, optional parts (owner addition) | `test_tools.py::test_the_resource_panel_says_what_this_mac_gives_the_analysis`, `dashboard.test.tsx` |
 | No paid service in any P0 tool (7.6) | every P0 tool runs offline on stored reviews; `tests/live/tools.py` |
 
 ## Optional dependencies on the owner's Mac, 2026-12-13
