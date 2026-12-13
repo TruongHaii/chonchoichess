@@ -79,3 +79,17 @@ def test_endgame_conversion_uses_the_engine_estimate():
     drawn = run(features.Endgame, "Kd2 Kd7", fen=fen, review=dict(id="r", rows=rows), result="1/2-1/2")
     assert drawn.data["sides"]["white"]["done"] is False and drawn.data["sides"]["black"]["done"] is True and drawn.data["source"] == "engine-estimate"
     assert run(features.Endgame, "e4 e5", review=dict(id="r", rows=ROWS[:2])).reason == "NO_ENDGAME"
+
+
+def test_the_board_can_show_what_each_feature_counts():
+    board = chess.Board("4k3/8/8/3p4/4P3/2P5/P1P5/R3K2R w - - 0 1")
+    marks, counted = features.marks(board), features.features(board)
+    white = marks["white"]
+    assert (white["passed"], white["isolated"], white["doubled"], white["rooksOnOpenFiles"]) == (["a2"], ["a2", "c2", "c3", "e4"], ["c2", "c3"], ["h1"])
+    assert white["openFiles"] == sorted(f"{f}{r}" for f in "bfgh" for r in range(1, 9)) and white["semiOpenFiles"] == sorted(f"d{r}" for r in range(1, 9))
+    assert white["center"] == ["d4", "d5"] and marks["black"]["center"] == ["e4"]  # c3 attacks d4, e4 attacks d5, d5 attacks e4
+    for name in ("passed", "isolated", "rooksOnOpenFiles", "kingShield", "kingAttackers", "development"):
+        for side in ("white", "black"):
+            assert len(marks[side][name]) == counted[side][name], (side, name)
+    shown = run(features.Positional, "e4 e5 Nf3", ply=3)
+    assert shown.data["marks"]["white"]["development"] == ["f3"] and shown.data["marks"]["white"]["center"] == ["d4", "d5", "e5"]

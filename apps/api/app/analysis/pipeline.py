@@ -30,7 +30,8 @@ class Preset:
         return Budget(self.depth + 4, self.seconds * 3)
 
 
-PRESETS = {"quick": Preset("quick", 13, 2.0, 2), "standard": Preset("standard", 18, 10.0, 3)}
+# Deep is a whole-game opt-in. Its time is bounded by the job limit like every review; the deep-check tool re-searches only critical moments.
+PRESETS = {"quick": Preset("quick", 13, 2.0, 2), "standard": Preset("standard", 18, 10.0, 3), "deep": Preset("deep", 24, 30.0, 5)}
 
 
 def versions() -> dict:

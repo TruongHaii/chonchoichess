@@ -76,8 +76,8 @@ def _family(game: dict) -> str | None:
 
 
 class PlayingStyle:
-    metadata = ToolMetadata(id="playing-style", version="1", priority="P0", scope=("player",), needs_review=False, needs_games=True,
-                            settings=dict(timeClass="all", color="both", minGames=20, minReviewed=10, last=300),
+    metadata = ToolMetadata(id="playing-style", version="2", priority="P0", scope=("player",), needs_review=False, needs_games=True,
+                            settings=dict(timeClass="all", color="both", minGames=20, minReviewed=10, last=300, since=0, until=0, ratingFrom=0, ratingTo=0),
                             algorithm="style_v1: per game, checks, captures and pawn moves per own move, flank pawn moves (a, b, g, h files, moves "
                                       "6-30), material left en prise (a move after which the opponent can win two points: a sacrifice or an oversight), castling and its move, opposite "
                                       "castling, queens off the board and endgame reached, opening family. Means with 95 % intervals, shares with Wilson "
@@ -87,14 +87,15 @@ class PlayingStyle:
         return Availability(available=True)
 
     def validate(self, settings: dict) -> None:
-        if settings["timeClass"] not in ("all", "bullet", "blitz", "rapid", "daily") or settings["color"] not in ("both", "white", "black"):
-            raise ValueError("filter")
+        from .history import check_range
+        check_range(settings)
         if not 5 <= int(settings["minGames"]) <= 1000 or not 3 <= int(settings["minReviewed"]) <= 1000 or not 10 <= int(settings["last"]) <= 5000:
             raise ValueError("minimum")
 
     def run(self, request, context):
         s = context.settings
-        keep = lambda g: (s["timeClass"] == "all" or g["timeClass"] == s["timeClass"]) and (s["color"] == "both" or g["color"] == s["color"])
+        from .history import within
+        keep = lambda g: within(s, g)
         rows = []
         for game in [g for g in context.games if keep(g)][:int(s["last"])]:
             context.check()

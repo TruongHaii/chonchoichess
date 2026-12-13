@@ -30,6 +30,7 @@ class ToolMetadata(Typed):
     needs_review: bool = True            # a completed review of the game
     uses_review: bool = False            # reads a review when there is one, and works without
     needs_games: bool = False            # player tools: every stored game of the player with its moves
+    needs_engine: bool = False           # borrows a Stockfish process of its own while it runs
     algorithm: str
     cost: Cost = "instant"
     settings: dict[str, Any] = {}        # defaults, part of the cache key

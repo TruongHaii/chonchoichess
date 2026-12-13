@@ -65,3 +65,22 @@ def test_a_missed_fork_is_reported_with_its_proof():
     small = tool.run(Request(game_id="g"), Context(game=None, moves=(), review=dict(id="r", rows=({**rows[0], "lossWinPct": 2.0},), summary=dict(coverage=dict(total=1))),
                                                    results={}, settings=tool.metadata.settings))
     assert small.data["events"][0]["kind"] == "alternative" and small.data["missed"]["white"] == 0
+
+
+def test_counterplay_lists_what_the_opponent_can_answer():
+    board = chess.Board("4k3/8/4p3/3p4/8/8/8/3RK3 w - - 0 1")
+    assert tactics.counterplay(board, board.parse_san("Rxd5")) == dict(checks=[], captures=[dict(san="exd5", value=5)], undefended=["d5"], mateInOne=False)
+    board = chess.Board("r5k1/5ppp/8/8/8/8/5PPP/6K1 w - - 0 1")
+    found = tactics.counterplay(board, board.parse_san("Kh1"))
+    assert found["mateInOne"] and "Ra1#" in found["checks"] and found["captures"] == []
+    fork = chess.Board("r3k3/8/8/1N6/8/8/8/4K3 w - - 0 1")
+    assert tactics.counterplay(fork, fork.parse_san("Nc7+")) == dict(checks=[], captures=[], undefended=[], mateInOne=False)
+
+
+def test_each_tactic_carries_its_counterplay():
+    fen = "r3k3/8/8/1N6/8/8/8/4K3 w - - 0 1"
+    rows = (row(1, fen, "e1e2", "b5c7", ["b5c7", "e8d7", "c7a8"], ["e1e2"], 25.0),)
+    tool = tactics.Tactics()
+    result = tool.run(Request(game_id="g"), Context(game=None, moves=(), review=dict(id="r", rows=rows, summary=dict(coverage=dict(total=1))),
+                                                    results={}, settings=tool.metadata.settings))
+    assert all(set(e["counterplay"]) == {"checks", "captures", "undefended", "mateInOne"} for e in result.data["events"])

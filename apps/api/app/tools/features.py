@@ -63,6 +63,39 @@ def features(board: chess.Board) -> dict:
     return out
 
 
+def marks(board: chess.Board) -> dict:
+    """The squares behind each feature, per side, so the board can show what a number counts."""
+    names = lambda squares: sorted(chess.square_name(s) for s in squares)
+    out = {}
+    for color, side in ((chess.WHITE, "white"), (chess.BLACK, "black")):
+        pawns, theirs = board.pieces(chess.PAWN, color), board.pieces(chess.PAWN, not color)
+        file_of = chess.square_file
+        ahead = (lambda s, o: chess.square_rank(o) > chess.square_rank(s)) if color else (lambda s, o: chess.square_rank(o) < chess.square_rank(s))
+        home = (chess.B1, chess.G1, chess.C1, chess.F1) if color else (chess.B8, chess.G8, chess.C8, chess.F8)
+        own_files = {file_of(s) for s in pawns}
+        open_files = set(range(8)) - own_files - {file_of(s) for s in theirs}
+        king = board.king(color)
+        shield = []
+        if king is not None:
+            step = 1 if color else -1
+            shield = [chess.square(f, r) for f in range(max(0, file_of(king) - 1), min(7, file_of(king) + 1) + 1)
+                      for r in (chess.square_rank(king) + step, chess.square_rank(king) + 2 * step) if 0 <= r <= 7]
+        zone = (chess.SquareSet(chess.BB_KING_ATTACKS[king]) | chess.SquareSet.from_square(king)) if king is not None else []
+        out[side] = dict(
+            development=names(s for p in (chess.KNIGHT, chess.BISHOP) for s in board.pieces(p, color) if s not in home),
+            castled=names([king]) if king is not None and _castled(board, color, king) else [],
+            center=names(s for s in CENTER if board.attackers(color, s)),
+            doubled=names(s for s in pawns if sum(1 for o in pawns if file_of(o) == file_of(s)) > 1),
+            isolated=names(s for s in pawns if not any(file_of(o) in (file_of(s) - 1, file_of(s) + 1) for o in pawns)),
+            passed=names(s for s in pawns if not any(abs(file_of(o) - file_of(s)) <= 1 and ahead(s, o) for o in theirs)),
+            openFiles=names(chess.square(f, r) for f in open_files for r in range(8)),
+            semiOpenFiles=names(chess.square(f, r) for f in set(range(8)) - own_files - open_files for r in range(8)),
+            rooksOnOpenFiles=names(r for r in board.pieces(chess.ROOK, color) if file_of(r) not in own_files),
+            kingShield=names(s for s in shield if board.piece_at(s) == chess.Piece(chess.PAWN, color)),
+            kingAttackers=names({a for s in zone for a in board.attackers(not color, s)}))
+    return out
+
+
 def _castled(board: chess.Board, color: bool, king: int | None) -> bool:
     rank = 0 if color else 7
     rook = board.pieces(chess.ROOK, color)
@@ -103,8 +136,9 @@ class _Static:
 
 
 class Positional(_Static):
-    metadata = ToolMetadata(id="positional", version="1", priority="P0", scope=("move", "game"), needs_review=False,
-                            algorithm="Static features from the rules of chess, defined one by one. Heuristics, not the engine's evaluation.")
+    metadata = ToolMetadata(id="positional", version="2", priority="P0", scope=("move", "game"), needs_review=False,
+                            algorithm="Static features from the rules of chess, defined one by one, with the squares each one counts so the board "
+                                      "can show them. Heuristics, not the engine's evaluation.")
 
     def run(self, request, context):
         boards = _boards(context)
@@ -113,12 +147,12 @@ class Positional(_Static):
             side = context.moves[request.ply - 1]["side"]
             changed = {k: dict(before=before[side][k], after=after[side][k]) for k in before[side] if before[side][k] != after[side][k]}
             return ToolResult(status="completed", data=dict(ply=request.ply, side=side, before=before, after=after, changed=changed, definitions=DEFINITIONS,
-                                                            squares=dict(center=[chess.square_name(s) for s in CENTER])),
+                                                            squares=dict(center=[chess.square_name(s) for s in CENTER]), marks=marks(boards[request.ply])),
                               metrics=(Metric(name="material", value=after["material"], unit="pawns"), Metric(name="changed", value=len(changed), unit="count")),
                               evidence=(Evidence(ply=request.ply, feature=",".join(sorted(changed))),))
         labels = phase.phases(boards, book.lookup(boards))["labels"]
-        marks = {"start": 0, **{f"{name}End": max(i + 1 for i, label in enumerate(labels) if label == name) for name in phase.PHASES if name in labels}, "final": len(boards) - 1}
-        snapshots = {name: dict(ply=ply, **features(boards[ply])) for name, ply in marks.items()}
+        ends = {"start": 0, **{f"{name}End": max(i + 1 for i, label in enumerate(labels) if label == name) for name in phase.PHASES if name in labels}, "final": len(boards) - 1}
+        snapshots = {name: dict(ply=ply, marks=marks(boards[ply]), **features(boards[ply])) for name, ply in ends.items()}
         material = [dict(ply=i, value=features(b)["material"]) for i, b in enumerate(boards)]
         return ToolResult(status="completed", data=dict(snapshots=snapshots, material=material, definitions=DEFINITIONS),
                           metrics=tuple(Metric(name=f"passed.{side}", value=snapshots["final"][side]["passed"], unit="count") for side in SIDES))

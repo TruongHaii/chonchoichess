@@ -7,6 +7,7 @@ reused, so installing an engine or asking again tries again.
 from __future__ import annotations
 
 from collections.abc import Callable
+import dataclasses
 import hashlib
 import logging
 import threading
@@ -17,6 +18,7 @@ from pydantic import ValidationError
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session, sessionmaker
 
+from ..analysis.engine import Cancelled as EngineCancelled, EngineFailed
 from ..db.models import AnalysisRun, Game, Move, MoveAnalysis, Player, PlayerGame, ToolRun
 from ..errors import AppError
 from ..services import games
@@ -196,7 +198,7 @@ class ToolRuns:
                     moves[g.id], clocks[g.id] = [], []
         return tuple(dict(gameId=g.id, color=link.player_color, outcome=link.derived_outcome, endTime=g.end_time_utc, timeClass=g.time_class,
                           initialFen=g.initial_fen, moves=tuple(moves.get(g.id, ())), clocks=tuple(clocks.get(g.id, ())), timeControl=g.time_control,
-                          termination=g.termination) for g, link in found)
+                          termination=g.termination, ratings=dict(white=g.white_rating, black=g.black_rating)) for g, link in found)
 
     def _facts(self, row: ToolRun) -> dict:
         """All stored games of a player, so a tool can show how the reviewed ones were selected."""
@@ -252,6 +254,8 @@ class ToolRuns:
             context = self._context(row, results, flag)
             if tool.metadata.needs_review and row.game_id and context.review is None:
                 result = ToolResult(status="unavailable", reason="NO_REVIEW")
+            elif tool.metadata.needs_engine:
+                result = self._with_engine(tool, request, context)
             else:
                 result = tool.run(request, context)
                 if not isinstance(result, ToolResult):
@@ -268,6 +272,21 @@ class ToolRuns:
         finally:
             timer.cancel()
             self._flags.pop(run_id, None)
+
+    def _with_engine(self, tool, request: Request, context: Context) -> ToolResult:
+        """A Stockfish process of the tool's own, closed afterwards whatever happens. Reviews keep theirs."""
+        if self._engine is None:
+            return ToolResult(status="unavailable", reason="NO_ENGINE")
+        engine = self._engine()
+        try:
+            engine.start()
+            return tool.run(request, dataclasses.replace(context, engine=engine))
+        except EngineFailed:
+            raise AppError("ENGINE_FAILED", 503, "The engine stopped") from None
+        except EngineCancelled:
+            raise Cancelled from None
+        finally:
+            engine.close()
 
     def _need(self, tool_id: str, parent: ToolRun) -> ToolRun:
         """A required tool for the same selection, reused when it is stored."""

@@ -35,6 +35,38 @@ class EngineHealth(Model):
     reason: str | None
 
 
+class Setting(Model):
+    """One value of the resource panel, with the environment variable that changes it at the next start."""
+    name: str
+    value: int | float | str | bool | None
+    unit: str | None = None
+    env: str | None = None
+
+
+class PresetInfo(Model):
+    name: Literal["quick", "standard", "deep"]
+    depth: int
+    seconds: float
+    multipv: int
+
+
+class OptionalPart(Model):
+    name: Literal["lc0", "lc0Weights", "maia", "syzygy", "calibration"]
+    installed: bool
+    env: str
+
+
+class Resources(Model):
+    """What this Mac gives the analysis, read-only. Values change through the environment and a restart, within the server's caps."""
+    engine: EngineHealth
+    engine_path: str | None
+    settings: list[Setting]
+    presets: list[PresetInfo]
+    jobs: dict[str, int]
+    storage: dict[str, int]
+    optional: list[OptionalPart]
+
+
 class Health(Model):
     status: Literal["ok", "degraded"]
     version: str
@@ -379,7 +411,7 @@ class Analysis(Model):
 
 
 class AnalysisRequest(Model):
-    preset: Literal["quick", "standard"] = "standard"
+    preset: Literal["quick", "standard", "deep"] = "standard"
     force: bool = False
 
 
@@ -450,6 +482,7 @@ class ToolCard(Model):
     needs_review: bool
     uses_review: bool
     needs_games: bool
+    needs_engine: bool
     algorithm: str
     cost: Literal["instant", "engine", "heavy"]
     settings: dict[str, Any]

@@ -114,6 +114,27 @@ def _motifs(games: list[dict]) -> dict:
     return dict(games=len(covered), played=played, missed=missed)
 
 
+def within(s: dict, g: dict) -> bool:
+    """The history range of a player tool: time class, colour, end time and the player's own rating. Zero means no limit."""
+    mine = (g.get("ratings") or {}).get(g["color"])
+    end = g["endTime"] or 0
+    return ((s.get("timeClass", "all") == "all" or g["timeClass"] == s["timeClass"]) and (s.get("color", "both") == "both" or g["color"] == s["color"])
+            and end >= s.get("since", 0) and (not s.get("until") or end < s["until"])
+            and (not s.get("ratingFrom") or (mine or 0) >= s["ratingFrom"]) and (not s.get("ratingTo") or (mine or 10_000) <= s["ratingTo"]))
+
+
+def check_range(s: dict) -> None:
+    if s.get("timeClass", "all") not in ("all", "bullet", "blitz", "rapid", "daily") or s.get("color", "both") not in ("both", "white", "black"):
+        raise ValueError("filter")
+    for name, high in (("since", 2**40), ("until", 2**40), ("ratingFrom", 4000), ("ratingTo", 4000)):
+        if isinstance(s[name], bool) or not isinstance(s[name], int) or not 0 <= s[name] <= high:
+            raise ValueError(name)
+    if s["until"] and s["since"] >= s["until"]:
+        raise ValueError("until")
+    if s["ratingTo"] and s["ratingFrom"] > s["ratingTo"]:
+        raise ValueError("ratingTo")
+
+
 def _compatible(history: tuple[dict, ...]) -> tuple[list[dict], int, dict]:
     """Games whose reviews measure the same way. The largest group wins; the rest are counted, not mixed in."""
     groups: dict[tuple, list[dict]] = {}
@@ -138,8 +159,8 @@ def interval(values: list[float]) -> dict | None:
 
 
 class PerformanceTrends:
-    metadata = ToolMetadata(id="performance-trends", version="1", priority="P0", scope=("player",), needs_review=False,
-                            settings=dict(timeClass="all", since=0, last=0, ratingFrom=0, ratingTo=0),
+    metadata = ToolMetadata(id="performance-trends", version="2", priority="P0", scope=("player",), needs_review=False,
+                            settings=dict(timeClass="all", last=0, since=0, until=0, ratingFrom=0, ratingTo=0),
                             algorithm="The player's own side of every completely reviewed game, one review per game, newest first. Only reviews with the same "
                                       "scoring, accuracy and classifier versions are compared. Means come with a 95 % interval and the number of games. "
                                       "Motif counts come from tactics results already stored for those reviews; games without one are counted apart.")
@@ -148,14 +169,11 @@ class PerformanceTrends:
         return Availability(available=True)
 
     def validate(self, settings: dict) -> None:
-        if settings["timeClass"] not in ("all", "bullet", "blitz", "rapid", "daily"):
-            raise ValueError("timeClass")
+        check_range(settings)
 
     def run(self, request, context):
         s = context.settings
-        mine = lambda g: (g.get("ratings") or {}).get(g["color"])
-        band = lambda g: (not s["ratingFrom"] or (mine(g) or 0) >= s["ratingFrom"]) and (not s["ratingTo"] or (mine(g) or 10_000) <= s["ratingTo"])
-        games = [g for g in context.history if (s["timeClass"] == "all" or g["timeClass"] == s["timeClass"]) and (g["endTime"] or 0) >= s["since"] and band(g)]
+        games = [g for g in context.history if within(s, g)]
         if s["last"]:
             games = games[:int(s["last"])]
         games, excluded, versions = _compatible(tuple(games))
@@ -194,8 +212,8 @@ class PerformanceTrends:
 
 
 class TimeUse:
-    metadata = ToolMetadata(id="time-use", version="1", priority="P0", scope=("player",), needs_review=False, needs_games=True,
-                            settings=dict(timeClass="all", color="both", last=300, minGames=10),
+    metadata = ToolMetadata(id="time-use", version="2", priority="P0", scope=("player",), needs_review=False, needs_games=True,
+                            settings=dict(timeClass="all", color="both", last=300, minGames=10, since=0, until=0, ratingFrom=0, ratingTo=0),
                             algorithm="Over the player's stored games with clocks, own side only: think time per move (clock before + increment - clock "
                                       "after), share of own moves begun in time pressure (below 10 % of the base or 10 s), share of the base used by move "
                                       "10 and left at the end, and how often a loss came on time. Daily games have no clock and are left out.")
@@ -204,16 +222,14 @@ class TimeUse:
         return Availability(available=True)
 
     def validate(self, settings: dict) -> None:
-        if settings["timeClass"] not in ("all", "bullet", "blitz", "rapid", "daily") or settings["color"] not in ("both", "white", "black"):
-            raise ValueError("filter")
+        check_range(settings)
         if not 10 <= int(settings["last"]) <= 5000 or not 3 <= int(settings["minGames"]) <= 1000:
             raise ValueError("minimum")
 
     def run(self, request, context):
         from .style import wilson
         s = context.settings
-        keep = lambda g: (s["timeClass"] == "all" or g["timeClass"] == s["timeClass"]) and (s["color"] == "both" or g["color"] == s["color"])
-        chosen = [g for g in context.games if keep(g)][:int(s["last"])]
+        chosen = [g for g in context.games if within(s, g)][:int(s["last"])]
         rows, skipped = [], dict(noClock=0, noControl=0)
         for game in chosen:
             tc = control(game.get("timeControl"))

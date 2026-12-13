@@ -63,6 +63,65 @@
         }
       }
     },
+    "/api/v1/resources": {
+      "get": {
+        "summary": "Resources",
+        "description": "The engine, its budgets, the queues, the disk and the optional parts, for the resource panel.",
+        "operationId": "resources_api_v1_resources_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Resources"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorReply"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorReply"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorReply"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorReply"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/players/import": {
       "post": {
         "summary": "Import Player",
@@ -2521,7 +2580,8 @@
             "type": "string",
             "enum": [
               "quick",
-              "standard"
+              "standard",
+              "deep"
             ],
             "title": "Preset",
             "default": "standard"
@@ -3871,6 +3931,37 @@
         ],
         "title": "Opening"
       },
+      "OptionalPart": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "enum": [
+              "lc0",
+              "lc0Weights",
+              "maia",
+              "syzygy",
+              "calibration"
+            ],
+            "title": "Name"
+          },
+          "installed": {
+            "type": "boolean",
+            "title": "Installed"
+          },
+          "env": {
+            "type": "string",
+            "title": "Env"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "installed",
+          "env"
+        ],
+        "title": "OptionalPart"
+      },
       "Performance": {
         "properties": {
           "available": {
@@ -4162,6 +4253,106 @@
           "offline"
         ],
         "title": "PlayerReply"
+      },
+      "PresetInfo": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "enum": [
+              "quick",
+              "standard",
+              "deep"
+            ],
+            "title": "Name"
+          },
+          "depth": {
+            "type": "integer",
+            "title": "Depth"
+          },
+          "seconds": {
+            "type": "number",
+            "title": "Seconds"
+          },
+          "multipv": {
+            "type": "integer",
+            "title": "Multipv"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "depth",
+          "seconds",
+          "multipv"
+        ],
+        "title": "PresetInfo"
+      },
+      "Resources": {
+        "properties": {
+          "engine": {
+            "$ref": "#/components/schemas/EngineHealth"
+          },
+          "enginePath": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enginepath"
+          },
+          "settings": {
+            "items": {
+              "$ref": "#/components/schemas/Setting"
+            },
+            "type": "array",
+            "title": "Settings"
+          },
+          "presets": {
+            "items": {
+              "$ref": "#/components/schemas/PresetInfo"
+            },
+            "type": "array",
+            "title": "Presets"
+          },
+          "jobs": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Jobs"
+          },
+          "storage": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Storage"
+          },
+          "optional": {
+            "items": {
+              "$ref": "#/components/schemas/OptionalPart"
+            },
+            "type": "array",
+            "title": "Optional"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "engine",
+          "enginePath",
+          "settings",
+          "presets",
+          "jobs",
+          "storage",
+          "optional"
+        ],
+        "title": "Resources",
+        "description": "What this Mac gives the analysis, read-only. Values change through the environment and a restart, within the server's caps."
       },
       "RootMove": {
         "properties": {
@@ -4466,6 +4657,64 @@
         ],
         "title": "SavedMoves"
       },
+      "Setting": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit"
+          },
+          "env": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Env"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "value"
+        ],
+        "title": "Setting",
+        "description": "One value of the resource panel, with the environment variable that changes it at the next start."
+      },
       "Side": {
         "properties": {
           "name": {
@@ -4722,6 +4971,10 @@
             "type": "boolean",
             "title": "Needsgames"
           },
+          "needsEngine": {
+            "type": "boolean",
+            "title": "Needsengine"
+          },
           "algorithm": {
             "type": "string",
             "title": "Algorithm"
@@ -4778,6 +5031,7 @@
           "needsReview",
           "usesReview",
           "needsGames",
+          "needsEngine",
           "algorithm",
           "cost",
           "settings",

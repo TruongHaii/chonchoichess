@@ -69,6 +69,7 @@ def create(config: Settings | None = None, *, transport=None, make_engine=None, 
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
+        app.state.config = config
         app.state.database = database.connect(config.database)
         database.migrate(app.state.database)
         app.state.factory = database.sessions(app.state.database)
@@ -77,7 +78,8 @@ def create(config: Settings | None = None, *, transport=None, make_engine=None, 
         app.state.jobs = Jobs(app.state.factory, config, make_engine)
         app.state.engine_version = (lambda: ("scripted", None)) if make_engine else engine_probe(config)
         runtime = lambda: dict(engine=app.state.engine_version()[0], settings=config)
-        app.state.tools = ToolRuns(app.state.factory, Registry(default_tools() if tools is None else tools), runtime, config.job_seconds)
+        lend = make_engine or (lambda: Engine(config.engine, config.threads, config.hash_mb))  # for tools that search themselves
+        app.state.tools = ToolRuns(app.state.factory, Registry(default_tools() if tools is None else tools), runtime, config.job_seconds, lend)
         app.state.jobs.start()
         app.state.tools.start()
         try:

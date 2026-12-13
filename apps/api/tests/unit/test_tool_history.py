@@ -104,3 +104,21 @@ def test_trends_filter_by_the_players_rating_and_count_stored_motifs():
     assert result.coverage["games"] == 4  # 1300, 1400, 1500 and 1600
     every = trends(games)
     assert every.data["motifs"] == dict(games=1, played=dict(pin=1), missed=dict(fork=1))
+
+
+def test_one_history_range_for_every_player_tool():
+    from app.tools import history, style
+    base = dict(timeClass="all", color="both", since=0, until=0, ratingFrom=0, ratingTo=0)
+    game = lambda end, rating, color="white", tc="blitz": dict(endTime=end, color=color, timeClass=tc, ratings=dict(white=rating, black=1500))
+    assert history.within(base, game(100, None))
+    assert [history.within(base | dict(since=100, until=200), game(t, 1500)) for t in (99, 100, 199, 200)] == [False, True, True, False]
+    assert [history.within(base | dict(ratingFrom=1400, ratingTo=1600), game(1, r)) for r in (1399, 1400, 1600, 1601, None)] == [False, True, True, False, False]
+    assert not history.within(base | dict(ratingTo=1600), game(1, None))  # an unrated game is not known to be in any band
+    assert not history.within(base | dict(color="black"), game(1, 1500)) and not history.within(base | dict(timeClass="rapid"), game(1, 1500))
+    for tool in (history.PerformanceTrends(), history.TimeUse(), style.PlayingStyle()):
+        settings = tool.metadata.settings
+        assert {"since", "until", "ratingFrom", "ratingTo"} <= set(settings), tool.metadata.id
+        tool.validate(settings)
+        for wrong in (dict(since=200, until=100), dict(ratingFrom=1600, ratingTo=1400), dict(ratingTo=5000), dict(since=-1), dict(since=1.5), dict(until=True)):
+            with pytest.raises(ValueError):
+                tool.validate(settings | wrong)

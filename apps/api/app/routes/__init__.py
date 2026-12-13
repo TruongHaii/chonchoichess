@@ -7,12 +7,13 @@ from typing import Annotated
 
 from fastapi import APIRouter, Header, Query, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
-from sqlalchemy import delete, select, text
+from sqlalchemy import delete, func, select, text
 from sqlalchemy.exc import SQLAlchemyError
 
 from .. import db as database
 from .. import schemas as s
-from ..db.models import AnalysisRun, Game, PlayerGame, SavedMove
+from ..analysis import performance, pipeline
+from ..db.models import AnalysisRun, Game, PlayerGame, SavedMove, ToolRun
 from ..errors import AppError
 from ..services import games, history, jobs, pgn
 from ..settings import VERSION
@@ -34,6 +35,31 @@ def health(request: Request) -> s.Health:
     version, reason = state.engine_version()
     return s.Health(status="ok" if healthy and version else "degraded", version=VERSION, database="ok" if healthy else "error", migration=migration,
                     engine=s.EngineHealth(available=version is not None, version=version, reason=reason))
+
+
+@router.get("/resources")
+def resources(request: Request) -> s.Resources:
+    """The engine, its budgets, the queues, the disk and the optional parts, for the resource panel."""
+    state, config = request.app.state, request.app.state.config
+    version, reason = state.engine_version()
+    with state.factory() as session:
+        count = lambda model, *where: session.scalar(select(func.count()).select_from(model).where(*where))
+        jobs = dict(reviewsQueued=count(AnalysisRun, AnalysisRun.status == "queued"), reviewsRunning=count(AnalysisRun, AnalysisRun.status == "running"),
+                    toolsQueued=count(ToolRun, ToolRun.status == "queued"), toolsRunning=count(ToolRun, ToolRun.status == "running"))
+        storage = dict(games=count(Game), reviews=count(AnalysisRun), toolRuns=count(ToolRun))
+    files = [config.database, config.database.with_name(config.database.name + "-wal")]
+    storage["databaseBytes"] = sum(f.stat().st_size for f in files if f.exists())
+    settings = [s.Setting(name="threads", value=config.threads, env="CHESS_LAB_THREADS"), s.Setting(name="hash", value=config.hash_mb, unit="MB", env="CHESS_LAB_HASH_MB"),
+                s.Setting(name="jobSeconds", value=config.job_seconds, unit="s", env="CHESS_LAB_JOB_SECONDS"), s.Setting(name="queue", value=config.queue, env="CHESS_LAB_QUEUE"),
+                s.Setting(name="maxPlies", value=config.max_plies, env="CHESS_LAB_MAX_PLIES")]
+    optional = [s.OptionalPart(name="lc0", installed=bool(config.lc0), env="CHESS_LAB_LC0"),
+                s.OptionalPart(name="lc0Weights", installed=bool(config.lc0_weights and config.lc0_weights.exists()), env="CHESS_LAB_LC0_WEIGHTS"),
+                s.OptionalPart(name="maia", installed=bool(config.maia and config.maia.exists()), env="CHESS_LAB_MAIA"),
+                s.OptionalPart(name="syzygy", installed=any(p.is_dir() for p in config.syzygy), env="CHESS_LAB_SYZYGY"),
+                s.OptionalPart(name="calibration", installed=performance.installed() is not None, env="CHESS_LAB_CALIBRATION")]
+    return s.Resources(engine=s.EngineHealth(available=version is not None, version=version, reason=reason), engine_path=config.engine, settings=settings,
+                       presets=[s.PresetInfo(name=p.name, depth=p.depth, seconds=p.seconds, multipv=p.multipv) for p in pipeline.PRESETS.values()],
+                       jobs=jobs, storage=storage, optional=optional)
 
 
 def _player(row) -> s.Player:

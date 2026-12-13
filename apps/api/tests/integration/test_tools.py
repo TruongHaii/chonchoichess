@@ -284,3 +284,63 @@ def test_one_new_tool_joins_the_installed_ones_without_changing_them(config, pro
         client.app.state.jobs.wait(client.post(f"{API}/games/{game}/analyses", json={}).json()["id"])
         assert run(client, "counter", gameId=game).json()["result"]["metrics"][0]["value"] == 7
         assert run(client, "critical-moments", gameId=game).json()["status"] == "completed"
+
+
+def done(client, reply) -> dict:
+    found = reply.json()
+    for _ in range(200):
+        if found["status"] not in ("queued", "running"):
+            return found
+        time.sleep(.05)
+        found = client.get(f"{API}/tool-runs/{found['id']}").json()
+    raise AssertionError("the tool did not finish")
+
+
+def test_a_deep_review_really_searches_deeper_and_wider(config, provider, scripted):
+    with TestClient(create(config, transport=httpx.MockTransport(provider), make_engine=lambda: scripted), base_url=ORIGIN) as client:
+        game = client.post(f"{API}/games/import-pgn", json=dict(pgn=golden.MATE)).json()["id"]
+        begun = client.post(f"{API}/games/{game}/analyses", json=dict(preset="deep")).json()
+        client.app.state.jobs.wait(begun["id"])
+        review = client.get(f"{API}/analyses/{begun['id']}").json()
+        assert review["status"] == "completed" and review["preset"] == "deep"
+        wide = {(c[1].depth, c[1].seconds, c[2]) for c in scripted.calls if c[3] is None}
+        assert (24, 30.0, 5) in wide and wide <= {(24, 30.0, 5), (28, 90.0, 5)}  # the second is the review's usual closer look at a doubtful move
+
+
+def test_the_deep_check_searches_the_critical_moments_again_and_changes_no_review(config, provider, scripted):
+    from app.analysis.engine import Budget
+    with TestClient(create(config, transport=httpx.MockTransport(provider), make_engine=lambda: scripted), base_url=ORIGIN) as client:
+        card = next(t for t in client.get(f"{API}/tools").json()["tools"] if t["id"] == "deep-check")
+        assert (card["priority"], card["cost"], card["needsEngine"], card["available"]) == ("P0", "engine", True, True)
+        game = client.post(f"{API}/games/import-pgn", json=dict(pgn=golden.MATE)).json()["id"]
+        begun = client.post(f"{API}/games/{game}/analyses", json={}).json()
+        client.app.state.jobs.wait(begun["id"])
+        stored = client.get(f"{API}/analyses/{begun['id']}").json()
+        moments = run(client, "critical-moments", gameId=game).json()["result"]["data"]["moments"]
+        assert moments
+        scripted.calls.clear()
+        found = done(client, run(client, "deep-check", gameId=game, settings=dict(limit=2, depth=26, seconds=5)))
+        assert found["status"] == "completed", found
+        checked = found["result"]["data"]["moments"]
+        assert [m["ply"] for m in checked] == [m["ply"] for m in moments[:2]]
+        assert all(m["deep"]["depth"] == 26 and m["stored"]["depth"] == 8 and m["deep"]["pv"] for m in checked)
+        assert {c[1] for c in scripted.calls} == {Budget(26, 5.0)} and {c[2] for c in scripted.calls} <= {1, 5}
+        assert all(m["deep"]["drop"] is not None for m in checked)
+        assert client.get(f"{API}/analyses/{begun['id']}").json() == stored  # the review is not changed
+        assert scripted.open == 0  # the borrowed engine was closed
+        refused = run(client, "deep-check", gameId=game, settings=dict(depth=40))
+        assert (refused.status_code, refused.json()["error"]["code"]) == (422, "TOOL_SETTINGS")
+        bare = client.post(f"{API}/games/import-pgn", json=dict(pgn=golden.CASTLING)).json()["id"]
+        assert done(client, run(client, "deep-check", gameId=bare))["errorCode"] == "NO_REVIEW"
+
+
+def test_the_resource_panel_says_what_this_mac_gives_the_analysis(client):
+    found = client.get(f"{API}/resources").json()
+    assert found["engine"]["available"] and {p["name"]: (p["depth"], p["multipv"]) for p in found["presets"]} == dict(quick=(13, 2), standard=(18, 3), deep=(24, 5))
+    assert {x["name"]: x["env"] for x in found["settings"]} == dict(threads="CHESS_LAB_THREADS", hash="CHESS_LAB_HASH_MB", jobSeconds="CHESS_LAB_JOB_SECONDS",
+                                                                   queue="CHESS_LAB_QUEUE", maxPlies="CHESS_LAB_MAX_PLIES")
+    assert next(x for x in found["settings"] if x["name"] == "jobSeconds")["value"] == 2  # this test's limit
+    assert set(found["jobs"]) == {"reviewsQueued", "reviewsRunning", "toolsQueued", "toolsRunning"}
+    assert found["storage"]["databaseBytes"] > 0 and found["storage"]["games"] == 0
+    assert [x["name"] for x in found["optional"]] == ["lc0", "lc0Weights", "maia", "syzygy", "calibration"]  # installed or not, on this Mac
+    assert next(x for x in found["optional"] if x["name"] == "calibration")["installed"] is False  # no model in a test
