@@ -33,6 +33,14 @@ def number(ply: int, side: str, fullmove: int) -> str:
     return f"{fullmove}." if side == "white" else f"{fullmove}..."
 
 
+NOTES = {  # how to read the records, sent with every packet
+    "eval": "Engine evaluation from White's point of view: + is good for White, - for Black. M+3: White mates in 3.",
+    "winChance": "winChance, winChanceBefore, winChanceAfter and winChanceLoss are percentages for the side that made the move of that record (its field side).",
+    "ply": "A ply is a half-move. moveNumber 25. is White's 25th move, 25... is Black's.",
+    "learner": "learner is the player asking. Speak to them as you; the other player is their opponent.",
+}
+
+
 def eval_text(value: dict | None) -> str | None:
     """From White's point of view, like a chess program shows it: +0.58, -1.20, M+3 (White mates in 3), M-2."""
     if not value or value.get("kind") in (None, "unavailable"):
@@ -95,7 +103,7 @@ class Packet:
 
     def view(self) -> dict:
         """What the model reads: facts and lines, nothing else. Data, never instructions."""
-        return dict(scope=self.scope, learner=self.learner, level=self.level, language=self.language, facts=self.facts,
+        return dict(scope=self.scope, learner=self.learner, level=self.level, language=self.language, notes=NOTES, facts=self.facts,
                     lines={k: dict(san=v["san"], evidence=v["evidence"]) for k, v in self.lines.items()})
 
 

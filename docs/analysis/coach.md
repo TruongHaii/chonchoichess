@@ -58,13 +58,13 @@ of answers is read by a person (`docs/analysis/coach-rubric.md`). There is no cl
 ```sh
 brew install ollama
 brew services start ollama        # or: ollama serve
-ollama pull qwen3:4b              # the default model, see below
+ollama pull qwen3.5:4b            # the default model, see below
 sh scripts/doctor                 # says whether the guide uses the model or templates
 ```
 
 | Variable | Default | Range |
 |---|---|---|
-| `CHESS_LAB_COACH_MODEL` | `qwen3:4b` (empty: templates only) | any installed Ollama model |
+| `CHESS_LAB_COACH_MODEL` | `qwen3.5:4b` (empty: templates only) | any installed Ollama model |
 | `CHESS_LAB_COACH_URL` | `http://127.0.0.1:11434` | this Mac only |
 | `CHESS_LAB_COACH_SECONDS` | 180 | 10–900 per model call |
 | `CHESS_LAB_COACH_TOKENS` | 900 | 100–4000 output tokens |

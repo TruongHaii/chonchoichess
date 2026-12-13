@@ -25,6 +25,17 @@ UNSAFE = re.compile(r"<\s*/?\s*[a-zA-Z][^>]*>|https?://|javascript:|```", re.IGN
 BEST = re.compile(r"(?:best move(?: here)?(?: was| is| would be)?|nước (?:đi )?tốt nhất(?: ở đây)?(?: là| sẽ là)?)\s*:?\s*\**\s*(?P<san>" + ANY_SAN + r")(?![\w])", re.IGNORECASE)
 WON = re.compile(r"\b(White|Black) (?:won|wins|win)\b|\b(Trắng|Đen) (?:đã )?thắng\b", re.IGNORECASE)
 PLAYED = re.compile(r"\b(White|Black|Trắng|Đen) (?:played|plays|đi|đã đi|chơi|đã chơi)\s+\**(?P<san>" + ANY_SAN + r")(?![\w])", re.IGNORECASE)
+# "X was the best move", "X là nước tốt nhất": the same claim with the move first.
+BEST_AFTER = re.compile(r"(?<![\w/])(?P<san>" + ANY_SAN + r")(?![\w])[^.;\n]{0,20}?\b(?:(?:was|is|would be) (?:the |a )?(?:actual |real |truly )?best\b|"
+                        r"(?:mới )?(?:thật sự )?là nước (?:đi )?tốt nhất)", re.IGNORECASE)
+BEST_WORD = re.compile(r"\bthe (?:actual |real )?best\b(?! (?:chance|chances|reply|answer|defen[cs]e))|nước (?:đi )?tốt nhất", re.IGNORECASE)
+# A piece named for a move right after it: "Nd5 (đi xe đến…)", "Nxd4, nước Hậu", "Nf3 (the rook moves…)".
+PIECE_WORDS = {"xe": "R", "mã": "N", "tượng": "B", "hậu": "Q", "vua": "K", "quân tốt": "P", "con tốt": "P",
+               "rook": "R", "knight": "N", "bishop": "B", "queen": "Q", "king": "K", "pawn": "P"}
+PIECE = re.compile(r"(?<![\w])(" + "|".join(sorted(PIECE_WORDS, key=len, reverse=True)) + r")(?![\w])", re.IGNORECASE)
+TARGET = re.compile(r"(?:bắt|ăn|tấn công|đổi|chiếu|ghim|đe dọa|dọa|takes|take|captures|capture|attacks|attack|wins|win|trades|trade|pins|pin|forks|fork|"
+                    r"threatens|threaten|checks|check|against|on|of|the opponent's|black's|white's)\s+(?:the\s+|a\s+|quân\s+|con\s+)?$", re.IGNORECASE)
+AFTER_MOVE = re.compile(r"^\s*(?:\(([^)]{0,50})\)|,\s*([^,.;()]{0,30}))")
 VIETNAMESE = re.compile(r"[ăâđêôơưạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹáàãéèíìóòõúùýĂÂĐÊÔƠƯ]")
 SIDES = {"white": "white", "black": "black", "trắng": "white", "đen": "black"}
 
@@ -82,8 +93,9 @@ def schema_for(packet) -> dict:
     facts = sorted(packet.facts)
     props["claims"]["items"]["properties"]["evidenceIds"]["items"]["enum"] = facts
     recs = props["recommendations"]
-    if packet.lines:
-        recs["items"]["properties"]["pvId"]["enum"] = sorted(packet.lines)
+    here = sorted(k for k, v in packet.lines.items() if not (packet.scope == "move" and packet.fen) or v["fen"] == packet.fen)
+    if here:  # a move answer recommends only lines of the selected position
+        recs["items"]["properties"]["pvId"]["enum"] = here
     else:
         recs["maxItems"] = 0
     # The model names the record of a move; the server draws that move's squares, so no square is ever guessed.
@@ -119,7 +131,8 @@ def _numbers(value: Any) -> set[float]:
 
 def _written(text: str) -> list[float]:
     """Numbers a reader sees in prose, with moves and squares taken out first so that Nf3 or e4 are not numbers."""
-    clean = MOVE.sub(" ", text)
+    clean = re.sub(r"(?<![\w.])\d+\s*\.{1,3}\s*(?=" + ANY_SAN + r")", " ", text)  # 13...hxg6, 27.Nxd4: move numbers
+    clean = MOVE.sub(" ", clean)
     clean = re.sub(r"(?<![\w])[a-h][1-8](?![\w])", " ", clean)
     clean = re.sub(r"(?<=\d)\.{1,3}(?!\d)", " ", clean)  # 25. and 25... are move numbers
     out = []
@@ -231,15 +244,28 @@ def check(raw: str | dict, packet) -> tuple[Draft | None, list[dict]]:
     # The best move, the side that played a move and the result must be the recorded ones.
     bests = {_bare(f["san"]) for k, f in facts.items() if k.endswith(":best") and f.get("san")}
     for text in texts:
-        for m in BEST.finditer(text):
+        for m in [*BEST.finditer(text), *BEST_AFTER.finditer(text)]:
             if bests and _bare(m.group("san")) not in bests:
                 add("WRONG_BEST", m.group("san"))
+        for m in MOVE.finditer(text):
+            after = AFTER_MOVE.match(text[m.end():])
+            word = PIECE.search(after.group(1) or after.group(2)) if after else None
+            if word and not TARGET.search((after.group(1) or after.group(2))[:word.start()]):
+                san = m.group().lstrip()
+                piece = "K" if san.startswith(("O-O", "0-0")) else san[0] if san[0] in "KQRBN" else "P"
+                if PIECE_WORDS[word.group(1).lower()] != piece:
+                    add("WRONG_PIECE", f"{san}: {word.group(1)}")
         for m in PLAYED.finditer(text):
             side = SIDES[m.group(1).lower()]
             by_side = {_bare(f["san"]) for k, f in facts.items() if k.endswith(":played") and f.get("side") == side}
             other = {_bare(f["san"]) for k, f in facts.items() if k.endswith(":played") and f.get("side") != side}
             if _bare(m.group("san")) in other and _bare(m.group("san")) not in by_side:
                 add("WRONG_SIDE", m.group())
+    for r in draft.recommendations:  # "this is the best move" said of a move that is not the best of its position
+        source = (lines.get(r.pvId) or {}).get("evidence", "")
+        best = (facts.get(source.split(":")[0] + ":best") or {}).get("san") if source else None
+        if best and BEST_WORD.search(r.why) and _bare(r.san) != _bare(best):
+            add("WRONG_BEST", f"{r.san}: {r.why[:60]}")
     result = (facts.get("game:info") or {}).get("result")
     winner = {"1-0": "white", "0-1": "black"}.get(result or "")
     for text in texts:

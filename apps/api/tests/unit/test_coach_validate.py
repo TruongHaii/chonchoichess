@@ -153,3 +153,45 @@ def test_a_game_that_ended_in_mate_may_be_called_so(packets, termination, proble
     answer = dict(summary="A short game.", claims=[dict(text="The game ended in checkmate.", evidenceIds=["game:info"])],
                   recommendations=[], boardAnnotations=[], uncertainties=[])
     assert codes(packet, answer) == problems
+
+
+def with_claim(packet, text, ids=("ply7:best",)):
+    answer = good(packet)
+    answer["claims"].append(dict(text=text, evidenceIds=list(ids)))
+    return answer
+
+
+def test_a_move_number_written_before_a_move_is_not_a_figure(packets):
+    packet = packets["move_en"]
+    assert codes(packet, with_claim(packet, "Stockfish preferred 13...Nxd4 and 27.Nxd4.")) - {"WRONG_LANGUAGE"} == set()
+
+
+def test_only_lines_of_the_selected_position_can_be_recommended(packets):
+    packet = packets["move_vi"]
+    allowed = validate.schema_for(packet)["properties"]["recommendations"]["items"]["properties"]["pvId"]["enum"]
+    assert "pv:ply7:best" in allowed and all(packet.lines[i]["fen"] == packet.fen for i in allowed)
+    assert any(packet.lines[i]["fen"] != packet.fen for i in packet.lines)  # the packet holds others, for reading
+
+
+@pytest.mark.parametrize("change", [
+    lambda a: a.__setitem__("summary", "Nxe5 là nước tốt nhất ở đây."),
+    lambda a: a["recommendations"].__setitem__(0, dict(san="Nxe5", pvId="pv:ply7:played", why="Đây mới thật sự là nước tốt nhất.")),
+])
+def test_calling_another_move_the_best_is_refused(packets, change):
+    packet = packets["move_vi"]
+    answer = good(packet)
+    change(answer)
+    assert "WRONG_BEST" in codes(packet, answer)
+
+
+@pytest.mark.parametrize("text, problems", [("Stockfish chọn Nxd4 (dùng xe bắt quân).", {"WRONG_PIECE"}),
+                                            ("Stockfish chọn Nxd4 (dùng Mã bắt quân).", set()),
+                                            ("Stockfish chọn Nxd4, nước Hậu.", {"WRONG_PIECE"})])
+def test_a_move_given_the_wrong_piece_is_refused(packets, text, problems):
+    packet = packets["move_vi"]
+    assert codes(packet, with_claim(packet, text)) == problems
+
+
+def test_the_packet_says_from_whose_side_its_figures_are(packets):
+    notes = packets["move_en"].view()["notes"]
+    assert "White" in notes["eval"] and "side" in notes["winChance"]

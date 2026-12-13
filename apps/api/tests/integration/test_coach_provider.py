@@ -56,10 +56,10 @@ def test_a_valid_answer_is_stored_with_its_verified_line_and_what_was_sent(coach
     assert sent["messages"][0]["role"] == "system" and "Never invent moves" in sent["messages"][0]["content"]
     records = json.loads(sent["messages"][1]["content"])["records"]
     assert "ply7:best" in records["facts"] and "1. e4" not in sent["messages"][1]["content"]
-    # The output format offers only the ids of this packet and real squares, so the model cannot write others.
+    # The output format offers only the ids of this packet and the lines of the selected position, so the model cannot write others.
     claim = sent["format"]["properties"]["claims"]["items"]["properties"]
     assert set(claim["evidenceIds"]["items"]["enum"]) == set(records["facts"])
-    assert sent["format"]["properties"]["recommendations"]["items"]["properties"]["pvId"]["enum"] == sorted(records["lines"])
+    assert sent["format"]["properties"]["recommendations"]["items"]["properties"]["pvId"]["enum"] == sorted(k for k in records["lines"] if k.startswith("pv:ply7:"))
     mark = sent["format"]["properties"]["boardAnnotations"]["items"]
     assert set(mark["properties"]) == {"evidenceId"} and "ply7:played" in mark["properties"]["evidenceId"]["enum"]  # the server draws the squares
     logged = " ".join(r.getMessage() for r in caplog.records)

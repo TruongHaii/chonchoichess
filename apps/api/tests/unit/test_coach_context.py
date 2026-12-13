@@ -29,7 +29,7 @@ def test_a_move_packet_holds_the_review_of_that_move_with_exact_lines(client, pr
     assert {"ply6:played", "ply8:played"} <= set(packet.facts)  # the move before and the answer after
     assert "ply9:played" not in packet.facts
     view = packet.view()
-    assert set(view) == {"scope", "learner", "level", "language", "facts", "lines"}
+    assert set(view) == {"scope", "learner", "level", "language", "notes", "facts", "lines"}
     assert "1. e4" not in str(view) and "[%" not in str(view)  # no PGN text
 
 
