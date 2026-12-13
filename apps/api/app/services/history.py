@@ -94,11 +94,13 @@ class Known:
     index_seen: int
     index_fresh: int
     now: int
+    lead: int = 0  # Lichess files a game under the month it began in, so a day needs the day before it too
 
     @classmethod
     def load(cls, db: Session, row: Player) -> "Known":
         rows = db.execute(select(Archive.year_month, Archive.status, Archive.last_success_at, Archive.fresh_until).where(Archive.player_id == row.id))
-        return cls({month: (status, seen, fresh) for month, status, seen, fresh in rows}, row.fetched_at, row.index_json.get("freshUntil", 0), games.now())
+        return cls({month: (status, seen, fresh) for month, status, seen, fresh in rows}, row.fetched_at, row.index_json.get("freshUntil", 0), games.now(),
+                   DAY if row.provider == "lichess" else 0)
 
     def state(self, month: str, end: int) -> str:
         """`loaded` and `empty` are certain for games before `end`. Chess.com can be a day late, and nothing is asked twice in ten minutes."""
@@ -113,6 +115,7 @@ class Known:
     def months(self, span: tuple[int, int] | None) -> dict[str, str]:
         """The months of a period, oldest first. Nothing lies before the first listed month or in the future."""
         begin, end = span or (0, self.now + 1)
+        begin -= self.lead if span else 0
         latest = time.strftime("%Y-%m", time.gmtime(min(end - 1, self.now)))
         month = max(time.strftime("%Y-%m", time.gmtime(max(begin, 0))), min([*self.archives, time.strftime("%Y-%m", time.gmtime(self.index_seen))]))
         found = {}
@@ -143,7 +146,7 @@ def month_days(db: Session, row: Player, wanted, month: str) -> dict:
     return dict(month=month, days=days, coverage=certain(known.months((edges[0], edges[-1]))), oldest_month=min(known.archives, default=None))
 
 
-def cover(factory, client, name: str, span: tuple[int, int]) -> dict:
+def cover(factory, client: dict, name: str, span: tuple[int, int]) -> dict:
     """Download the months of a period that are not certain yet, newest first and a bounded number at a time.
 
     The first failure ends it and is reported. What was downloaded before it stays.

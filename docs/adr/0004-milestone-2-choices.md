@@ -15,3 +15,9 @@ Accepted on 2026-12-11 for `m2/integration`. The owner can change any of them at
 | `unknown` results can be asked for in the API but are not offered on the page | Only games with a certain result are stored, so the list would always be empty |
 | Imported PGN games stay in their own list without a date | Their date header is not a reliable moment |
 | Playing style and a player dashboard join milestone 3, Lichess joins milestone 2 | Decision of the owner on 2026-12-11 |
+| A Lichess player is called `lichess:name` in addresses, storage and the API. A Chess.com player keeps the plain name | Neither site allows a colon, old links stay valid, and the same name on both sites stays two players |
+| A Lichess month holds the games that began in it. A day also needs the month of the day before | The API filters only by the start of a game. Games other than correspondence last less than a day |
+| A correspondence game that is still going when its month is downloaded for the last time is missed | Known limit. A month is downloaded again only while it can still change, as with Chess.com |
+| Classical games count as Rapid, correspondence as Daily, ultra bullet as Bullet | The history has the four time classes of Chess.com |
+| After a 429, Lichess is not asked again for a full minute | Lichess asks for exactly that |
+| Migrations run with foreign keys off and check every link before they commit | SQLite changes a check by copying the table. With foreign keys on, removing the old copy would delete every move and review of every game. A copy of the owner's data came through unchanged |

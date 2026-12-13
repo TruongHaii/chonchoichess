@@ -41,7 +41,7 @@ class Archive(Base):
 
 class Game(Base):
     __tablename__ = "game"
-    __table_args__ = (Index(None, "end_time_utc", "id"), CheckConstraint("source in ('chesscom','pgn')", name="source"))
+    __table_args__ = (Index(None, "end_time_utc", "id"), CheckConstraint("source in ('chesscom','lichess','pgn')", name="source"))
     id: Mapped[str] = mapped_column(primary_key=True)
     source: Mapped[str]
     source_game_key: Mapped[str] = mapped_column(unique=True)

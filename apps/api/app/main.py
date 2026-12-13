@@ -18,7 +18,7 @@ from . import db as database
 from .analysis.engine import Engine, EngineFailed, fingerprint
 from .errors import AppError
 from .routes import router
-from .services.chesscom import Client
+from .services import chesscom, lichess
 from .services.jobs import Jobs
 from .settings import VERSION, Settings, settings
 
@@ -57,7 +57,7 @@ def create(config: Settings | None = None, *, transport=None, make_engine=None, 
         app.state.database = database.connect(config.database)
         database.migrate(app.state.database)
         app.state.factory = database.sessions(app.state.database)
-        app.state.chesscom = Client(transport, sleep)
+        app.state.providers = dict(chesscom=chesscom.Client(transport, sleep), lichess=lichess.Client(transport, sleep))
         app.state.jobs = Jobs(app.state.factory, config, make_engine)
         app.state.engine_version = (lambda: ("scripted", None)) if make_engine else engine_probe(config)
         app.state.jobs.start()
@@ -65,7 +65,8 @@ def create(config: Settings | None = None, *, transport=None, make_engine=None, 
             yield
         finally:
             app.state.jobs.stop()
-            app.state.chesscom.close()
+            for provider in app.state.providers.values():
+                provider.close()
             app.state.database.dispose()
 
     app = FastAPI(title="Chốn Chơi Chess", version=VERSION, lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url="/api/v1/openapi.json")

@@ -73,9 +73,19 @@ def migrate(engine: Engine, target: str = "head") -> None:
     path = Path(engine.url.database)
     if current is not None:
         backup(path, path.with_name(f"{path.stem}.before-{head}-{time.strftime('%Y%m%d-%H%M%S')}.sqlite"))
-    with engine.begin() as connection:
-        config.attributes["connection"] = connection
-        command.upgrade(config, target)
+    with engine.connect() as connection:
+        # SQLite changes a table by copying it. With foreign keys on, dropping the old copy would delete every row that
+        # points to it, so they are off for the migration and checked before it commits. The pragma only works outside a transaction.
+        raw = connection.connection.driver_connection  # outside SQLAlchemy, which would open a transaction first
+        raw.execute("PRAGMA foreign_keys=OFF")
+        try:
+            with connection.begin():
+                config.attributes["connection"] = connection
+                command.upgrade(config, target)
+                if broken := connection.exec_driver_sql("PRAGMA foreign_key_check").fetchall():
+                    raise RuntimeError(f"The migration left {len(broken)} broken links, nothing was changed")
+        finally:
+            raw.execute("PRAGMA foreign_keys=ON")
 
 
 def check(path: Path) -> None:

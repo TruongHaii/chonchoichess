@@ -37,7 +37,7 @@ def health(request: Request) -> s.Health:
 
 def _player(row) -> s.Player:
     profile = row.profile_json
-    return s.Player(username=row.normalized_username, display_name=row.display_name, name=profile.get("name"), title=profile.get("title"), url=profile.get("url"), fetched_at=row.fetched_at)
+    return s.Player(username=row.normalized_username, provider=row.provider, display_name=row.display_name, name=profile.get("name"), title=profile.get("title"), url=profile.get("url"), fetched_at=row.fetched_at)
 
 
 def _card(row: Game, review: str, link: PlayerGame | None = None) -> s.GameCard:
@@ -49,7 +49,7 @@ def _card(row: Game, review: str, link: PlayerGame | None = None) -> s.GameCard:
 
 @router.post("/players/import")
 def import_player(body: s.ImportPlayer, request: Request) -> s.PlayerReply:
-    found = games.import_player(request.app.state.factory, request.app.state.chesscom, body.username)
+    found = games.import_player(request.app.state.factory, request.app.state.providers, body.username, body.provider)
     return s.PlayerReply(player=_player(found["player"]), coverage=s.Coverage(**found["coverage"]), offline=found["offline"])
 
 
@@ -89,13 +89,13 @@ def match_game(username: str, game_id: str, request: Request, wanted: Annotated[
 def cover_period(username: str, body: s.CoverRequest, request: Request) -> s.CoverReply:
     """Download what is missing for a period of local days."""
     span = history.interval(body.first, body.last, history.zone(body.tz))
-    return s.CoverReply(**history.cover(request.app.state.factory, request.app.state.chesscom, username, span))
+    return s.CoverReply(**history.cover(request.app.state.factory, request.app.state.providers, username, span))
 
 
 @router.post("/players/{username}/sync")
 def sync_player(username: str, body: s.SyncRequest, request: Request) -> s.SyncReply:
     state = request.app.state
-    done = games.sync(state.factory, state.chesscom, username, body.months, body.older)
+    done = games.sync(state.factory, state.providers, username, body.months, body.older)
     with state.factory() as session:
         return s.SyncReply(months=[s.MonthResult(**row) for row in done], coverage=s.Coverage(**games.coverage(session, games.player(session, username))))
 

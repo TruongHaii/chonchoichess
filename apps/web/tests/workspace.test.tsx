@@ -78,6 +78,34 @@ describe('entry', () => {
   });
 });
 
+describe('lichess', () => {
+  it('imports a Lichess player under its own name and keeps the choice of site', async () => {
+    const asked: unknown[] = [];
+    serve({ 'POST /players/import': (body) => { asked.push(body); return { body: reply('lichess:gamma') }; }, 'GET /players/lichess%3Agamma/games': () => ({ body: page([]) }) });
+    const { user } = open('/');
+    await user.click(screen.getByRole('radio', { name: 'Lichess' }));
+    const field = screen.getByRole('textbox', { name: 'USERNAME LICHESS' });
+    await user.type(field, '-bad{Enter}');
+    expect(await screen.findByText(/Username có 2 đến 30 ký tự/)).toBeTruthy();
+    await user.clear(field);
+    await user.type(field, ' Gamma {Enter}');
+    await screen.findByText('Chưa có ván cờ tiêu chuẩn nào đã kết thúc.');
+    expect(asked).toEqual([{ username: 'lichess:gamma' }]);
+    expect(screen.getByText('@gamma · Lichess')).toBeTruthy();
+    await user.click(screen.getByRole('link', { name: 'Đổi tài khoản' }));
+    expect(screen.getByRole('radio', { name: 'Lichess' })).toHaveProperty('checked', true);
+    expect(screen.getByRole('button', { name: 'gamma Lichess' })).toBeTruthy();
+  });
+
+  it('names Lichess in its errors', async () => {
+    serve({ 'POST /players/import': () => ({ status: 404, body: { error: { code: 'PLAYER_NOT_FOUND', message: 'x', retryable: false, details: { site: 'Lichess' }, requestId: 'r' } } }) });
+    const { user } = open('/');
+    await user.click(screen.getByRole('radio', { name: 'Lichess' }));
+    await user.type(screen.getByRole('textbox', { name: 'USERNAME LICHESS' }), 'nobody{Enter}');
+    expect(await screen.findByText('Lichess không có người chơi này. Hãy kiểm tra chính tả.')).toBeTruthy();
+  });
+});
+
 describe('history', () => {
   it('loads more, shows each game once and then offers older months', async () => {
     let older = true;

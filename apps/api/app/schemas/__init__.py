@@ -45,10 +45,12 @@ class Health(Model):
 
 class ImportPlayer(Model):
     username: str = Field(min_length=1, max_length=60)
+    provider: Literal["chesscom", "lichess"] | None = None  # or `lichess:name` as the username
 
 
 class Player(Model):
-    username: str
+    username: str  # `lichess:name` for Lichess players, as in every address
+    provider: Literal["chesscom", "lichess"]
     display_name: str
     name: str | None
     title: str | None
@@ -171,7 +173,7 @@ class Side(Model):
 
 class GameCard(Model):
     id: str
-    source: Literal["chesscom", "pgn"]
+    source: Literal["chesscom", "lichess", "pgn"]
     url: str | None
     white: Side
     black: Side

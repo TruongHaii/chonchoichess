@@ -10,6 +10,7 @@ import { Calendar } from './Calendar';
 import { FilterPanel } from './FilterPanel';
 import { CLASSES, daysOf, type Filters, PERIODS, query, toText, useFilters } from './filters';
 import { useCover } from './useCover';
+import { bareName, siteName, siteOf } from '@/lib/players';
 
 /** A link to a player nobody opened here before still works: the import runs first. */
 async function firstPage(username: string, filters: string, cursor: string | undefined, signal: AbortSignal): Promise<GamePage> {
@@ -37,6 +38,7 @@ export function useGames(username: string | null, filters = '') {
 export const unique = (data?: InfiniteData<GamePage>): GameCard[] => [...new Map((data?.pages ?? []).flatMap((page) => page.items).map((game) => [game.id, game])).values()];
 
 export function History({ username, selected, onSelect }: { username: string | null; selected: string | null; onSelect: (id: string) => void }) {
+  const site = siteName(siteOf(username ?? ''));
   const { t, lang } = useSettings();
   const client = useQueryClient();
   const [pgn, setPgn] = useState(false);
@@ -118,8 +120,8 @@ export function History({ username, selected, onSelect }: { username: string | n
         {inside.data?.matches === false && <Notice action={<button type="button" className="button small" onClick={clear}>{t('filter.clear')}</button>}>{t('filter.outside')}</Notice>}
       </>}
       {username === null && <button type="button" className="button quiet wide" onClick={() => setPgn(true)}>{t('entry.pgn')}</button>}
-      {offline && <Notice>{t('history.offline')}</Notice>}
-      {games.isLoading && <p role="status" className="muted">{username === null || found ? t('app.loading') : t('history.importing', { name: username })}</p>}
+      {offline && <Notice>{t('history.offline', { site })}</Notice>}
+      {games.isLoading && <p role="status" className="muted">{username === null || found ? t('app.loading') : t('history.importing', { name: bareName(username ?? '') })}</p>}
       {games.error && <Failure error={games.error} retry={() => void games.refetch()} />}
       {games.data && list.length === 0 && !(days && cover.isFetching) && <p className="muted">{t(username === null ? 'history.emptyStudy' : period && !period.complete ? 'history.emptySoFar' : limited ? 'history.emptyFilter' : 'history.empty')}</p>}
       {groups.map(([day, items], index) => (
@@ -138,7 +140,7 @@ export function History({ username, selected, onSelect }: { username: string | n
           ? <button type="button" className="button wide" onClick={() => sync.mutate(1)} disabled={sync.isPending}>{t(sync.isPending ? 'app.loading' : 'history.moreMonth')}</button>
           : list.length > 0 && <p className="muted small-text">{t('history.end')}</p>)}
       {skipped.length > 0 && <p className="muted small-text">{t('history.skipped', { list: skipped.join(', ') })}</p>}
-      {coverage?.lastSyncedAt && <p className="muted small-text">{t('history.synced', { time: new Date(coverage.lastSyncedAt).toLocaleString(lang, { timeZone: zone }) })}</p>}
+      {coverage?.lastSyncedAt && <p className="muted small-text">{t('history.synced', { site, time: new Date(coverage.lastSyncedAt).toLocaleString(lang, { timeZone: zone }) })}</p>}
       <LocalData username={username} selected={selected} />
       {pgn && <PgnDialog onClose={() => setPgn(false)} onImported={(id) => { setPgn(false); if (username) void navigate('/study?game=' + encodeURIComponent(id)); else onSelect(id); }} />}
     </div>
@@ -210,7 +212,7 @@ function Card({ game, zone, selected, onSelect }: { game: GameCard; zone: string
         </span>
         <span className={`review-state small-text ${game.review}`}>{t(`review.${game.review}`)}</span>
       </button>
-      {game.url && <a className="card-link" href={game.url} target="_blank" rel="noreferrer noopener" aria-label={t('history.open')} title={t('history.open')}><Icon name="out" /></a>}
+      {game.url && <a className="card-link" href={game.url} target="_blank" rel="noreferrer noopener" aria-label={t('history.open', { site: game.source === 'lichess' ? 'Lichess' : 'Chess.com' })} title={t('history.open', { site: game.source === 'lichess' ? 'Lichess' : 'Chess.com' })}><Icon name="out" /></a>}
     </div>
   );
 }

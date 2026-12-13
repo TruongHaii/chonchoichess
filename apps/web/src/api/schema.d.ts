@@ -606,7 +606,7 @@ export interface components {
              * Source
              * @enum {string}
              */
-            source: "chesscom" | "pgn";
+            source: "chesscom" | "lichess" | "pgn";
             /** Url */
             url: string | null;
             white: components["schemas"]["Side"];
@@ -690,6 +690,8 @@ export interface components {
         ImportPlayer: {
             /** Username */
             username: string;
+            /** Provider */
+            provider?: ("chesscom" | "lichess") | null;
         };
         /** ImportedGame */
         ImportedGame: {
@@ -861,6 +863,11 @@ export interface components {
         Player: {
             /** Username */
             username: string;
+            /**
+             * Provider
+             * @enum {string}
+             */
+            provider: "chesscom" | "lichess";
             /** Displayname */
             displayName: string;
             /** Name */

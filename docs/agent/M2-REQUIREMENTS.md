@@ -13,4 +13,6 @@ Run everything with `sh scripts/verify-milestone 2`. It includes every check of 
 | Open game outside the filters, nothing cancelled (6.1) | `calendar.test.tsx`, `review.spec.ts` |
 | Links, reload, filters per player (6.1) | `calendar.test.tsx`, `review.spec.ts` |
 | Cursors, order, games that arrive meanwhile (6.1, 6.3) | `test_calendar.py` |
+| Lichess players beside Chess.com players, completed standard games only (owner addition) | `test_lichess.py`, `workspace.test.tsx`, `tests/live/smoke.py` with the real Lichess |
+| Migration keeps every stored row and link (4.2) | `test_storage.py`, also run on a copy of the owner's data |
 | Keyboard, phone, both themes (6.2, 6.3) | `calendar.test.tsx`, `review.spec.ts`, pictures in `test-results/screens` |

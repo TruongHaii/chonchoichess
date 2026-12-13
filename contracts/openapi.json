@@ -2756,6 +2756,7 @@
             "type": "string",
             "enum": [
               "chesscom",
+              "lichess",
               "pgn"
             ],
             "title": "Source"
@@ -3099,6 +3100,21 @@
             "maxLength": 60,
             "minLength": 1,
             "title": "Username"
+          },
+          "provider": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "chesscom",
+                  "lichess"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider"
           }
         },
         "additionalProperties": false,
@@ -3690,6 +3706,14 @@
             "type": "string",
             "title": "Username"
           },
+          "provider": {
+            "type": "string",
+            "enum": [
+              "chesscom",
+              "lichess"
+            ],
+            "title": "Provider"
+          },
           "displayName": {
             "type": "string",
             "title": "Displayname"
@@ -3737,6 +3761,7 @@
         "type": "object",
         "required": [
           "username",
+          "provider",
           "displayName",
           "name",
           "title",

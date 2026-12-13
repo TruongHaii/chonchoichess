@@ -168,3 +168,14 @@ table { border-collapse: collapse; width: 100%; } .scores { table-layout: fixed;
 .range input, .filters input, .filters select { color: var(--ink); min-height: 40px; width: 100%; } .range p, .filters .whole { grid-column: 1 / -1; }
 .reset { justify-self: start; } .totals { color: var(--soft); } .totals strong { color: var(--ink); }
 .day-group { display: grid; gap: 8px; } .day-group h3 { display: flex; justify-content: space-between; gap: 8px; font-size: .84rem; margin-top: 4px; } .day-group h3 .number { font-weight: 400; } .day-group h3 span:first-child::first-letter { text-transform: uppercase; }
+
+/* Chess.com or Lichess on the start page */
+.segmented { display: flex; gap: 0; border: 0; padding: 0; margin: 0 0 var(--space-3, 12px); }
+.segmented legend { font-size: .8rem; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; margin-bottom: 6px; }
+.segmented label { flex: 1; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 8px 12px; border: 1px solid var(--line); cursor: pointer; font-weight: 600; }
+.segmented label:first-of-type { border-radius: 8px 0 0 8px; }
+.segmented label:last-of-type { border-radius: 0 8px 8px 0; border-left: 0; }
+.segmented input { position: absolute; opacity: 0; pointer-events: none; }
+.segmented label:has(input:checked) { background: var(--accent); color: var(--on-accent, #fff); border-color: var(--accent); }
+.segmented label:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.site-tag { margin-left: 6px; font-size: .7rem; opacity: .7; }

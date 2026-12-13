@@ -9,6 +9,7 @@ import { History } from '@/features/history/History';
 import { ReviewPanel } from '@/features/review/ReviewPanel';
 import { useSettings, useStored } from '@/i18n';
 import type { Line } from '@/lib/chess';
+import { bareName, siteOf } from '@/lib/players';
 
 function useNarrow(width: number) {
   const query = `(max-width: ${width}px)`;
@@ -59,7 +60,7 @@ export function Workspace({ username }: { username: string | null }) {
       <header className="top">
         <IconButton icon="menu" label={t('app.menu')} pressed={narrow ? drawer : !collapsed} onClick={() => (narrow ? setDrawer(true) : setCollapsed(!collapsed))} />
         <Link to="/" className="brand"><img src="/mark.svg" alt="" width="26" height="26" /><span>{SITE}</span></Link>
-        <span className="who">{username === null ? t('history.study') : `@${username}`}</span>
+        <span className="who">{username === null ? t('history.study') : `@${bareName(username)}${siteOf(username) === 'lichess' ? ' · Lichess' : ''}`}</span>
         <span className="spacer" />
         <Link to="/" className="button quiet">{t('app.change')}</Link>
         <Preferences />

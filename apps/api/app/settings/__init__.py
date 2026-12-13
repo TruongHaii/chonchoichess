@@ -39,9 +39,10 @@ class Settings:
     job_seconds: int = field(default_factory=lambda: _int("CHESS_LAB_JOB_SECONDS", 3600, 1, 86400))
     max_pgn_bytes: int = field(default_factory=lambda: _int("CHESS_LAB_MAX_PGN_BYTES", 256 * 1024, 1024, 4 * 1024 * 1024))
     max_plies: int = field(default_factory=lambda: _int("CHESS_LAB_MAX_PLIES", 600, 10, 2000))
-    # Sent to Chess.com only when the owner sets it.
+    # Sent to Chess.com and Lichess only when the owner sets it.
     contact: str = field(default_factory=lambda: os.environ.get("CHESS_LAB_CONTACT", "").strip())
     chesscom: str = field(default_factory=lambda: os.environ.get("CHESS_LAB_CHESSCOM_URL", "https://api.chess.com"))
+    lichess: str = field(default_factory=lambda: os.environ.get("CHESS_LAB_LICHESS_URL", "https://lichess.org"))
     web_dist: Path = field(default_factory=lambda: Path(os.environ.get("CHESS_LAB_WEB_DIST", ROOT / "apps/web/dist")))
 
 
