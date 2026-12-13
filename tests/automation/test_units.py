@@ -4,7 +4,9 @@ import json
 import os
 from pathlib import Path
 import pty
+import shutil
 import socket
+import stat
 import subprocess
 import sys
 import tempfile
@@ -150,6 +152,21 @@ class SandboxTest(unittest.TestCase):
         self.denied(f"open({str(outside / 'state')!r}, 'a')")
         self.denied(f"open({str(outside / 'state')!r}).read()", hidden=[outside])
 
+    def test_shared_temporary_folders_are_out_of_reach(self):
+        """Other programs of the owner leave files there. Only the folder of this run is readable."""
+        shared = folder_for(self)  # in the temporary folder of this user, like the box
+        public = Path(tempfile.mkdtemp(prefix='lab-test-', dir='/private/tmp')).resolve()
+        self.addCleanup(shutil.rmtree, public, True)
+        for folder in (shared, public):
+            (folder / 'export.json').write_text('private')
+            for network in (False, True):
+                self.denied(f"open({str(folder / 'export.json')!r}).read()", network=network)
+                status, output = self.run_code(f"import os; os.listdir({str(folder)!r})", network=network)  # only a folder of this test
+                self.assertNotEqual(status, 0, output)
+        (self.box / 'work/own').write_text('mine')
+        status, output = self.run_code("import tempfile, os; print(open('own').read(), os.path.isdir(tempfile.gettempdir()))")
+        self.assertEqual((status, output.split()[:2]), (0, ['mine', 'True']), output)
+
     def test_network_is_loopback_only(self):
         # Connecting a datagram socket asks for the same permission and never sends anything.
         self.denied("import socket; socket.socket(socket.AF_INET, socket.SOCK_DGRAM).connect(('192.0.2.1', 443))")
@@ -264,6 +281,46 @@ print('status', services.LSOpenCFURLRef(make(None, path, len(path), False), None
         self.assertFalse((outside / 'escape').exists())
 
 
+class DisposableTest(unittest.TestCase):
+    def setUp(self):
+        self.state = folder_for(self)
+        self.registry = processes.Registry(self.state / 'child.json')
+        self.records = lambda: list((self.state / 'boxes').glob('*'))
+
+    def test_folder_without_permissions_is_removed(self):
+        with sandbox.disposable('lab-verify-', self.registry) as box:
+            (box / 'work/deep/er').mkdir(parents=True)
+            (box / 'work/deep/er/file').write_text('x')
+            (box / 'work/link').symlink_to(self.state)
+            if hasattr(os, 'lchflags'):
+                os.lchflags(box / 'work/deep/er/file', stat.UF_IMMUTABLE)
+            for name in ('work/deep/er', 'work/deep', 'work'):
+                (box / name).chmod(0)
+            self.assertEqual(len(self.records()), 1)
+        self.assertFalse(box.exists())
+        self.assertEqual(self.records(), [])
+        self.assertTrue(self.state.exists())  # the link was not followed
+
+    def test_folder_that_stays_is_reported_and_tried_again(self):
+        with mock.patch.object(sandbox, 'empty', return_value=False):
+            with self.assertRaisesRegex(RuntimeError, 'could not be removed'), sandbox.disposable('lab-verify-', self.registry) as box:
+                pass
+            self.assertEqual(sandbox.sweep(self.state), ([], [box]))
+        self.assertEqual(len(self.records()), 1)
+        with sandbox.disposable('lab-lock-', self.registry):  # another run does not forget the first folder
+            self.assertEqual(len(self.records()), 2)
+        self.assertEqual(sandbox.sweep(self.state), ([box], []))
+        self.assertFalse(box.exists() or self.records())
+
+    def test_sweep_touches_only_its_own_folders(self):
+        mine = folder_for(self)
+        (self.state / 'boxes').mkdir()
+        (self.state / 'boxes' / mine.name).write_text(str(mine))
+        (self.state / 'boxes/lab-verify-x').write_text(str(mine))
+        self.assertEqual(sandbox.sweep(self.state), ([], []))
+        self.assertTrue(mine.exists())
+
+
 class AvailableTest(unittest.TestCase):
     """PATH holds the stand-ins and system tools only, so a real CLI can never be reached."""
 
@@ -312,6 +369,15 @@ class RuntimeRootTest(unittest.TestCase):
             cache.mkdir()
             with mock.patch.dict(os.environ, HOME=str(home)):
                 self.assertIn(cache, sandbox.runtime_roots())
+
+
+class SkipTest(unittest.TestCase):
+    def test_skips_are_named_by_their_test_also_with_a_docstring(self):
+        import control
+        output = ('test_plain (test_x.A.test_plain) ... skipped \'launchd\'\n'
+                  'test_described (test_x.A.test_described)\nRuns the real service. ... skipped \'opt-in\'\n'
+                  'test_ok (test_x.A.test_ok) ... ok\n')
+        self.assertEqual(control.outcome(0, output)['skipped'], ['test_plain (test_x.A.test_plain)', 'test_described (test_x.A.test_described)'])
 
 
 class PlainFileTest(unittest.TestCase):
@@ -375,13 +441,38 @@ class ProcessTest(unittest.TestCase):
             bystander.wait()
 
     def test_background_children_of_a_normal_exit_are_stopped(self):
-        with tempfile.TemporaryDirectory() as temp:
-            mark = Path(temp).resolve() / 'pid'
-            for detached in (False, True):
-                code = f"import subprocess; p=subprocess.Popen(['sleep','60'],start_new_session={detached}); open({str(mark)!r},'w').write(str(p.pid))"
+        """Each safeguard alone: the process group, the marker in the environment and the working folder."""
+        python = [sys.executable, '-c', 'import time; time.sleep(60)']
+        for child, detached, by_folder in ((['sleep', '60'], False, False), (python, True, False), (['sleep', '60'], True, True)):
+            with self.subTest(child=child[0], detached=detached), tempfile.TemporaryDirectory() as temp:
+                mark = Path(temp).resolve() / 'pid'
+                code = f"import subprocess; p=subprocess.Popen({child!r},start_new_session={detached}); open({str(mark)!r},'w').write(str(p.pid))"
                 self.assertEqual(processes.run([sys.executable, '-c', code], mark.parent)[0], 0)
-                processes.kill_inside(mark.parent)
+                if by_folder:  # macOS hides the environment of its own programs, so this one can outlive a short run
+                    processes.kill_inside(mark.parent)
                 self.assertEqual(processes.started(int(mark.read_text())), '')
+
+    def test_outer_run_finds_the_children_of_an_inner_one(self):
+        """The live check starts its own runs. After a hard kill only the record of the outer run is left."""
+        folder = folder_for(self)
+        marker = 'outer' + os.urandom(8).hex()  # another run of these tests must not find this one
+        inner = f"import subprocess, sys; p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'], start_new_session=True, cwd={str(folder)!r}); open({str(folder / 'pid')!r}, 'w').write(str(p.pid)); import time; time.sleep(60)"
+        outer = f"import sys; sys.path.insert(0, {str(SOURCE / 'automation')!r}); import processes; processes.run([sys.executable, '-c', {inner!r}], {str(folder)!r})"
+        begin = time.time()
+        owner = subprocess.Popen([sys.executable, '-c', outer], env={**os.environ, 'LAB_RUN': marker})
+        try:
+            while not ((folder / 'pid').exists() and (folder / 'pid').read_text()):
+                self.assertLess(time.time() - begin, 20)
+                time.sleep(.05)
+            owner.kill()
+            owner.wait()
+            child = int((folder / 'pid').read_text())
+            self.assertNotEqual(processes.started(child), '')
+            (folder / 'child.json').write_text(json.dumps(dict(marker=marker, since=begin, seen={})))
+            self.assertTrue(processes.Registry(folder / 'child.json').reap())
+            self.assertEqual(processes.started(child), '')
+        finally:
+            processes.kill(processes.marked(marker, begin))
 
     def test_long_output_keeps_its_end(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -395,6 +486,15 @@ class ProcessTest(unittest.TestCase):
         self.wait_for(lambda: child.pid in processes.marked('older', time.time()))
         self.assertEqual(processes.marked('older', time.time() + 60), [])
         self.assertEqual(processes.marked('olde', time.time()), [])  # the whole value has to match
+
+    def test_a_marker_in_the_arguments_is_not_enough(self):
+        marker = 'arg' + os.urandom(6).hex()
+        child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)', f'LAB_RUN={marker}', 'x'], env={'PATH': os.environ['PATH']})
+        self.addCleanup(child.wait)
+        self.addCleanup(child.kill)
+        self.wait_for(lambda: child.pid in processes.recent(time.time()))
+        time.sleep(.3)
+        self.assertNotIn(child.pid, processes.marked(marker, time.time() - 30))
 
     def wait_for(self, condition):
         for _ in range(50):

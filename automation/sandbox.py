@@ -39,6 +39,10 @@ def _quote(path):
     return '"' + str(path).replace('\\', '\\\\').replace('"', '\\"') + '"'
 
 
+# Folders where other programs of the owner leave files. The folder of the run lies in one of them and is allowed again.
+SHARED = ('/private/tmp', '/private/var/tmp', '/private/var/folders', '/Users/Shared', '/Volumes')
+
+
 def runtime_roots():
     """Interpreter installs that may live under the hidden home directory."""
     roots, cache = {Path(sys.base_prefix).resolve()}, Path.home().resolve() / 'Library/Caches/ms-playwright'
@@ -75,7 +79,7 @@ def profile(writable, readable=(), hidden=(), network=False):
              # Arguments and environment of processes outside, which can hold the owner's tokens.
              '(deny process-info*)', '(allow process-info* (target same-sandbox))',
              '(deny sysctl-read (sysctl-name-prefix "kern.procargs"))',
-             f'(deny file-read-data {paths(Path(p).resolve() for p in [Path.home(), *hidden])})',
+             f'(deny file-read-data {paths(Path(p).resolve() for p in [Path.home(), *SHARED, *hidden])})',
              f'(allow file-read-data {paths([*writable, *readable, *(Path(p).resolve() for p in runtime_roots())])})',
              '(deny signal)', '(allow signal (target same-sandbox))', '(deny appleevent-send)',
              '(deny lsopen)', '(deny job-creation)', '(deny user-preference-read)', '(deny user-preference-write)', '(deny mach-lookup)',
@@ -104,12 +108,16 @@ def execute(argv, cwd, box, readable=(), hidden=(), network=False, timeout=900, 
     return run(argv, cwd, timeout=timeout, env=clean, registry=registry)
 
 
+BOXES = ('lab-verify-', 'lab-lock-', 'lab-live-')
+
+
 @contextlib.contextmanager
 def disposable(prefix, registry=None):
     """A private folder that vanishes with the processes in it. It is recorded first, so `sweep` can do that after a crash."""
-    box = Path(tempfile.gettempdir()).resolve() / (prefix + uuid.uuid4().hex)
-    record = registry and registry.path.with_name('box')
+    box = Path(tempfile.gettempdir()).resolve() / (prefix + uuid.uuid4().hex[:12])
+    record = registry and registry.path.with_name('boxes') / box.name
     if record:
+        record.parent.mkdir(mode=0o700, exist_ok=True)
         record.write_text(str(box))
     try:
         box.mkdir(mode=0o700)
@@ -117,28 +125,48 @@ def disposable(prefix, registry=None):
             (box / name).mkdir()
         yield box
     finally:
-        empty(box)
+        if not empty(box):
+            raise RuntimeError(f'The sandbox folder {box} could not be removed')  # its record stays for the next run
         if record:
             record.unlink(missing_ok=True)
 
 
 def empty(box):
+    """Stop what works in a folder and remove it. Returns whether it is gone."""
     if box.is_dir():
         kill_inside(box)
         shutil.rmtree(box, ignore_errors=True)
+    if box.is_dir():  # the code in it took permissions away or locked files
+        _unlock(box)
+        shutil.rmtree(box, ignore_errors=True)
+    return not box.exists()
+
+
+def _unlock(box):
+    """Give the owner back the right to delete. Links are never followed."""
+    def free(path):
+        with contextlib.suppress(OSError):
+            if hasattr(os, 'lchflags'):
+                os.lchflags(path, 0)
+            if path.is_dir() and not path.is_symlink():
+                path.chmod(0o700)
+    free(box)
+    for folder, names, files in os.walk(box):  # a folder is freed before the walk enters it
+        for name in (*names, *files):
+            free(Path(folder) / name)
 
 
 def sweep(state):
-    """Remove the folder that an interrupted run left, and stop what still works in it."""
-    record = Path(state) / 'box'
-    if not record.exists():
-        return False
-    box = Path(record.read_text())
-    left = box.name.startswith(('lab-verify-', 'lab-lock-')) and not box.is_symlink() and box.is_dir()
-    if left:
-        empty(box)
-    record.unlink()
-    return left
+    """Remove the folders that interrupted runs left, and stop what still works in them. Returns (removed, still there)."""
+    gone, stuck = [], []
+    for record in sorted((Path(state) / 'boxes').glob('*')):
+        box = Path(record.read_text() or record.name)
+        ours = box.is_absolute() and box.name == record.name and box.name.startswith(BOXES) and not box.is_symlink()
+        if ours and box.is_dir():
+            (gone if empty(box) else stuck).append(box)
+        if not ours or box not in stuck:
+            record.unlink()
+    return gone, stuck
 
 
 @contextlib.contextmanager

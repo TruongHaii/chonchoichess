@@ -77,11 +77,31 @@ All checks passed and Claude's review passed. Codex found four points, all confi
 3. A hard kill during verification left the sandbox folder and possibly a detached process. The folder is recorded before it is created, and the next run removes both.
 4. Some tests left temporary folders. All of them now clean up.
 
-## Round 23, on `925b95f`: open
+## Round 23, on `925b95f`
 
-All checks passed and Claude's review passed. Codex answered FAIL with four new points. They are **not fixed and not confirmed yet**. Work on them waits for the owner, so that the rounds do not go on without end:
+All checks passed and Claude's review passed. Codex found four points. The owner asked on 2026-12-11 to fix them and to run one more round. All were confirmed with a failing test:
 
-1. The test projects inherit `GIT_CONFIG`. If it names a settings file of the owner, the tests write to that file.
-2. A hard kill during the live check of the subscription CLIs can leave one CLI running, because its record is inside the folder of that check.
-3. When a sandbox folder cannot be removed, its record is dropped and nothing tries again.
-4. One test cleans up before it looks, so it could not notice that a child process survived.
+1. The test projects inherited `GIT_CONFIG` and wrote to the file it names. Every `GIT_` variable is dropped now, except the identity and the choice of the usual settings files.
+2. A hard kill during the live check could leave a subscription CLI running. Runs inside a run now carry both markers, so the next start finds them. The fixtures of this check are in a recorded folder, which is removed too.
+3. A sandbox folder that could not be removed was forgotten. Cleanup now takes back permissions and locks first. If the folder still stays, the check fails, its record is kept and the next run tries again.
+4. One test cleaned up before it looked. It now checks the process group, the marker and the working folder one by one. A detached macOS system program that ends up outside a very short run is found by its folder only, because macOS hides its environment.
+
+## Round 24, on `9a5b9be`
+
+All checks passed, the four live checks included, and Claude's review passed. Codex found four points:
+
+1. The nested-process test used a fixed marker and `/tmp`. It now uses a random marker and its own folder.
+2. A marker among the arguments of an unrelated process counted like one in its environment. Only the environment counts now, with a test.
+3. Code under test can connect to services that already listen on this Mac's loopback addresses. **Kept as a known limit.** Tests need loopback for the servers they start, and the macOS sandbox cannot tell a port the code opened from one it found. The owner's services on this Mac should not trust a connection only because it is local.
+4. Code under test could read files that other programs leave in shared temporary folders. `/private/tmp`, `/private/var/tmp`, `/private/var/folders`, `/Users/Shared` and `/Volumes` are now closed, except for the folder of the run. The coordinator tests and the full milestone 1 check, with Chromium, pass inside the closed sandbox.
+
+## Round 25, on `de0c5b4`
+
+All checks passed, the four live checks included, and Claude's review passed. Codex found three points, all confirmed with a failing test and fixed on 2026-12-13:
+
+1. A release review that answered did not clear its provider's count of limits, so limits days apart could still block the coordinator. An answer now clears it, as for tasks.
+2. An installer that timed out removed the job by its label, even when the owner had meanwhile installed another one. It now removes only the file it wrote itself.
+3. A skipped test with a docstring was named by its description. The name is now taken from the line before.
+
+The sandbox test that listed `/private/tmp`, found in the milestone 1 round, now lists only a folder of the test.
+

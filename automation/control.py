@@ -326,8 +326,19 @@ def rejected(n, provider, revision='HEAD'):
 def outcome(code, output, **details):
     """One evidence row. Skipped tests are named, so a pass never hides them."""
     output = worker.redact(output)
-    return dict(result='fail' if code else 'pass', exit=code, skipped=re.findall(r'^(.*?) \.\.\. skipped', output, re.M),
+    return dict(result='fail' if code else 'pass', exit=code, skipped=skips(output),
                 output=processes.end(output.strip(), 1500), **details)
+
+
+def skips(output):
+    """Names of skipped tests. With a docstring, unittest writes the name on one line and the description and skip on the next."""
+    found, before = [], ''
+    for line in output.splitlines():
+        if (match := re.match(r'(.*?) \.\.\. skipped', line)):
+            name = match[1]
+            found.append(before if re.fullmatch(r'\S+ \(\S+\)', before) and not re.fullmatch(r'\S+ \(\S+\)', name) else name)
+        before = line
+    return found
 
 
 def unproven(n, revision='HEAD'):
@@ -377,8 +388,10 @@ def collect(db, n, state, head, registry):
         report = state / 'live-results.json'
         report.unlink(missing_ok=True)
         away = [p for p in PROVIDERS if p not in available(db)]  # a recorded limit is respected here too
-        with checkout(n, state, head) as tree:
-            code, out, err = processes.run([sys.executable, 'automation/live_smoke.py', str(report), *away], tree, timeout=5400, registry=registry)
+        # The fixtures of this check go into a recorded folder, so a hard kill leaves none behind.
+        with sandbox.disposable('lab-live-', registry) as box, checkout(n, state, head) as tree:
+            code, out, err = processes.run([sys.executable, 'automation/live_smoke.py', str(report), *away], tree, timeout=5400, registry=registry,
+                                           env=processes.environment(dict(TMPDIR=str(box / 'tmp'))))
         print(worker.redact(out + err))
         names = [name for name in CHECKS[0] if name.startswith('live_')]
         found = json.loads(report.read_text()) if report.exists() else {}
@@ -434,6 +447,8 @@ def release_review(db, state, n, provider):
     if answer['verdict'] != 'PASS':
         marker.touch()
     evidence.store(ROOT, n, head, reviews={provider: dict(answer, revision=head, checks=evidence.seen(data))})
+    with db:
+        answered(db, provider)  # an answer ends a series of limits, as it does for tasks
     if answer['verdict'] == 'PASS':
         marker.unlink(missing_ok=True)  # only now: a verdict that was not stored cannot replace an earlier rejection
     print(json.dumps(answer, indent=2))
@@ -490,9 +505,12 @@ def run_locked(db, state, action, args):
     if processes.Registry(state / 'child.json').reap():
         with db:
             record(db, 'Stopped a process left by an interrupted run')
-    if sandbox.sweep(state):
+    gone, stuck = sandbox.sweep(state)
+    if gone:
         with db:
             record(db, 'Removed the sandbox folder of an interrupted run')
+    for box in stuck:
+        print(f'{box} of an interrupted run cannot be removed. Delete it by hand', file=sys.stderr)
     # The lock is held and leftovers are stopped, so nothing uses these checkouts. Their branches remain.
     for tree in [*(state / 'workers').glob('*/implement-*'), *(state / 'workers').glob('*/review-*')]:
         processes.run(['git', 'worktree', 'remove', '--force', '--force', str(tree)], ROOT)
