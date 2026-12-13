@@ -39,6 +39,10 @@ def _quote(path):
     return '"' + str(path).replace('\\', '\\\\').replace('"', '\\"') + '"'
 
 
+# Folders where other programs of the owner leave files. The folder of the run lies in one of them and is allowed again.
+SHARED = ('/private/tmp', '/private/var/tmp', '/private/var/folders', '/Users/Shared', '/Volumes')
+
+
 def runtime_roots():
     """Interpreter installs that may live under the hidden home directory."""
     roots, cache = {Path(sys.base_prefix).resolve()}, Path.home().resolve() / 'Library/Caches/ms-playwright'
@@ -75,7 +79,7 @@ def profile(writable, readable=(), hidden=(), network=False):
              # Arguments and environment of processes outside, which can hold the owner's tokens.
              '(deny process-info*)', '(allow process-info* (target same-sandbox))',
              '(deny sysctl-read (sysctl-name-prefix "kern.procargs"))',
-             f'(deny file-read-data {paths(Path(p).resolve() for p in [Path.home(), *hidden])})',
+             f'(deny file-read-data {paths(Path(p).resolve() for p in [Path.home(), *SHARED, *hidden])})',
              f'(allow file-read-data {paths([*writable, *readable, *(Path(p).resolve() for p in runtime_roots())])})',
              '(deny signal)', '(allow signal (target same-sandbox))', '(deny appleevent-send)',
              '(deny lsopen)', '(deny job-creation)', '(deny user-preference-read)', '(deny user-preference-write)', '(deny mach-lookup)',

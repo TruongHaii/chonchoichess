@@ -48,7 +48,10 @@ with tempfile.TemporaryDirectory() as temp:
 
             def watch():
                 peak["app"] = max(peak["app"], *memory([app.process.pid]))
-                peak["engine"] = max([peak["engine"], *memory(app.engines())])
+                engines = app.engines()
+                sizes = dict(zip(engines, memory(engines)))
+                # Only an engine that still holds its lock after the reading was the process that `ps` saw.
+                peak["engine"] = max([peak["engine"], *(size for pid, size in sizes.items() if pid in app.engines())])
 
             begin = time.time()
             _, run = app.review(game, preset, watch=watch)

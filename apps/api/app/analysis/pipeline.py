@@ -169,7 +169,8 @@ class Review:
 
         def runner_up(r: Root) -> Eval | None:
             """A limit such as "at most -3" is not a score, so it cannot prove a gap."""
-            return r.second.eval if r.top and r.second and r.second.eval.bound == "exact-or-unspecified" else None
+            usable = r.top and r.second and r.second.eval.bound == "exact-or-unspecified" and _shared(r.best, r.second) is None
+            return r.second.eval if usable else None
 
         def judge(r: Root, confirmed: bool, offer: dict | None):
             return classification.classify(classification.Evidence(
@@ -196,7 +197,7 @@ class Review:
 
         best, played = root.best and root.best.eval, root.played and root.played.eval
         win_best, win_played = chance(best, white), chance(played, white)
-        loss = None if win_best is None or win_played is None else max(0.0, win_best - win_played)
+        loss = None if win_best is None or win_played is None or not root.stable else max(0.0, win_best - win_played)
         accuracy_loss = scoring.chance_loss(before[0], after[0], white)
         if loss is not None and accuracy_loss is not None and abs(accuracy_loss - loss) >= 15:
             flags = [*flags, "inconsistent"]
@@ -208,7 +209,7 @@ class Review:
         return dict(
             ply=ply, side="white" if white else "black", san=board.san(move), uci=move.uci(), fenBefore=board.fen(), fenAfter=self.parsed.boards[ply].fen(),
             positionBefore=asdict(before[0]), positionAfter=asdict(after[0]), best=_line(board, root.best), played=_line(board, root.played, move),
-            candidates=[dict(rank=n, **_line(board, line)) for n, line in enumerate(root.lines, 1)], lossCp=scoring.centipawn_loss(best, played, white),
+            candidates=[dict(rank=n, **_line(board, line)) for n, line in enumerate(root.lines, 1)], lossCp=scoring.centipawn_loss(best, played, white) if root.stable else None,
             lossWinPct=loss, accuracy=scoring.move_accuracy(accuracy_loss), classification=category, reasonCodes=codes, flags=flags,
             phase=self.phases["labels"][ply - 1], book=in_book, confidence=confidence,
             evidence=dict(legalMoves=legal_count, winChanceBefore=chance(before[0], white), winChanceAfter=chance(after[0], white), winChanceBest=win_best,

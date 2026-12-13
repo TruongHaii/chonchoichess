@@ -382,3 +382,38 @@ def test_a_client_that_has_everything_is_told_to_stop(client, reviewed):
     for after in (last, last + 5):
         reply = client.get(f"{API}/analyses/{run['id']}/events", headers={"Last-Event-ID": str(after)}, timeout=5)
         assert (reply.status_code, reply.content) == (204, b"")  # an EventSource does not reconnect after this
+
+
+def test_many_health_requests_start_one_engine_for_the_version(monkeypatch, config):
+    from app import main
+    starts, gate = [], threading.Event()
+
+    class Probe:
+        name = "Probe 1"
+
+        def __init__(self, *_):
+            starts.append(1)
+
+        def __enter__(self):
+            gate.wait(2)
+            if len(starts) == 1 and broken:
+                raise EngineFailed("handshake")
+            return self
+
+        def __exit__(self, *_):
+            pass
+    monkeypatch.setattr(main, "Engine", Probe)
+    monkeypatch.setattr(main, "fingerprint", lambda _: "same")
+    for broken in (False, True):
+        starts.clear()
+        probe = main.engine_probe(config)
+        answers = []
+        threads = [threading.Thread(target=lambda: answers.append(probe())) for _ in range(8)]
+        for thread in threads:
+            thread.start()
+        gate.set()
+        for thread in threads:
+            thread.join()
+        gate.clear()
+        assert len(starts) == 1 and len(answers) == 8
+        assert probe() == answers[0] and len(starts) == 1  # a failure is not retried at once either

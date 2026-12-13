@@ -68,3 +68,16 @@ Checks passed. Claude: PASS without findings. Codex: FAIL with five points.
 | A second, different result inside the move text was accepted | Fixed. A result followed by more moves is refused too |
 | A test used a fixed process marker, so that two runs of the tests could stop each other | Fixed with a random marker |
 | The browser tests read Playwright's cache in the home folder | Kept, see ADR 0003. The folder is readable only and holds no private data |
+
+## Round 5, `4492097`
+
+Checks passed. Claude: PASS without findings. Codex: FAIL with five points. All five fixed with tests that failed before:
+
+| Point | Change |
+|---|---|
+| The second move of a gap could come from another depth | The gap only counts at one depth. Otherwise no Great |
+| Losses of a move without one common depth still went into the average | They are left out, like the label |
+| Several Result tags were not compared, and a tag inside a comment could count | Every tag of the header is compared. The header ends at the first line that is no tag |
+| Many health requests at once could start several engines | One start at a time, and a failure is kept for a minute |
+| The benchmark could read the memory of a process that took the number of a finished engine | Only engines that still hold their lock after the reading count |
+
