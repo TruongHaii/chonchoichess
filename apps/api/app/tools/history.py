@@ -191,4 +191,65 @@ class PerformanceTrends:
                           evidence=tuple(Evidence(run_id=g["reviewId"]) for g in games[:20]))
 
 
-TOOLS = (TimeManagement, PerformanceTrends)
+
+
+class TimeUse:
+    metadata = ToolMetadata(id="time-use", version="1", priority="P0", scope=("player",), needs_review=False, needs_games=True,
+                            settings=dict(timeClass="all", color="both", last=300, minGames=10),
+                            algorithm="Over the player's stored games with clocks, own side only: think time per move (clock before + increment - clock "
+                                      "after), share of own moves begun in time pressure (below 10 % of the base or 10 s), share of the base used by move "
+                                      "10 and left at the end, and how often a loss came on time. Daily games have no clock and are left out.")
+
+    def availability(self, runtime: dict) -> Availability:
+        return Availability(available=True)
+
+    def validate(self, settings: dict) -> None:
+        if settings["timeClass"] not in ("all", "bullet", "blitz", "rapid", "daily") or settings["color"] not in ("both", "white", "black"):
+            raise ValueError("filter")
+        if not 10 <= int(settings["last"]) <= 5000 or not 3 <= int(settings["minGames"]) <= 1000:
+            raise ValueError("minimum")
+
+    def run(self, request, context):
+        from .style import wilson
+        s = context.settings
+        keep = lambda g: (s["timeClass"] == "all" or g["timeClass"] == s["timeClass"]) and (s["color"] == "both" or g["color"] == s["color"])
+        chosen = [g for g in context.games if keep(g)][:int(s["last"])]
+        rows, skipped = [], dict(noClock=0, noControl=0)
+        for game in chosen:
+            tc = control(game.get("timeControl"))
+            if tc is None or tc["kind"] != "clock":
+                skipped["noControl"] += 1
+                continue
+            first = 0 if game["color"] == "white" else 1
+            clocks = game["clocks"]
+            base, inc = tc["base"] * 1000, tc["increment"] * 1000
+            limit = max(base * 0.1, 10_000)
+            thinks, pressure = [], 0
+            for i in range(first, len(clocks), 2):
+                before = base if i < 2 else clocks[i - 2]
+                if before is None or clocks[i] is None:
+                    continue
+                thinks.append(max(0, before + inc - clocks[i]) / 1000)
+                pressure += before < limit
+            if not thinks:
+                skipped["noClock"] += 1
+                continue
+            mine = [c for c in clocks[first::2] if c is not None]
+            rows.append(dict(think=fmean(thinks), pressure=pressure / len(thinks), byTen=(base - mine[9]) / base if len(mine) >= 10 and base else None,
+                             left=mine[-1] / base if base else None, outcome=game["outcome"], timeout=game["termination"] == "timeout"))
+        if len(rows) < int(s["minGames"]):
+            return ToolResult(status="unavailable", reason="TOO_FEW_GAMES", data=dict(games=len(rows), minGames=int(s["minGames"]), skipped=skipped))
+        losses = [r for r in rows if r["outcome"] == "loss"]
+        wins = [r for r in rows if r["outcome"] == "win"]
+        return ToolResult(status="completed", coverage=dict(games=len(rows), stored=len(chosen)), warnings=("CORRELATION_NOT_CAUSE",),
+                          metrics=(Metric(name="think", value=round(fmean([r["think"] for r in rows]), 1), unit="seconds"),
+                                   Metric(name="games", value=len(rows), unit="count")),
+                          data=dict(games=len(rows), skipped=skipped, think=interval([r["think"] for r in rows]),
+                                    pressure=interval([r["pressure"] * 100 for r in rows]),
+                                    usedByTen=interval([r["byTen"] * 100 for r in rows if r["byTen"] is not None]),
+                                    leftAtEnd=interval([r["left"] * 100 for r in rows if r["left"] is not None]),
+                                    lostOnTime=wilson(sum(r["timeout"] for r in losses), len(losses)),
+                                    wonOnTime=wilson(sum(r["timeout"] for r in wins), len(wins))))
+
+
+TOOLS = (TimeManagement, PerformanceTrends, TimeUse)

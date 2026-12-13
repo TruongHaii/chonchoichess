@@ -67,3 +67,17 @@ def test_a_new_game_gives_a_new_answer(six, provider):
     six.post(f"{API}/players/alpha/sync", json={})
     second = style(six)
     assert second["id"] != first["id"] and second["result"]["data"]["games"] == 7
+
+
+def test_time_use_reads_the_stored_clocks(client, provider):
+    clocked = "1. e4 {[%clk 0:02:58]} 1... e5 {[%clk 0:02:59]} 2. Nf3 {[%clk 0:02:50]} 2... Nc6 {[%clk 0:02:57]} 3. Bc4 {[%clk 0:00:15]} 3... Bc5 {[%clk 0:02:50]}"
+    games = [played(n + 1, clocked, n % 2 == 0) for n in range(4)]
+    provider.add("2026-01", *games)
+    client.post(f"{API}/players/import", json=dict(username="alpha"))
+    found = client.post(f"{API}/tools/time-use/runs", json=dict(player="alpha", settings=dict(minGames=3))).json()
+    assert found["status"] == "completed", found
+    data = found["result"]["data"]
+    assert data["games"] == 4 and data["think"]["n"] == 4 and data["lostOnTime"] is None  # all four were drawn
+    # As White: 2, 8 and 155 s (2:50 down to 0:15); as Black: 1, 2 and 7 s.
+    assert data["think"]["mean"] == round(((2 + 8 + 155) / 3 + (1 + 2 + 7) / 3) / 2, 1)
+    assert client.post(f"{API}/tools/time-use/runs", json=dict(player="alpha", settings=dict(minGames=5))).json()["errorCode"] == "TOO_FEW_GAMES"

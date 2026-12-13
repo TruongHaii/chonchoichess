@@ -183,16 +183,20 @@ class ToolRuns:
             found = list(db.execute(select(Game, PlayerGame).join(PlayerGame, PlayerGame.game_id == Game.id).where(PlayerGame.player_id == row.player_id)
                                     .order_by(Game.end_time_utc.desc(), Game.id)))
             moves: dict[str, list[str]] = {}
-            for game_id, uci in db.execute(select(Move.game_id, Move.uci).where(Move.game_id.in_(select(PlayerGame.game_id).where(PlayerGame.player_id == row.player_id))).order_by(Move.game_id, Move.ply)):
+            clocks: dict[str, list[int | None]] = {}
+            for game_id, uci, clock in db.execute(select(Move.game_id, Move.uci, Move.clock_ms).where(Move.game_id.in_(select(PlayerGame.game_id).where(PlayerGame.player_id == row.player_id))).order_by(Move.game_id, Move.ply)):
                 moves.setdefault(game_id, []).append(uci)
+                clocks.setdefault(game_id, []).append(clock)
         for g, _ in found:
             if len(moves.get(g.id, ())) != g.ply_count:  # moves are stored when a game is first opened
                 try:
-                    moves[g.id] = [m.uci for m in games.moves(self._factory, g.id)]
+                    stored = games.moves(self._factory, g.id)
+                    moves[g.id], clocks[g.id] = [m.uci for m in stored], [m.clock_ms for m in stored]
                 except AppError:
-                    moves[g.id] = []
+                    moves[g.id], clocks[g.id] = [], []
         return tuple(dict(gameId=g.id, color=link.player_color, outcome=link.derived_outcome, endTime=g.end_time_utc, timeClass=g.time_class,
-                          initialFen=g.initial_fen, moves=tuple(moves.get(g.id, ()))) for g, link in found)
+                          initialFen=g.initial_fen, moves=tuple(moves.get(g.id, ())), clocks=tuple(clocks.get(g.id, ())), timeControl=g.time_control,
+                          termination=g.termination) for g, link in found)
 
     def _facts(self, row: ToolRun) -> dict:
         """All stored games of a player, so a tool can show how the reviewed ones were selected."""
