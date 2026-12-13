@@ -264,6 +264,8 @@ def test_the_review_tools_are_installed_and_say_when_wdl_is_missing(config, prov
         board = {tool: run(client, tool, gameId=game).json()["status"] for tool in ("positional", "opening", "phase", "endgame")}
         assert board == dict(positional="completed", opening="completed", phase="completed", endgame="unavailable")  # a mate in four reaches no endgame
         assert run(client, "time-management", gameId=game).json()["errorCode"] == "NO_TIME_CONTROL"
+        found = run(client, "tactics", gameId=game).json()
+        assert found["status"] == "completed" and any(e["mate"] for e in found["result"]["data"]["events"])  # the scripted game ends in mate
         timed = client.post(f"{API}/games/import-pgn", json=dict(pgn=golden.RESIGNED.replace('[Event', '[TimeControl "180"]\n[Event'))).json()["id"]
         clock = run(client, "time-management", gameId=timed).json()
         assert clock["status"] == "partial" and clock["result"]["coverage"] == dict(moves=6, withClock=3)  # only three moves carry a clock
