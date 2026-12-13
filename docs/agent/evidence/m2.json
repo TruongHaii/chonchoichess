@@ -23,5 +23,14 @@
     }
   },
   "digest": "c1418bd089b52ce29d6973fa9907279e5c914f583e4593cfc47b3a0a0530ddb6",
-  "reviews": {}
+  "reviews": {
+    "claude": {
+      "checks": "c58217dac62ba38ea116a8a5cfdfa083660669bb2ca95f9cbf29109c330d24dc",
+      "findings": [
+        "apps/api/app/services/games.py:111-124 together with apps/api/app/services/history.py:108-109. For a Lichess player, the list of months (from account creation to `now()`) is computed locally, and it is marked fresh for a fixed hour (`index_json = dict(freshUntil=now() + 3600)`). No server sends that freshness value. `Known.state` treats any month that is missing from `archives` as certainly `empty` while `index_fresh > now`. Scenario: a Lichess player is imported or refreshed at 2026-12-31 23:30 UTC, so the months run up to 2026-12 and the list is fresh until 00:30. At 2027-01-01 00:20 the user picks 'Today' (UTC), plays some games, or opens the calendar. `months()` returns 2026-12 (stale) and 2027-01 (`empty`). `cover()` drops `empty` months from `due` (history.py:165, 170), so it downloads only December and never asks Lichess about January. After that, `certain()` reports `complete=True`. `month_days` marks 1 January as `known=True` with count 0, and Calendar.tsx:61 shows it as a certain zero ('\u00b7'). The list shows a complete total of 0 even though games were played in January. This breaks \u00a76.1 and \u00a76.3 ('distinguish unknown/loading from true zero', 'A failed fetch does not falsely show 0 games'). Chess.com is not affected in the same way, because its month list comes from the server with the server's own max-age. Here the month list is computed locally, so a month that starts during the invented hour can never be in it. No test in test_lichess.py or test_calendar.py covers a month starting while the Lichess month list is still marked fresh. Possible fix: for Lichess, keep the list fresh at most until the next UTC month begins, or treat months after the computed list as `notLoaded`."
+      ],
+      "revision": "28c01880771b5ebd2e2d49cb5dc1d12dd26b3f62",
+      "verdict": "FAIL"
+    }
+  }
 }
