@@ -36,7 +36,7 @@ class TimeManagement:
     def availability(self, runtime: dict) -> Availability:
         return Availability(available=True)
 
-    def validate(self, request, context) -> None:
+    def validate(self, settings: dict) -> None:
         pass
 
     def run(self, request, context):
@@ -111,8 +111,8 @@ class PerformanceTrends:
     def availability(self, runtime: dict) -> Availability:
         return Availability(available=True)
 
-    def validate(self, request, context) -> None:
-        if context.settings["timeClass"] not in ("all", "bullet", "blitz", "rapid", "daily"):
+    def validate(self, settings: dict) -> None:
+        if settings["timeClass"] not in ("all", "bullet", "blitz", "rapid", "daily"):
             raise ValueError("timeClass")
 
     def run(self, request, context):

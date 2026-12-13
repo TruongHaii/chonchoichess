@@ -89,6 +89,7 @@ class Context:
     engine: Any = None                   # a borrowed engine for engine tools, None otherwise
     history: tuple[dict, ...] = ()       # reviewed games of a player, for player tools
     facts: dict = field(default_factory=dict)  # about all stored games of a player, reviewed or not
+    runtime: dict = field(default_factory=dict)  # settings and engine, for tools that open optional engines
     flag: threading.Event = field(default_factory=threading.Event)
 
     def check(self) -> None:
@@ -101,6 +102,7 @@ class Tool(Protocol):
 
     def availability(self, runtime: dict) -> Availability: ...
 
-    def validate(self, request: Request, context: Context) -> None: ...
+    def validate(self, settings: dict) -> None:
+        """Raise ValueError for a setting out of range. Runs before anything is stored or queued."""
 
     def run(self, request: Request, context: Context) -> ToolResult: ...

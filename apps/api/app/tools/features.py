@@ -98,7 +98,7 @@ class _Static:
     def availability(self, runtime: dict) -> Availability:
         return Availability(available=True)
 
-    def validate(self, request, context) -> None:
+    def validate(self, settings: dict) -> None:
         pass
 
 

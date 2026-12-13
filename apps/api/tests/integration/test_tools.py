@@ -26,8 +26,8 @@ class Counter:
     def availability(self, runtime):
         return Availability(available=True)
 
-    def validate(self, request, context):
-        if context.settings["side"] not in ("both", "white", "black"):
+    def validate(self, settings):
+        if settings["side"] not in ("both", "white", "black"):
             raise ValueError("side")
 
     def run(self, request, context):
@@ -44,7 +44,7 @@ class Double:
     def availability(self, runtime):
         return Availability(available=True)
 
-    def validate(self, request, context):
+    def validate(self, settings):
         pass
 
     def run(self, request, context):
@@ -61,7 +61,7 @@ class Slow:
     def availability(self, runtime):
         return Availability(available=True)
 
-    def validate(self, request, context):
+    def validate(self, settings):
         pass
 
     def run(self, request, context):
@@ -77,7 +77,7 @@ class Missing:
     def availability(self, runtime):
         return Availability(available=False, reason="LC0_NOT_INSTALLED", setup="docs/analysis/setup.md#lc0")
 
-    def validate(self, request, context):
+    def validate(self, settings):
         pass
 
     def run(self, request, context):
@@ -101,7 +101,7 @@ class Games:
     def availability(self, runtime):
         return Availability(available=True)
 
-    def validate(self, request, context):
+    def validate(self, settings):
         pass
 
     def run(self, request, context):
@@ -159,7 +159,8 @@ def test_settings_and_versions_change_the_key(client, imported, box):
     white = run(client, "counter", gameId=game, settings=dict(side="white")).json()
     assert white["id"] != both["id"] and white["result"]["metrics"][0]["value"] == 4 and white["settings"] == dict(side="white")
     assert run(client, "counter", gameId=game, settings=dict(depth=30)).json()["error"]["code"] == "TOOL_SETTINGS"
-    assert run(client, "counter", gameId=game, settings=dict(side="nobody")).json()["status"] == "failed"
+    refused = run(client, "counter", gameId=game, settings=dict(side="nobody"))
+    assert refused.status_code == 422 and refused.json()["error"]["code"] == "TOOL_SETTINGS"  # refused before anything is stored
     registry = client.app.state.tools.registry
     key = registry.key("double", dict(game="x"), {})
     box["counter"].metadata = box["counter"].metadata.model_copy(update=dict(version="2"))

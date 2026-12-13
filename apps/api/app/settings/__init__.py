@@ -27,6 +27,18 @@ def find_engine() -> str | None:
     return shutil.which("stockfish") or next((p for p in places if os.access(p, os.X_OK)), None)
 
 
+def find_lc0() -> str | None:
+    """CHESS_LAB_LC0 first, then the Homebrew places. LCZero is optional."""
+    given = os.environ.get("CHESS_LAB_LC0")
+    if given:
+        return given
+    return shutil.which("lc0") or next((p for p in ("/opt/homebrew/bin/lc0", "/usr/local/bin/lc0") if os.access(p, os.X_OK)), None)
+
+
+def _path(name: str) -> Path | None:
+    return Path(os.environ[name]).expanduser() if os.environ.get(name) else None
+
+
 @dataclass(frozen=True)
 class Settings:
     database: Path = field(default_factory=lambda: Path(os.environ.get("CHESS_LAB_DB", ROOT / ".runtime/chess-lab.sqlite")))
@@ -44,6 +56,11 @@ class Settings:
     chesscom: str = field(default_factory=lambda: os.environ.get("CHESS_LAB_CHESSCOM_URL", "https://api.chess.com"))
     lichess: str = field(default_factory=lambda: os.environ.get("CHESS_LAB_LICHESS_URL", "https://lichess.org"))
     web_dist: Path = field(default_factory=lambda: Path(os.environ.get("CHESS_LAB_WEB_DIST", ROOT / "apps/web/dist")))
+    # Optional engines and tables, see docs/analysis/optional-engines.md
+    lc0: str | None = field(default_factory=find_lc0)
+    lc0_weights: Path | None = field(default_factory=lambda: _path("CHESS_LAB_LC0_WEIGHTS"))
+    maia: Path | None = field(default_factory=lambda: _path("CHESS_LAB_MAIA"))
+    syzygy: tuple[Path, ...] = field(default_factory=lambda: tuple(Path(p).expanduser() for p in os.environ.get("CHESS_LAB_SYZYGY", "").split(os.pathsep) if p))
 
 
 @lru_cache

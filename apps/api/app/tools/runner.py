@@ -65,6 +65,10 @@ class ToolRuns:
         settings = {**tool.metadata.settings, **request.settings}
         if unknown := set(request.settings) - set(tool.metadata.settings):
             raise AppError("TOOL_SETTINGS", 422, "This tool has no such setting", settings=sorted(unknown))
+        try:
+            tool.validate(settings)
+        except (TypeError, ValueError) as error:
+            raise AppError("TOOL_SETTINGS", 422, "A setting of this tool is out of range", settings=[str(error)]) from None
         inputs = self._inputs(tool_id, request)
         key = self.registry.key(tool_id, inputs, settings)
         with self._factory() as db:
@@ -155,14 +159,15 @@ class ToolRuns:
             with self._factory() as db:
                 g = db.get(Game, row.game_id)
                 game = dict(id=g.id, pgn=g.pgn, initialFen=g.initial_fen, result=g.final_result, timeControl=g.time_control, timeClass=g.time_class,
-                            headers=g.headers_json, plyCount=g.ply_count, white=g.white_name, black=g.black_name)
+                            headers=g.headers_json, plyCount=g.ply_count, white=g.white_name, black=g.black_name,
+                            whiteRating=g.white_rating, blackRating=g.black_rating)
                 if row.review_id:
                     run = db.get(AnalysisRun, row.review_id)
                     by_ply = {m.ply: m for m in stored}
                     rows = db.scalars(select(MoveAnalysis).where(MoveAnalysis.run_id == run.id).order_by(MoveAnalysis.ply))
                     review = dict(id=run.id, preset=run.preset, versions=run.versions_json, profile=run.profile_json, engine=run.engine_json,
                                   summary=run.summary_json, rows=tuple(from_row(r, by_ply[r.ply]) for r in rows))
-        return Context(game=game, moves=moves, review=review, results=results, settings=row.settings_json, history=self._history(row), facts=self._facts(row), flag=flag)
+        return Context(game=game, moves=moves, review=review, results=results, settings=row.settings_json, history=self._history(row), facts=self._facts(row), runtime=self._runtime(), flag=flag)
 
     def _facts(self, row: ToolRun) -> dict:
         """All stored games of a player, so a tool can show how the reviewed ones were selected."""
@@ -215,7 +220,6 @@ class ToolRuns:
             if tool.metadata.needs_review and row.game_id and context.review is None:
                 result = ToolResult(status="unavailable", reason="NO_REVIEW")
             else:
-                tool.validate(request, context)
                 result = tool.run(request, context)
                 if not isinstance(result, ToolResult):
                     raise TypeError("a tool has to return a ToolResult")

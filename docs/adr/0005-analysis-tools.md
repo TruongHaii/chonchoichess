@@ -12,3 +12,14 @@ Accepted on 2026-12-13 for `m3/integration`. The owner started milestone 3 befor
 | Tool results live in their own table `tool_run`, deleted with their game, player or review | Tools never change the review of milestone 1 |
 | Instant tools answer in the request. Engine tools wait in a queue of their own, with the job time limit as a hard limit | The page shows quick results at once and keeps a deliberate button for expensive work |
 | A tool that needs a review uses the newest complete review of the game, or the one the request names | Results say which review they come from |
+
+## Settings are checked before a run is stored
+
+`validate(settings)` raises `ValueError` for a value out of range. The request is refused with `422 TOOL_SETTINGS`
+before anything is stored or queued, also for engine tools, so a bad budget never waits in the queue.
+
+## Optional engines
+
+LCZero, Maia and Syzygy are found through `CHESS_LAB_LC0`, `CHESS_LAB_LC0_WEIGHTS`, `CHESS_LAB_MAIA` and
+`CHESS_LAB_SYZYGY`. Each tool opens its engine or tables for one run and closes them. Setup: `docs/analysis/optional-engines.md`.
+
