@@ -806,6 +806,13 @@ class GateTest(Project):
         self.lab('approve', '0', say='APPROVE M0', ok=False)
         self.lab('approve', '0', say='APPROVE M0 WITHOUT CODEX REVIEW')
 
+    def test_a_release_review_that_answers_clears_the_strikes_of_its_provider(self):
+        self.make(approve=False, behave='reply = PASS')
+        self.evidence(0, reviews=())
+        self.sql('UPDATE providers SET strikes=2 WHERE name="codex"')
+        self.lab('review', '0', '--by', 'codex')
+        self.assertEqual(self.sql('SELECT strikes FROM providers WHERE name="codex"'), [(0,)])
+
     def test_verdict_reaches_the_reviewed_commit_when_the_branch_moves_first(self):
         self.make(approve=False)
         self.evidence(0, reviews=())

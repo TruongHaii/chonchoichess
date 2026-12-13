@@ -161,7 +161,7 @@ class SandboxTest(unittest.TestCase):
             (folder / 'export.json').write_text('private')
             for network in (False, True):
                 self.denied(f"open({str(folder / 'export.json')!r}).read()", network=network)
-                status, output = self.run_code(f"import os; os.listdir({str(folder.parent)!r})", network=network)
+                status, output = self.run_code(f"import os; os.listdir({str(folder)!r})", network=network)  # only a folder of this test
                 self.assertNotEqual(status, 0, output)
         (self.box / 'work/own').write_text('mine')
         status, output = self.run_code("import tempfile, os; print(open('own').read(), os.path.isdir(tempfile.gettempdir()))")
@@ -369,6 +369,15 @@ class RuntimeRootTest(unittest.TestCase):
             cache.mkdir()
             with mock.patch.dict(os.environ, HOME=str(home)):
                 self.assertIn(cache, sandbox.runtime_roots())
+
+
+class SkipTest(unittest.TestCase):
+    def test_skips_are_named_by_their_test_also_with_a_docstring(self):
+        import control
+        output = ('test_plain (test_x.A.test_plain) ... skipped \'launchd\'\n'
+                  'test_described (test_x.A.test_described)\nRuns the real service. ... skipped \'opt-in\'\n'
+                  'test_ok (test_x.A.test_ok) ... ok\n')
+        self.assertEqual(control.outcome(0, output)['skipped'], ['test_plain (test_x.A.test_plain)', 'test_described (test_x.A.test_described)'])
 
 
 class PlainFileTest(unittest.TestCase):

@@ -95,3 +95,13 @@ All checks passed, the four live checks included, and Claude's review passed. Co
 3. Code under test can connect to services that already listen on this Mac's loopback addresses. **Kept as a known limit.** Tests need loopback for the servers they start, and the macOS sandbox cannot tell a port the code opened from one it found. The owner's services on this Mac should not trust a connection only because it is local.
 4. Code under test could read files that other programs leave in shared temporary folders. `/private/tmp`, `/private/var/tmp`, `/private/var/folders`, `/Users/Shared` and `/Volumes` are now closed, except for the folder of the run. The coordinator tests and the full milestone 1 check, with Chromium, pass inside the closed sandbox.
 
+## Round 25, on `de0c5b4`
+
+All checks passed, the four live checks included, and Claude's review passed. Codex found three points, all confirmed with a failing test and fixed on 2026-12-13:
+
+1. A release review that answered did not clear its provider's count of limits, so limits days apart could still block the coordinator. An answer now clears it, as for tasks.
+2. An installer that timed out removed the job by its label, even when the owner had meanwhile installed another one. It now removes only the file it wrote itself.
+3. A skipped test with a docstring was named by its description. The name is now taken from the line before.
+
+The sandbox test that listed `/private/tmp`, found in the milestone 1 round, now lists only a folder of the test.
+

@@ -60,6 +60,23 @@ class ServiceTest(Project):
         self.assertEqual(list((home / 'Library/LaunchAgents').iterdir()), [])
 
     @unittest.skipUnless(sys.platform == 'darwin', 'launchd')
+    def test_a_timed_out_install_leaves_a_replacement_alone(self):
+        """The owner removed the job and installed another while this installer was still waiting for its tick."""
+        self.make()
+        home, log = self.root.parent / 'home', self.bin / 'launchctl-calls'
+        self.env.update(HOME=str(home), LAB_SERVICE_LABEL='local.chess-position-lab.test-stub', LAB_SERVICE_WAIT='2')
+        plist = home / 'Library/LaunchAgents/local.chess-position-lab.test-stub.plist'
+        loaded = self.bin / 'loaded'
+        swap = f'{sys.executable} -c "import plistlib, sys; p = sys.argv[1]; d = plistlib.load(open(p, \'rb\')); d[\'EnvironmentVariables\'][\'LAB_SERVICE_RUN\'] = \'other\'; plistlib.dump(d, open(p, \'wb\'))" {plist}'
+        (self.bin / 'launchctl').write_text(f'#!/bin/sh\necho "$1" >> {log}\ncase "$1" in print) test -f {loaded};; bootstrap) touch {loaded}; {swap};; bootout) rm -f {loaded};; esac\n')
+        (self.bin / 'launchctl').chmod(0o755)
+        result = self.agent('install')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('replaced', result.stderr)
+        self.assertNotIn('bootout', log.read_text())
+        self.assertTrue(plist.exists() and loaded.exists())
+
+    @unittest.skipUnless(sys.platform == 'darwin', 'launchd')
     def test_a_run_by_the_owner_does_not_prove_the_service(self):
         self.make()
         home = self.root.parent / 'home'
