@@ -148,7 +148,7 @@ table { border-collapse: collapse; width: 100%; } .scores { table-layout: fixed;
 }
 @media (max-width: 560px) {
   .center, .right { padding: 10px; } .top { gap: 6px; padding: 6px 8px; } .brand { display: none; } .entry-card { padding: 20px; }
-  .dash-link .dash-text { display: none; } .dash-link { min-width: 42px; justify-content: center; }
+  .dash-link .dash-text { display: none; } .dash-link { min-width: 42px; justify-content: center; } .top { gap: 4px; }
   .board-row { grid-template-columns: 28px minmax(0, 1fr); gap: 5px; } .controls { gap: 4px; } .position { order: -1; flex-basis: 100%; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
@@ -227,7 +227,7 @@ table { border-collapse: collapse; width: 100%; } .scores { table-layout: fixed;
 
 .dash-link { display: inline-flex; align-items: center; gap: 6px; } .dash-icon { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
 
-.square.marked::before { content: ""; position: absolute; inset: 2px; border: 3px solid var(--mark, #2c7be5); border-radius: 3px; pointer-events: none; z-index: 1; }
+.square.marked::before { content: ""; position: absolute; inset: 3px; border: 3px dashed #d9480f; border-radius: 50%; background: #d9480f26; pointer-events: none; z-index: 1; }
 .marks-note { margin: 4px 0 0; text-align: center; }
 .deep-choice { margin-top: 8px; } .deep-choice .check { display: flex; gap: 8px; align-items: flex-start; }
 .tool-sets { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; margin: 8px 0; }
@@ -240,3 +240,4 @@ table { border-collapse: collapse; width: 100%; } .scores { table-layout: fixed;
 table.compact { width: 100%; border-collapse: collapse; font-size: .9em; } table.compact th, table.compact td { padding: 3px 6px; text-align: left; border-bottom: 1px solid var(--line); }
 table.compact tr.changed th, table.compact tr.changed td { font-weight: 600; }
 .counter-box { margin-top: 4px; }
+@media (max-width: 400px) { .top { gap: 2px; padding-inline: 6px; } .top .button { padding-inline: 8px; } .top .dash-link { padding-inline: 0; } }

@@ -59,9 +59,9 @@ interface Verdict { ply: number; san: string; result: string; played: string | n
 interface Human { ply: number; san: string; played: number; best: string | null; bestProbability: number | null; difficulty: number | null; level: number; human: { san: string; probability: number }[] }
 
 /** Asks the board to show squares of one position, and goes there. */
-function Mark({ ply, squares, label, jump, text }: { ply: number; squares: string[]; label: string; jump: Jump; text: string }) {
+function Mark({ ply, squares, label, jump, text, short }: { ply: number; squares: string[]; label: string; jump: Jump; text: string; short?: string }) {
   const { setMarks } = useMarks();
-  return <button type="button" className="button small" onClick={() => { jump.onLine(null); jump.onPly(ply); setMarks({ ply, squares, label }); }}>{text}</button>;
+  return <button type="button" className="button small" aria-label={text} title={text} onClick={() => { jump.onLine(null); jump.onPly(ply); setMarks({ ply, squares, label }); }}>{short ?? text}</button>;
 }
 
 function Counterplay({ found }: { found: Counter }) {
@@ -81,7 +81,7 @@ function Positional({ data, jump }: { data: Record<string, unknown>; jump: Jump 
   const feature = (k: string) => t(`feature.${k}` as Key) || k;
   const show = (ply: number, marks: Sides | undefined, side: 'white' | 'black', k: string, at: string) => {
     const squares = marks?.[side]?.[k] ?? [];
-    return squares.length > 0 ? <Mark ply={ply} squares={squares} label={`${feature(k)} · ${t(`side.${side}`)} · ${at}`} jump={jump} text={t('marks.on')} /> : null;
+    return squares.length > 0 ? <Mark ply={ply} squares={squares} label={`${feature(k)} · ${t(`side.${side}`)} · ${at}`} jump={jump} text={t('marks.on')} short={t('marks.short')} /> : null;
   };
   if (typeof data.ply === 'number') {
     const side = data.side as 'white' | 'black';
