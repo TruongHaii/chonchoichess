@@ -138,6 +138,15 @@ def test_pages_follow_the_order_and_a_cursor_fits_one_list_only(client, provider
         assert ask(client, **({"sort": sort} | cursor | change))["error"]["code"] == "INVALID_CURSOR", change
 
 
+def test_the_oldest_month_is_local(client, provider, clock):
+    """The first game of the oldest UTC month can fall on the last day of the month before, west of UTC."""
+    provider.add("2025-01", at(1, utc(2025, 1, 1, 0, 30)))
+    provider.add("2025-02", at(2, utc(2025, 2, 15)))
+    add(client)
+    oldest = {tz: ask(client, "calendar", month="2025-02", tz=tz)["oldestMonth"] for tz in ("America/Los_Angeles", "Asia/Ho_Chi_Minh", "UTC")}
+    assert oldest == {"America/Los_Angeles": "2024-12", "Asia/Ho_Chi_Minh": "2025-01", "UTC": "2025-01"}
+
+
 def test_a_month_is_downloaded_when_it_is_asked_for_and_never_called_empty_before(client, provider, clock):
     for month in range(1, 12):
         provider.add(f"2025-{month:02}", at(month, utc(2025, month, 15)))

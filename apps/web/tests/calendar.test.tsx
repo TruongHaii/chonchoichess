@@ -236,6 +236,16 @@ describe('calendar', () => {
     expect(asked).toEqual(['?month=2026-12&side=black&tz=Asia%2FHo_Chi_Minh']);
   });
 
+  it('leaves the order of the list out, because the calendar refuses what it does not know', async () => {
+    const asked: string[] = [];
+    await show({ 'GET /players/alpha/calendar': (_, url) => {
+      asked.push(url.search);
+      return url.searchParams.has('sort') ? failure('INVALID_REQUEST', 422) : { body: month(url.searchParams.get('month')!, { 9: 3 }) };
+    } }, '/players/alpha?sort=oldest');
+    await screen.findByRole('button', { name: / 9 tháng 12, 2026, 3 ván/ });
+    expect(asked).toEqual(['?month=2026-12&tz=Asia%2FHo_Chi_Minh']);
+  });
+
   it('marks days that nobody asked about, loads their month, and stops at the oldest one', async () => {
     const known = new Set(['2026-12', '2026-11']);
     const { user, server } = await show({
@@ -287,6 +297,19 @@ describe('calendar', () => {
     await user.click(screen.getByRole('button', { name: 'Áp dụng' }));
     expect(screen.getByRole('heading', { name: /tháng 11.*2026/i })).toBeTruthy();  // the calendar follows
     expect(screen.getAllByRole('gridcell', { selected: true })).toHaveLength(3);
+  });
+
+  it('keeps one day of the shown month reachable with Tab when a range covers two months', async () => {
+    const { user } = await show();
+    const set = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    const reachable = () => screen.getAllByRole('gridcell').flatMap((cell) => [...cell.querySelectorAll('button')]).filter((button) => button.tabIndex === 0);
+    await user.click(screen.getByRole('button', { name: 'Tháng trước' }));
+    await screen.findByRole('heading', { name: /tháng 11.*2026/i });
+    set('Từ ngày', '2026-11-15');
+    set('Đến ngày', '2026-12-05');
+    await user.click(screen.getByRole('button', { name: 'Áp dụng' }));
+    expect(screen.getByRole('heading', { name: /tháng 11.*2026/i })).toBeTruthy();
+    expect(reachable().map((button) => button.dataset.day)).toEqual(['2026-11-15']);
   });
 
   it('speaks English too', async () => {

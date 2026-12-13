@@ -278,6 +278,7 @@ def tick(db, state):
         column, budget = ('attempt', MAX_ATTEMPTS) if isinstance(error, worker.Candidate) else ('errors', MAX_PROVIDER_ERRORS)
         used = job['attempt'] if column == 'attempt' else job['errors'] + 1
         with db:
+            answered(db, *getattr(error, 'answered', ()))  # a rejection or a refused edit is still an answer
             record(db, f'{key} {column} {used} failed: {type(error).__name__}: {brief(error)}')
             if used >= budget:
                 block(db, f'{key}: {brief(error)}')
@@ -397,10 +398,12 @@ def collect(db, n, state, head, registry):
         found = json.loads(report.read_text()) if report.exists() else {}
         waits = {row['provider']: row.pop('retry_after', None) for row in found.values() if row.get('provider')}
         with db:
+            # A provider that answered a live check ends its series of limits first, so a limit met later in the
+            # same run starts a new series instead of being added to the old one or erased with it.
+            if not code:
+                answered(db, *{name.split('_')[1] for name, row in found.items() if row.get('result') == 'pass'})
             for provider in waits.keys() - set(away):
                 provider_limited(db, Quota(provider, waits[provider]))
-            if not code:  # a provider that answered its live checks ends its series of limits
-                answered(db, *{name.split('_')[1] for name, row in found.items() if row.get('result') == 'pass'})
         # A crashed or incomplete run fails every check it did not report.
         # Output is not kept. Provider diagnostics can quote prompts and do not belong in Git.
         missing = dict(result='fail')

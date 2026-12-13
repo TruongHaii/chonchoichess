@@ -195,9 +195,10 @@ def _execute(root, task, state, directory, attempt, available, paused):
 
     advance(attempt=attempt)
     try:
+        spoke = []  # providers that answered in this call, even if their answer is refused or rejected
         if point['phase'] == 'implement':
             implementer = choose(task['owner'], available)
-            advance(candidate=_implement(root, task, state, directory, point, attempt, implementer, registry),
+            advance(candidate=_implement(root, task, state, directory, point, attempt, implementer, registry, spoke),
                     implementer=implementer, phase='verify', refused='')
             if paused():
                 raise Paused('after the implementation')
@@ -221,11 +222,13 @@ def _execute(root, task, state, directory, attempt, available, paused):
         if point['phase'] == 'review':
             reviewer = choose(providers.OTHER[point['implementer']], available)
             answer = review(root, directory, sha, base, brief(task, point), reviewer, registry)
+            spoke.append(reviewer)
             if answer['verdict'] != 'PASS':
                 raise Rejected('- ' + '\n- '.join(answer['findings']))
             advance(phase='accepted', reviewer=reviewer)
         return dict(point)
     except Candidate as error:
+        error.answered = tuple(spoke)
         # Every candidate defect returns to the implementer, so no failure can repeat unchanged.
         text = redact(str(error))[:8000]
         # Refused edits made no candidate, so what was wrong before them still is.
@@ -234,7 +237,7 @@ def _execute(root, task, state, directory, attempt, available, paused):
         raise
 
 
-def _implement(root, task, state, directory, point, attempt, implementer, registry):
+def _implement(root, task, state, directory, point, attempt, implementer, registry, spoke):
     run_id = f'{attempt}-{os.urandom(6).hex()}'
     tree = directory / ('implement-' + run_id)
     git(root, 'worktree', 'add', '-b', f"work/{task['id']}/{run_id}", str(tree), point['candidate'])
@@ -250,6 +253,7 @@ def _implement(root, task, state, directory, point, attempt, implementer, regist
             'Return every changed file with its entire new content, or null content to delete it. Text files only. '
             'You cannot run the code or its tests. The coordinator applies the edits, installs locked dependencies and runs '
             'verification without network access.' + feedback), providers.EDITS, registry)
+        spoke.append(implementer)
         files = {f['path']: f['content'] for f in answer['files']}
         apply_files(tree, files, task['scope'])
         changed = [kind for kind, (source, _) in sandbox.LOCKS.items() if files.get(source) is not None]
