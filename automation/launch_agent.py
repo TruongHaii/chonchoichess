@@ -57,7 +57,11 @@ def served():
     return json.loads(result.stdout)['service'] if not result.returncode else ''
 
 
-def uninstall(path, domain):
+def uninstall(path, domain, run=None):
+    """With `run`, only the job that this installer wrote is removed. launchd knows jobs by label only, so the
+    file is checked right before and after: a replacement that the owner installs in between keeps its file."""
+    if run and not mine(path, run):
+        sys.exit('The service did not answer, and another installation replaced it. Nothing was removed')
     subprocess.run(['launchctl', 'bootout', f'{domain}/{LABEL}'], capture_output=True)
     end = time.time() + 15  # bootout returns before the job is gone
     while time.time() < end and not subprocess.run(['launchctl', 'print', f'{domain}/{LABEL}'], capture_output=True).returncode:
@@ -65,6 +69,8 @@ def uninstall(path, domain):
     if not subprocess.run(['launchctl', 'print', f'{domain}/{LABEL}'], capture_output=True).returncode:
         # Keep the file: it is how the owner finds and removes a job that is still loaded.
         sys.exit(f'{LABEL} is still running. Try again, or run: launchctl bootout {domain}/{LABEL}')
+    if run and not mine(path, run):
+        sys.exit(f'Another installation replaced this one while it was removed. Its file stays. Check it with: launchctl print {domain}/{LABEL}')
     path.unlink(missing_ok=True)
 
 
@@ -104,7 +110,8 @@ def main():
         sys.exit('Already installed. Run uninstall first')
     result = subprocess.run(['launchctl', 'bootstrap', domain, str(path)], capture_output=True, text=True)
     if result.returncode:
-        path.unlink()  # nothing was loaded by this run, so a job with this label belongs to somebody else
+        if mine(path, run):  # nothing was loaded by this run, so a job with this label belongs to somebody else
+            path.unlink()
         sys.exit('launchd did not accept the service. ' + result.stderr.strip())
     end = time.time() + int(os.environ.get('LAB_SERVICE_WAIT', 20))
     while time.time() < end:
@@ -112,9 +119,7 @@ def main():
             print('Installed', LABEL, 'and confirmed one service tick')
             return
         time.sleep(.5)
-    if not mine(path, run):  # the owner removed this job and installed another one meanwhile
-        sys.exit('The service did not answer, and another installation replaced it. Nothing was removed')
-    uninstall(path, domain)
+    uninstall(path, domain, run)
     sys.exit(f'The service did not run, so it was removed. See {state() / "service.log"}')
 
 
