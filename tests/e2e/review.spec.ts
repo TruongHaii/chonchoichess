@@ -294,7 +294,11 @@ test.describe('refused input', () => {
 test('the analysis tools answer on a real review, replay a line and the overview of the player opens', async ({ page }) => {
   await enter(page);
   await openGame(page, 'Duke_and_Count');
-  await analyze(page);
+  // An earlier test may have reviewed this game already; the tools reuse that review.
+  await page.getByLabel('Mức phân tích').selectOption('quick');
+  const done = page.getByRole('row', { name: /^Độ chính xác/ });
+  await expect(done.or(page.getByRole('button', { name: 'Phân tích ván đấu' }))).toBeVisible();
+  if (!(await done.isVisible())) await analyze(page);
   await finished(page);
   await page.getByRole('tab', { name: 'Công cụ' }).click();
   const moments = page.getByRole('article', { name: 'Thời điểm then chốt' });

@@ -62,7 +62,7 @@ export function Workspace({ username }: { username: string | null }) {
         <Link to="/" className="brand"><img src="/mark.svg" alt="" width="26" height="26" /><span>{SITE}</span></Link>
         <span className="who">{username === null ? t('history.study') : `@${bareName(username)}${siteOf(username) === 'lichess' ? ' · Lichess' : ''}`}</span>
         <span className="spacer" />
-        {username !== null && <Link to={`/players/${encodeURIComponent(username)}/dashboard`} className="button quiet">{t('dash.open')}</Link>}
+        {username !== null && <Link to={`/players/${encodeURIComponent(username)}/dashboard`} className="button quiet dash-link" aria-label={t('dash.open')} title={t('dash.open')}><svg className="dash-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 14V9m4 5V5m4 9V7m4 7V2" /></svg><span className="dash-text">{t('dash.open')}</span></Link>}
         <Link to="/" className="button quiet">{t('app.change')}</Link>
         <Preferences />
       </header>

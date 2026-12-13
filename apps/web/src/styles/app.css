@@ -148,6 +148,7 @@ table { border-collapse: collapse; width: 100%; } .scores { table-layout: fixed;
 }
 @media (max-width: 560px) {
   .center, .right { padding: 10px; } .top { gap: 6px; padding: 6px 8px; } .brand { display: none; } .entry-card { padding: 20px; }
+  .dash-link .dash-text { display: none; } .dash-link { min-width: 42px; justify-content: center; }
   .board-row { grid-template-columns: 28px minmax(0, 1fr); gap: 5px; } .controls { gap: 4px; } .position { order: -1; flex-basis: 100%; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
@@ -223,3 +224,5 @@ table { border-collapse: collapse; width: 100%; } .scores { table-layout: fixed;
 .chart .grid { stroke: var(--line); stroke-width: 1; } .chart .axis { fill: var(--soft); font-size: 9px; }
 .chart .series { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; }
 .chart .dot { fill: var(--accent); stroke: var(--surface); stroke-width: 2; } .chart .dot.loss { fill: var(--surface); stroke: var(--accent); }
+
+.dash-link { display: inline-flex; align-items: center; gap: 6px; } .dash-icon { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
