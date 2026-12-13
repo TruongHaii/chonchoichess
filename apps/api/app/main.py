@@ -19,6 +19,9 @@ from .analysis.engine import Engine, EngineFailed, fingerprint
 from .errors import AppError
 from .routes import router
 from .services import chesscom, lichess
+from .tools import default_tools
+from .tools.registry import Registry
+from .tools.runner import ToolRuns
 from .services.jobs import Jobs
 from .settings import VERSION, Settings, settings
 
@@ -49,7 +52,7 @@ def engine_probe(config: Settings):
     return probe
 
 
-def create(config: Settings | None = None, *, transport=None, make_engine=None, sleep=time.sleep) -> FastAPI:
+def create(config: Settings | None = None, *, transport=None, make_engine=None, sleep=time.sleep, tools=None) -> FastAPI:
     config = config or settings()
 
     @asynccontextmanager
@@ -60,10 +63,14 @@ def create(config: Settings | None = None, *, transport=None, make_engine=None, 
         app.state.providers = dict(chesscom=chesscom.Client(transport, sleep), lichess=lichess.Client(transport, sleep))
         app.state.jobs = Jobs(app.state.factory, config, make_engine)
         app.state.engine_version = (lambda: ("scripted", None)) if make_engine else engine_probe(config)
+        runtime = lambda: dict(engine=app.state.engine_version()[0], settings=config)
+        app.state.tools = ToolRuns(app.state.factory, Registry(default_tools() if tools is None else tools), runtime, config.job_seconds)
         app.state.jobs.start()
+        app.state.tools.start()
         try:
             yield
         finally:
+            app.state.tools.stop()
             app.state.jobs.stop()
             for provider in app.state.providers.values():
                 provider.close()

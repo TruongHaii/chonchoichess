@@ -16,6 +16,7 @@ from ..db.models import AnalysisRun, Game, PlayerGame, SavedMove
 from ..errors import AppError
 from ..services import games, history, jobs, pgn
 from ..settings import VERSION
+from ..tools import base as tools
 
 router = APIRouter(prefix="/api/v1", responses={code: {"model": s.ErrorReply} for code in (404, 422, 429, 503)})
 Limit = Annotated[int, Query(ge=1, le=100)]
@@ -295,3 +296,48 @@ def export(request: Request) -> JSONResponse:
     """All local data in one JSON file."""
     with request.app.state.factory() as session:
         return JSONResponse(games.export(session), headers={"Content-Disposition": 'attachment; filename="chon-choi-chess.json"'})
+
+
+# --- milestone 3: analysis tools ---
+
+def _tool_run(row, reused: bool = False) -> s.ToolRunReply:
+    return s.ToolRunReply(id=row.id, tool_id=row.tool_id, tool_version=row.tool_version, game_id=row.game_id, review_id=row.review_id, ply=row.ply,
+                          settings=row.settings_json, status=row.status, error_code=row.error_code, created_at=row.created_at, finished_at=row.finished_at,
+                          seconds=row.seconds, cache_hit=reused, result=row.result_json)
+
+
+@router.get("/tools")
+def tool_catalog(request: Request) -> s.ToolCatalog:
+    """Every installed tool, with what it needs and whether it can run on this computer now."""
+    return s.ToolCatalog(tools=[s.ToolCard(**meta.model_dump(), available=ready.available, reason=ready.reason, setup=ready.setup)
+                                for meta, ready in request.app.state.tools.catalog()])
+
+
+@router.post("/tools/{tool_id}/runs", status_code=202, responses={200: {"model": s.ToolRunReply}})
+def run_tool(tool_id: str, body: s.ToolRunRequest, request: Request, response: Response) -> s.ToolRunReply:
+    """Instant tools answer with their result. Engine tools are queued, and the reply says how to follow them."""
+    if (body.game_id is None) == (body.player is None):
+        raise AppError("TOOL_SELECTION", 422, "Choose either a game or a player")
+    if body.player and body.ply is not None:
+        raise AppError("TOOL_SELECTION", 422, "A move belongs to a game, not to a player")
+    run, reused = request.app.state.tools.submit(tool_id, tools.Request(game_id=body.game_id, player=body.player, ply=body.ply, run_id=body.run_id, settings=body.settings))
+    response.status_code = 202 if run.status in ("queued", "running") else 200
+    return _tool_run(run, reused)
+
+
+@router.get("/tool-runs/{run_id}")
+def tool_run(run_id: str, request: Request) -> s.ToolRunReply:
+    return _tool_run(request.app.state.tools.get(run_id))
+
+
+@router.post("/tool-runs/{run_id}/cancel")
+def cancel_tool_run(run_id: str, request: Request) -> s.ToolRunReply:
+    return _tool_run(request.app.state.tools.cancel(run_id))
+
+
+@router.get("/games/{game_id}/tool-runs")
+def game_tool_runs(game_id: str, request: Request) -> s.ToolRuns:
+    """Every run of every tool on this game, newest first, so that runs can be compared side by side."""
+    with request.app.state.factory() as session:
+        games.game(session, game_id)
+    return s.ToolRuns(items=[_tool_run(row) for row in request.app.state.tools.runs(game_id)])

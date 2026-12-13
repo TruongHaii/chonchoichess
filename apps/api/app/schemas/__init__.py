@@ -433,3 +433,56 @@ class SavedMoves(Model):
 
 class Deleted(Model):
     deleted: int
+
+
+# --- milestone 3: analysis tools ---
+
+ToolStatus = Literal["queued", "running", "completed", "partial", "unavailable", "failed", "cancelled"]
+
+
+class ToolCard(Model):
+    id: str
+    version: str
+    priority: Literal["P0", "P1"]
+    scope: list[Literal["move", "game", "player"]]
+    requires: list[str]
+    needs_review: bool
+    algorithm: str
+    cost: Literal["instant", "engine", "heavy"]
+    settings: dict[str, Any]
+    available: bool
+    reason: str | None
+    setup: str | None
+
+
+class ToolCatalog(Model):
+    tools: list[ToolCard]
+
+
+class ToolRunRequest(Model):
+    game_id: str | None = Field(default=None, max_length=40)
+    player: str | None = Field(default=None, max_length=60)
+    ply: int | None = Field(default=None, ge=1, le=2000)
+    run_id: str | None = Field(default=None, max_length=40)
+    settings: dict[str, Any] = {}
+
+
+class ToolRunReply(Model):
+    id: str
+    tool_id: str
+    tool_version: str
+    game_id: str | None
+    review_id: str | None
+    ply: int | None
+    settings: dict[str, Any]
+    status: ToolStatus
+    error_code: str | None
+    created_at: datetime
+    finished_at: datetime | None
+    seconds: float | None
+    cache_hit: bool = False
+    result: dict[str, Any] | None   # a ToolResult: status, metrics, data, evidence, coverage, warnings, reason
+
+
+class ToolRuns(Model):
+    items: list[ToolRunReply]

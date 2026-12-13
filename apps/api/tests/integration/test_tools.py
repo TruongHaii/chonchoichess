@@ -1,0 +1,251 @@
+"""The registry of milestone 3 with stand-in tools. None of them is part of the app: they register like any new tool would."""
+import dataclasses
+import threading
+import time
+
+from fastapi.testclient import TestClient
+import httpx
+import pytest
+
+from app.main import create
+from app.tools.base import Availability, Cancelled, Metric, ToolMetadata, ToolResult
+from app.tools.registry import Registry
+from tests.conftest import ORIGIN, provider_game
+from tests.fixtures import golden
+
+API = "/api/v1"
+
+
+class Counter:
+    """Counts the reviewed half-moves. Instant, needs a review."""
+    metadata = ToolMetadata(id="counter", version="1", priority="P0", scope=("game", "move"), algorithm="count rows", settings=dict(side="both"))
+
+    def __init__(self):
+        self.calls = 0
+
+    def availability(self, runtime):
+        return Availability(available=True)
+
+    def validate(self, request, context):
+        if context.settings["side"] not in ("both", "white", "black"):
+            raise ValueError("side")
+
+    def run(self, request, context):
+        self.calls += 1
+        rows = [r for r in context.review["rows"] if context.settings["side"] in ("both", r["side"])]
+        if request.ply:
+            rows = [r for r in rows if r["ply"] == request.ply]
+        return ToolResult(status="completed", metrics=(Metric(name="rows", value=len(rows), unit="count"),), coverage=dict(analyzed=len(rows)))
+
+
+class Double:
+    metadata = ToolMetadata(id="double", version="1", priority="P0", scope=("game",), requires=("counter",), algorithm="twice the count")
+
+    def availability(self, runtime):
+        return Availability(available=True)
+
+    def validate(self, request, context):
+        pass
+
+    def run(self, request, context):
+        count = context.results["counter"].metrics[0].value
+        return ToolResult(status="completed", metrics=(Metric(name="twice", value=2 * count, unit="count"),))
+
+
+class Slow:
+    metadata = ToolMetadata(id="slow", version="1", priority="P1", scope=("game",), needs_review=False, algorithm="waits", cost="engine")
+
+    def __init__(self):
+        self.started = threading.Event()
+
+    def availability(self, runtime):
+        return Availability(available=True)
+
+    def validate(self, request, context):
+        pass
+
+    def run(self, request, context):
+        self.started.set()
+        while True:
+            context.check()
+            time.sleep(.01)
+
+
+class Missing:
+    metadata = ToolMetadata(id="missing", version="1", priority="P1", scope=("game",), needs_review=False, algorithm="needs an engine that is not here")
+
+    def availability(self, runtime):
+        return Availability(available=False, reason="LC0_NOT_INSTALLED", setup="docs/analysis/setup.md#lc0")
+
+    def validate(self, request, context):
+        pass
+
+    def run(self, request, context):
+        raise AssertionError("never runs")
+
+
+class AfterMissing(Double):
+    metadata = ToolMetadata(id="after-missing", version="1", priority="P1", scope=("game",), requires=("missing",), algorithm="x")
+
+
+class Broken(Double):
+    metadata = ToolMetadata(id="broken", version="1", priority="P0", scope=("game",), algorithm="fails")
+
+    def run(self, request, context):
+        raise KeyError("bug")
+
+
+class Games:
+    metadata = ToolMetadata(id="games", version="1", priority="P0", scope=("player",), needs_review=False, algorithm="counts reviewed games")
+
+    def availability(self, runtime):
+        return Availability(available=True)
+
+    def validate(self, request, context):
+        pass
+
+    def run(self, request, context):
+        return ToolResult(status="completed", metrics=(Metric(name="games", value=len(context.history), unit="count"),),
+                          data=dict(colors=[g["color"] for g in context.history]))
+
+
+@pytest.fixture
+def box():
+    return dict(counter=Counter(), slow=Slow())
+
+
+@pytest.fixture
+def client(config, provider, scripted, box):
+    tools = [box["counter"], Double(), box["slow"], Missing(), AfterMissing(), Broken(), Games()]
+    with TestClient(create(dataclasses.replace(config, job_seconds=2), transport=httpx.MockTransport(provider), make_engine=lambda: scripted, tools=tools),
+                    base_url=ORIGIN) as running:
+        yield running
+
+
+def run(client, tool, **body):
+    return client.post(f"{API}/tools/{tool}/runs", json=body)
+
+
+def reviewed(client, imported, pgn=golden.MATE):
+    game = imported(pgn)
+    begun = client.post(f"{API}/games/{game}/analyses", json={}).json()
+    client.app.state.jobs.wait(begun["id"])
+    return game, begun["id"]
+
+
+def test_the_catalog_says_what_can_run(client):
+    tools = {t["id"]: t for t in client.get(f"{API}/tools").json()["tools"]}
+    assert set(tools) == {"counter", "double", "slow", "missing", "after-missing", "broken", "games"}
+    assert tools["missing"]["available"] is False and tools["missing"]["reason"] == "LC0_NOT_INSTALLED" and tools["missing"]["setup"] == "docs/analysis/setup.md#lc0"
+    assert tools["double"]["requires"] == ["counter"] and tools["slow"]["cost"] == "engine" and tools["counter"]["settings"] == dict(side="both")
+
+
+def test_a_tool_needs_a_review_and_then_reuses_its_result(client, imported, box):
+    game = imported()
+    first = run(client, "counter", gameId=game)
+    assert first.status_code == 200 and first.json()["status"] == "unavailable" and first.json()["errorCode"] == "NO_REVIEW"
+    game, review = reviewed(client, imported)
+    done = run(client, "counter", gameId=game).json()
+    assert done["status"] == "completed" and done["reviewId"] == review and done["result"]["metrics"] == [dict(name="rows", value=7, unit="count")]
+    again = run(client, "counter", gameId=game).json()
+    assert again["id"] == done["id"] and again["cacheHit"] and box["counter"].calls == 1
+    move = run(client, "counter", gameId=game, ply=3).json()
+    assert move["result"]["metrics"][0]["value"] == 1 and move["id"] != done["id"]
+
+
+def test_settings_and_versions_change_the_key(client, imported, box):
+    game, _ = reviewed(client, imported)
+    both = run(client, "counter", gameId=game).json()
+    white = run(client, "counter", gameId=game, settings=dict(side="white")).json()
+    assert white["id"] != both["id"] and white["result"]["metrics"][0]["value"] == 4 and white["settings"] == dict(side="white")
+    assert run(client, "counter", gameId=game, settings=dict(depth=30)).json()["error"]["code"] == "TOOL_SETTINGS"
+    assert run(client, "counter", gameId=game, settings=dict(side="nobody")).json()["status"] == "failed"
+    registry = client.app.state.tools.registry
+    key = registry.key("double", dict(game="x"), {})
+    box["counter"].metadata = box["counter"].metadata.model_copy(update=dict(version="2"))
+    assert registry.key("double", dict(game="x"), {}) != key  # a new version of a requirement, too
+
+
+def test_requirements_run_first_and_are_kept(client, imported):
+    game, _ = reviewed(client, imported)
+    double = run(client, "double", gameId=game).json()
+    assert double["result"]["metrics"] == [dict(name="twice", value=14, unit="count")]
+    runs = client.get(f"{API}/games/{game}/tool-runs").json()["items"]
+    assert sorted(r["toolId"] for r in runs) == ["counter", "double"]
+
+
+def test_unavailable_tools_say_why_and_so_do_tools_that_need_them(client, imported):
+    game = imported()
+    assert run(client, "missing", gameId=game).json()["errorCode"] == "LC0_NOT_INSTALLED"
+    assert run(client, "after-missing", gameId=game).json()["errorCode"] == "REQUIRES:missing"
+    assert run(client, "nothing", gameId=game).json()["error"]["code"] == "TOOL_NOT_FOUND"
+
+
+def test_a_slow_tool_waits_in_its_queue_and_can_be_cancelled(client, imported, box):
+    game = imported()
+    begun = run(client, "slow", gameId=game)
+    assert begun.status_code == 202 and begun.json()["status"] in ("queued", "running")
+    assert box["slow"].started.wait(5)
+    stopped = client.post(f"{API}/tool-runs/{begun.json()['id']}/cancel").json()
+    assert stopped["status"] == "cancelled"
+    again = run(client, "slow", gameId=game).json()
+    assert again["id"] != begun.json()["id"]  # a cancelled run is never reused
+    for _ in range(100):
+        if (now := client.get(f"{API}/tool-runs/{again['id']}").json())["status"] not in ("queued", "running"):
+            break
+        time.sleep(.05)
+    assert now["status"] == "failed" and now["errorCode"] == "TIMEOUT"  # two seconds in this test
+
+
+def test_a_failing_tool_is_reported_and_changes_nothing_else(client, imported):
+    game, review = reviewed(client, imported)
+    before = client.get(f"{API}/analyses/{review}").json()
+    failed = run(client, "broken", gameId=game).json()
+    assert failed["status"] == "failed" and failed["errorCode"] == "TOOL_FAILED"
+    run(client, "double", gameId=game)
+    assert client.get(f"{API}/analyses/{review}").json() == before  # tools never change the review
+
+
+def test_selections_are_checked(client, imported):
+    game, _ = reviewed(client, imported)
+    assert run(client, "double", gameId=game, ply=1).json()["error"]["code"] == "TOOL_SCOPE"
+    assert run(client, "counter", gameId=game, ply=99).json()["error"]["code"] == "PLY_OUT_OF_RANGE"
+    assert run(client, "counter").json()["error"]["code"] == "TOOL_SELECTION"
+    assert run(client, "counter", gameId=game, player="alpha").json()["error"]["code"] == "TOOL_SELECTION"
+    assert run(client, "counter", gameId="nothing").json()["error"]["code"] == "GAME_NOT_FOUND"
+
+
+def test_player_tools_see_the_reviewed_games(client, provider):
+    provider.add("2026-01", provider_game(1), provider_game(2, golden.MATE, results=("win", "checkmated")))
+    client.post(f"{API}/players/import", json=dict(username="alpha"))
+    first = run(client, "games", player="alpha").json()
+    assert first["result"]["metrics"][0]["value"] == 0
+    game = client.get(f"{API}/players/alpha/games").json()["items"][0]["id"]
+    client.app.state.jobs.wait(client.post(f"{API}/games/{game}/analyses", json={}).json()["id"])
+    second = run(client, "games", player="alpha").json()
+    assert second["id"] != first["id"] and second["result"]["metrics"][0]["value"] == 1  # a new review is a new input
+
+
+def test_deleting_a_game_removes_its_tool_runs(client, imported):
+    game, _ = reviewed(client, imported)
+    run(client, "double", gameId=game)
+    client.delete(f"{API}/games/{game}")
+    assert client.get(f"{API}/games/{game}/tool-runs").json()["error"]["code"] == "GAME_NOT_FOUND"
+    with client.app.state.factory() as db:
+        from app.db.models import ToolRun
+        assert db.query(ToolRun).count() == 0
+
+
+def test_the_registry_refuses_cycles_unknown_requirements_and_twins():
+    class A(Double):
+        metadata = ToolMetadata(id="first", version="1", priority="P0", scope=("game",), requires=("second",), algorithm="x")
+
+    class B(Double):
+        metadata = ToolMetadata(id="second", version="1", priority="P0", scope=("game",), requires=("first",), algorithm="x")
+    with pytest.raises(ValueError, match="circle"):
+        Registry([A(), B()])
+    with pytest.raises(ValueError, match="not installed"):
+        Registry([A()])
+    with pytest.raises(ValueError, match="Two tools"):
+        Registry([Counter(), Counter()])
+    assert Registry([Counter(), Double()]).order("double") == ["counter", "double"]
