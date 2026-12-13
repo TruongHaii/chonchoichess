@@ -1,6 +1,6 @@
 # Chốn Chơi Chess
 
-Review your finished Chess.com games with Stockfish on your own Mac. Vietnamese and English, no account, no limits and no telemetry.
+Review your finished Chess.com and Lichess games with Stockfish on your own Mac. Vietnamese and English, no account, no limits and no telemetry.
 
 ![A reviewed game](docs/images/review.png)
 
@@ -29,7 +29,7 @@ Tested on Apple Silicon with macOS 26.6, Python 3.14, Node.js 25 and Stockfish 1
 | `sh scripts/dev` | Run it at http://127.0.0.1:5273 with live reload of the website |
 | `sh scripts/doctor` | Say what is missing |
 | `sh scripts/test` | Tests without the internet |
-| `sh scripts/verify-milestone 1` | All checks: tests, browser, real Chess.com and real Stockfish |
+| `sh scripts/verify-milestone 2` | All checks: tests, browser, real Chess.com, Lichess and Stockfish. `1` runs only those of milestone 1 |
 | `sh scripts/backup [FILE]` | Copy the database, also while the app runs |
 | `sh scripts/backup --restore FILE` | Put a copy back. The current database is kept beside it |
 | `sh scripts/contract` | Regenerate the API contract and the types of the website |

@@ -5,6 +5,7 @@ import { api, ApiError } from '@/api/client';
 import { PgnDialog } from '@/components/PgnDialog';
 import { Failure, Preferences, SITE } from '@/components/ui';
 import { store, useSettings, useStored } from '@/i18n';
+import { bareName, keyFor, type Site, siteName, siteOf, validName } from '@/lib/players';
 
 export function Entry() {
   const { t } = useSettings();
@@ -12,12 +13,13 @@ export function Entry() {
   const client = useQueryClient();
   const [recent, setRecent] = useStored<string[]>('recent', []);
   const [name, setName] = useState('');
+  const [site, setSite] = useStored<Site>('site', 'chesscom');
   const [pgn, setPgn] = useState(false);
   const load = useMutation({
-    mutationFn: async (text: string) => {
-      const username = text.trim().toLowerCase();
-      if (!/^[a-z0-9_-]{2,30}$/.test(username)) throw new ApiError('INVALID_USERNAME', 'invalid');
-      return api.importPlayer(username);
+    mutationFn: async (key: string) => {
+      const from = siteOf(key), username = bareName(key).trim().toLowerCase();
+      if (!validName(from, username)) throw new ApiError('INVALID_USERNAME', 'invalid', false, { site: siteName(from) });
+      return api.importPlayer(keyFor(from, username));
     },
     onSuccess: (reply) => {
       const username = reply.player.username;
@@ -27,7 +29,8 @@ export function Entry() {
       void navigate(`/players/${encodeURIComponent(username)}`);
     },
   });
-  const submit = (event: FormEvent) => { event.preventDefault(); load.mutate(name); };
+  const submit = (event: FormEvent) => { event.preventDefault(); load.mutate(keyFor(site, name)); };
+  const pick = (other: string) => { setSite(siteOf(other)); setName(bareName(other)); load.mutate(other); };
 
   return (
     <div className="entry">
@@ -37,17 +40,23 @@ export function Entry() {
         <h1>{t('entry.title')}</h1>
         <p className="muted">{t('entry.lead')}</p>
         <form onSubmit={submit} noValidate>
-          <label htmlFor="username">{t('entry.label')}</label>
+          <fieldset className="segmented">
+            <legend>{t('entry.site')}</legend>
+            {(['chesscom', 'lichess'] as const).map((option) => (
+              <label key={option}><input type="radio" name="site" value={option} checked={site === option} onChange={() => { setSite(option); load.reset(); }} />{siteName(option)}</label>
+            ))}
+          </fieldset>
+          <label htmlFor="username">{t('entry.label', { site: siteName(site).toUpperCase() })}</label>
           <input id="username" name="username" value={name} onChange={(event) => setName(event.target.value)} autoComplete="off" autoCapitalize="none" spellCheck={false} autoFocus
             aria-describedby="username-hint" aria-invalid={load.error instanceof ApiError && load.error.code === 'INVALID_USERNAME'} />
           <p id="username-hint" className="muted small-text">{t('entry.hint')}</p>
           <button type="submit" className="button primary wide" disabled={load.isPending}>{t(load.isPending ? 'entry.loading' : 'entry.submit')}</button>
         </form>
-        {load.error && <Failure error={load.error} retry={load.error instanceof ApiError && load.error.retryable ? () => load.mutate(name) : undefined} />}
+        {load.error && <Failure error={load.error} retry={load.error instanceof ApiError && load.error.retryable ? () => load.mutate(keyFor(site, name)) : undefined} />}
         {recent.length > 0 && (
           <section aria-label={t('entry.recent')} className="recent">
             <div className="row"><h2>{t('entry.recent')}</h2><button type="button" className="link" onClick={() => { setRecent([]); store('lastHistoryPlayer', ''); }}>{t('entry.clear')}</button></div>
-            <div className="chips">{recent.map((other) => <button type="button" key={other} className="chip" disabled={load.isPending} onClick={() => { setName(other); load.mutate(other); }}>{other}</button>)}</div>
+            <div className="chips">{recent.map((other) => <button type="button" key={other} className="chip" disabled={load.isPending} onClick={() => pick(other)}>{bareName(other)}{siteOf(other) === 'lichess' && <> <span className="site-tag">Lichess</span></>}</button>)}</div>
           </section>
         )}
         <div className="entry-more">

@@ -119,32 +119,97 @@ test('another player starts clean, and older months can be loaded', async ({ pag
   expect(new URL(page.url()).search).toBe('');
 });
 
-test('one day of the history, and the imported games beside it', async ({ page }) => {
+test('a month is downloaded when one of its days is asked for, and is never called empty before', async ({ page }) => {
+  await enter(page, 'delta');
+  await page.getByRole('combobox', { name: 'Loại cờ' }).selectOption('bullet');
+  await expect(page.getByText(/Chưa thấy ván nào khớp/)).toBeVisible();
+  await expect(page.locator('.totals')).toHaveText('0 ván đã tải, có thể còn thiếu');
+  await page.getByRole('button', { name: 'Lịch', exact: true }).click();
+  await page.getByLabel('Từ ngày').fill('2025-05-01');
+  await page.getByLabel('Đến ngày').fill('2025-05-31');
+  await page.getByRole('button', { name: 'Áp dụng' }).click();
+  await expect(page.locator('.card')).toContainText('Spring');
+  await expect(page.locator('.totals')).toHaveText('1 ván · 0 thắng · 0 hòa · 1 thua');
+});
+
+test('days, ranges and filters of the history, and the imported games beside it', async ({ page }) => {
   await enter(page);
-  const day = page.getByLabel('Ngày xem lại');
-  await day.fill('2025-09-10');  // a month that the import did not load
-  await expect(page.locator('.card')).toHaveCount(1);
-  await expect(page.locator('.card')).toContainText('SummerRival');
-  await day.fill('2025-09-11');
-  await expect(page.getByText('Không có ván nào trong ngày này.')).toBeVisible();
-  await day.fill('2026-01-02');  // 20:40 on January 1 in UTC
-  await expect(page.locator('.card')).toHaveCount(2);
+  const cards = page.locator('.card'), totals = page.locator('.totals');
+  const speed = page.getByRole('combobox', { name: 'Loại cờ' });
+  await speed.selectOption('bullet');
+  await expect(cards).toHaveCount(0);
+  await speed.selectOption('blitz');
+  await expect(cards).toHaveCount(4);
+
+  await page.getByRole('button', { name: 'Lịch', exact: true }).click();
+  const range = async (from: string, to: string) => {
+    await page.getByLabel('Từ ngày').fill(from);
+    await page.getByLabel('Đến ngày').fill(to);
+    await page.getByRole('button', { name: 'Áp dụng' }).click();
+  };
+  await range('2025-09-10', '2025-09-10');
+  await expect(cards).toHaveCount(1);
+  await expect(cards).toContainText('SummerRival');
+  await expect(totals).toHaveText('1 ván · 0 thắng · 0 hòa · 1 thua');
+  await range('2025-09-11', '2025-09-12');
+  await expect(page.getByText('Không có ván nào khớp.')).toBeVisible();
+  await range('2025-12-01', '2026-01-02');
+  await expect(cards).toHaveCount(3);
+  await expect(page.locator('.day-group h3').first()).toContainText('2/1/2026');  // 20:40 on January 1 in UTC
+
+  await openGame(page, 'Duke_and_Count');
+  await page.keyboard.press('End');
+  await page.getByRole('button', { name: 'Bộ lọc', exact: true }).click();
+  await page.getByLabel('Kết quả').selectOption('draw');
+  await expect(cards).toHaveCount(1);
+  await expect(page.getByText('Ván đang mở không nằm trong bộ lọc hiện tại.')).toBeVisible();
+  expect(ply(page)).toBe(33);
+  expect(await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight)).toBe(0);  // only the panels scroll
+  await expect(page.getByRole('region', { name: 'Bộ lọc' })).toBeVisible();
+  await shot(page, '7-filters');
+  await page.reload();
+  await expect(cards).toHaveCount(1);
+  expect(new URL(page.url()).search).toContain('from=2025-12-01&to=2026-01-02');
+  expect(ply(page)).toBe(33);
+
   await page.getByRole('button', { name: 'PGN đã nhập' }).click();
   await expect(page.getByRole('button', { name: 'Nhập một ván PGN' })).toBeVisible();
-  await expect(page.locator('.card', { hasText: 'Duke_and_Count' })).toHaveCount(0);
+  await expect(cards.filter({ hasText: 'Duke_and_Count' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Lịch sử người chơi' }).click();
-  await expect(day).toHaveValue('2026-01-02');
+  await expect(cards).toHaveCount(1);  // the filters of the player are back
+  await page.getByRole('button', { name: 'Đặt lại bộ lọc' }).click();
+  await expect(cards).toHaveCount(4);
+});
+
+test('the calendar works with the keyboard and on a phone', async ({ page }) => {
+  await page.goto('/players/alpha?from=2026-01-02&to=2026-01-02');  // a link to a player nobody opened here before
   await expect(page.locator('.card')).toHaveCount(2);
-  await shot(page, '7-day');
-  await page.getByRole('button', { name: 'Tất cả các ngày' }).click();
-  await expect(page.locator('.card')).toHaveCount(4);
-  await page.setViewportSize({ width: 375, height: 812 });
-  await page.getByRole('button', { name: 'Ẩn hoặc hiện lịch sử ván đấu' }).click();
-  expect(await overflow(page)).toBeLessThanOrEqual(0);
-  const list = page.locator('dialog[open]');
-  expect(await list.evaluate((box) => box.scrollWidth - box.clientWidth)).toBeLessThanOrEqual(0);
-  expect(await list.locator('.source-switch button, .sidebar-day input').evaluateAll((all) => all.filter((b) => b.getBoundingClientRect().height < 40).length)).toBe(0);
-  await shot(page, '8-phone-list');
+  await page.getByRole('button', { name: 'Lịch', exact: true }).click();
+  const day = page.getByRole('button', { name: /, 2 tháng 1, 2026, 2 ván/ });
+  await expect(day).toBeVisible();
+  await day.focus();
+  await page.keyboard.press('PageUp');
+  await expect(page.getByRole('button', { name: / 1 tháng 12, 2025/ })).toBeFocused();
+  for (const key of ['ArrowDown', 'ArrowLeft', 'Enter']) await page.keyboard.press(key);  // December 7
+  await expect(page.getByText('Không có ván nào khớp.')).toBeVisible();
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.card')).toContainText('OldFriend');
+  await shot(page, '8-calendar');
+  for (const theme of ['light', 'dark']) {
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.getByRole('button', { name: 'Ẩn hoặc hiện lịch sử ván đấu' }).click();
+    const list = page.locator('dialog[open]');
+    await list.getByRole('button', { name: 'Bộ lọc', exact: true }).click();
+    await expect(list.getByRole('button', { name: / 6 tháng 12, 2025, 1 ván/ })).toBeVisible();
+    expect(await overflow(page)).toBeLessThanOrEqual(0);
+    expect(await list.evaluate((box) => box.scrollWidth - box.clientWidth)).toBeLessThanOrEqual(0);
+    const small = await list.locator('button:not(.link, .card-main), select, input').evaluateAll((all) => all.filter((one) => one.getBoundingClientRect().height < 40).map((one) => one.outerHTML.slice(0, 90)));
+    expect(small).toEqual([]);
+    await shot(page, `9-phone-calendar-${theme}`);
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Đổi giao diện sáng/tối' }).click();
+  }
 });
 
 test('works on a phone in both languages without sideways scrolling', async ({ page }) => {

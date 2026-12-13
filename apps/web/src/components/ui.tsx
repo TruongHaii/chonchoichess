@@ -6,7 +6,7 @@ export const SITE = 'Chốn Chơi Chess';
 const PATHS = {
   menu: 'M3 5h14M3 10h14M3 15h14', first: 'M5 4v12M15 4l-7 6 7 6', previous: 'M13 4l-7 6 7 6', next: 'M7 4l7 6-7 6', last: 'M15 4v12M5 4l7 6-7 6',
   play: 'M6 4l10 6-10 6z', pause: 'M7 4v12M13 4v12', flip: 'M6.5 16V4M3 7.5L6.5 4 10 7.5M13.5 4v12M10 12.5l3.5 3.5 3.5-3.5', copy: 'M7 7h9v9H7zM4 13V4h9',
-  close: 'M5 5l10 10M15 5L5 15', sun: 'M10 6.5a3.5 3.5 0 100 7 3.5 3.5 0 000-7zM10 2v1.5M10 16.5V18M2 10h1.5M16.5 10H18M4.3 4.3l1 1M14.7 14.7l1 1M4.3 15.7l1-1M14.7 5.3l1-1',
+  close: 'M5 5l10 10M15 5L5 15', calendar: 'M4 5h12v11H4zM4 8.5h12M7 3v3.5M13 3v3.5', filter: 'M3 5h14M6 10h8M8.5 15h3', sun: 'M10 6.5a3.5 3.5 0 100 7 3.5 3.5 0 000-7zM10 2v1.5M10 16.5V18M2 10h1.5M16.5 10H18M4.3 4.3l1 1M14.7 14.7l1 1M4.3 15.7l1-1M14.7 5.3l1-1',
   moon: 'M16 12.5A6.5 6.5 0 017.5 4 6.5 6.5 0 1016 12.5z', refresh: 'M16 10a6 6 0 11-2-4.5M16 3v4h-4', out: 'M8 4H4v12h12v-4M11 4h5v5M16 4l-8 8', star: 'M10 3l2.1 4.5 4.9.6-3.6 3.3 1 4.9L10 13.9l-4.4 2.4 1-4.9L3 8.1l4.9-.6z',
 } as const;
 

@@ -54,6 +54,26 @@ with tempfile.TemporaryDirectory() as temp:
         if page["items"] or not page["coverage"]["hasOlder"]:
             break
         app.call("POST", f"/players/{PLAYER}/sync", dict(older=1))
+    days = dict(tz="Asia/Ho_Chi_Minh")
+    oldest = app.call("GET", f"/players/{PLAYER}/calendar?month=2026-01&tz={days['tz']}")["oldestMonth"]
+    month = lambda: app.call("GET", f"/players/{PLAYER}/calendar?month={oldest}&tz={days['tz']}")
+    last = month()["days"][-1]["date"]
+    period = {"from": f"{oldest}-01", "to": last, **days}
+    before = month()
+    begin = time.time()
+    covered = app.call("POST", f"/players/{PLAYER}/cover", period)
+    after, found = month(), app.call("GET", f"/players/{PLAYER}/games?limit=100&from={period['from']}&to={last}&tz={days['tz']}")
+    ok(not before["coverage"]["complete"] and covered.get("loaded") and after["coverage"]["complete"], f"the first month of {PLAYER}, {oldest}, was downloaded for the calendar in {time.time() - begin:.1f} s")
+    ok(found["totals"]["total"] == sum(day["count"] for day in after["days"]) > 0, f"calendar and list agree on {found['totals']['total']} games in that month")
+    begin = time.time()
+    lichess = app.call("POST", "/players/import", dict(username="thibault", provider="lichess"))
+    ok(lichess["player"]["username"] == "lichess:thibault" and lichess["coverage"]["monthsAvailable"] > 100, f"the Lichess player thibault was imported in {time.time() - begin:.1f} s")
+    december = {"from": "2024-12-01", "to": "2024-12-31", "tz": "UTC"}
+    app.call("POST", "/players/lichess:thibault/cover", december)
+    shown = app.call("GET", "/players/lichess:thibault/calendar?month=2024-12&tz=UTC")
+    listed = app.call("GET", "/players/lichess:thibault/games?limit=100&from=2024-12-01&to=2024-12-31&tz=UTC")
+    ok(shown["coverage"]["complete"] and listed["totals"]["total"] == sum(day["count"] for day in shown["days"]) > 0
+       and {g["source"] for g in listed["items"]} == {"lichess"}, f"calendar and list agree on {listed['totals']['total']} Lichess games in December 2024")
     details = [app.call("GET", f"/games/{game['id']}?player={PLAYER}") for game in page["items"][:25]]
     long = [d for d in details if len(d["moves"]) >= 20]
     ok(bool(long), f"{PLAYER} has a game with at least 20 half-moves")

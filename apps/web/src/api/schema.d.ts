@@ -47,11 +47,71 @@ export interface paths {
         };
         /**
          * List Games
-         * @description Newest first. `start` and `end` (exclusive, UTC seconds) limit the list to one day of the user's calendar.
+         * @description Stored games that fit all filters. It never downloads: `period` says whether something may be missing.
          */
         get: operations["list_games_api_v1_players__username__games_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/players/{username}/calendar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Calendar Month
+         * @description Games on each local day of a month, with the same filters as the list.
+         */
+        get: operations["calendar_month_api_v1_players__username__calendar_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/players/{username}/games/{game_id}/match": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Match Game
+         * @description Whether the open game is part of the filtered list, also when it is on another page.
+         */
+        get: operations["match_game_api_v1_players__username__games__game_id__match_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/players/{username}/cover": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cover Period
+         * @description Download what is missing for a period of local days.
+         */
+        post: operations["cover_period_api_v1_players__username__cover_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -358,6 +418,27 @@ export interface components {
             /** Cachehit */
             cacheHit: boolean;
         };
+        /** CalendarDay */
+        CalendarDay: {
+            /** Date */
+            date: string;
+            /** Count */
+            count: number;
+            /** Known */
+            known: boolean;
+            /** Future */
+            future: boolean;
+        };
+        /** CalendarMonth */
+        CalendarMonth: {
+            /** Month */
+            month: string;
+            /** Days */
+            days: components["schemas"]["CalendarDay"][];
+            coverage: components["schemas"]["PeriodCoverage"];
+            /** Oldestmonth */
+            oldestMonth: string | null;
+        };
         /** Candidate */
         Candidate: {
             /** Uci */
@@ -394,6 +475,28 @@ export interface components {
             miss: number;
             /** Blunder */
             blunder: number;
+        };
+        /**
+         * CoverReply
+         * @description `remaining` months need another request.
+         */
+        CoverReply: {
+            /** Loaded */
+            loaded: number;
+            /** Remaining */
+            remaining: number;
+        };
+        /** CoverRequest */
+        CoverRequest: {
+            /** From */
+            from: string;
+            /** To */
+            to: string;
+            /**
+             * Tz
+             * @default UTC
+             */
+            tz: string;
         };
         /** Coverage */
         Coverage: {
@@ -503,7 +606,7 @@ export interface components {
              * Source
              * @enum {string}
              */
-            source: "chesscom" | "pgn";
+            source: "chesscom" | "lichess" | "pgn";
             /** Url */
             url: string | null;
             white: components["schemas"]["Side"];
@@ -557,6 +660,8 @@ export interface components {
             /** Nextcursor */
             nextCursor: string | null;
             coverage: components["schemas"]["Coverage"] | null;
+            totals?: components["schemas"]["Totals"] | null;
+            period?: components["schemas"]["PeriodCoverage"] | null;
         };
         /** Health */
         Health: {
@@ -585,6 +690,8 @@ export interface components {
         ImportPlayer: {
             /** Username */
             username: string;
+            /** Provider */
+            provider?: ("chesscom" | "lichess") | null;
         };
         /** ImportedGame */
         ImportedGame: {
@@ -592,6 +699,11 @@ export interface components {
             id: string;
             /** Created */
             created: boolean;
+        };
+        /** Match */
+        Match: {
+            /** Matches */
+            matches: boolean;
         };
         /** MonthResult */
         MonthResult: {
@@ -711,6 +823,20 @@ export interface components {
             /** Samplesize */
             sampleSize: number | null;
         };
+        /**
+         * PeriodCoverage
+         * @description Months of a period by what is missing. Only with `complete` is a count the whole truth.
+         */
+        PeriodCoverage: {
+            /** Complete */
+            complete: boolean;
+            /** Notloaded */
+            notLoaded: number;
+            /** Failed */
+            failed: number;
+            /** Stale */
+            stale: number;
+        };
         /** PhaseScores */
         PhaseScores: {
             /** Opening */
@@ -737,6 +863,11 @@ export interface components {
         Player: {
             /** Username */
             username: string;
+            /**
+             * Provider
+             * @enum {string}
+             */
+            provider: "chesscom" | "lichess";
             /** Displayname */
             displayName: string;
             /** Name */
@@ -932,6 +1063,20 @@ export interface components {
              */
             older: number;
         };
+        /**
+         * Totals
+         * @description All stored games that fit the filters, not only those of this page.
+         */
+        Totals: {
+            /** Total */
+            total: number;
+            /** Wins */
+            wins: number;
+            /** Draws */
+            draws: number;
+            /** Losses */
+            losses: number;
+        };
     };
     responses: never;
     parameters: never;
@@ -1060,10 +1205,17 @@ export interface operations {
     list_games_api_v1_players__username__games_get: {
         parameters: {
             query?: {
+                from?: string | null;
+                to?: string | null;
+                tz?: string;
+                outcome?: ("win" | "loss" | "draw" | "unknown") | null;
+                side?: ("white" | "black") | null;
+                timeClass?: ("bullet" | "blitz" | "rapid" | "daily") | null;
+                review?: ("analyzed" | "unreviewed") | null;
+                opponent?: string;
+                sort?: "newest" | "oldest";
                 cursor?: string | null;
                 limit?: number;
-                start?: number | null;
-                end?: number | null;
             };
             header?: never;
             path: {
@@ -1080,6 +1232,204 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["GamePage"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorReply"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorReply"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorReply"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorReply"];
+                };
+            };
+        };
+    };
+    calendar_month_api_v1_players__username__calendar_get: {
+        parameters: {
+            query: {
+                from?: string | null;
+                to?: string | null;
+                tz?: string;
+                outcome?: ("win" | "loss" | "draw" | "unknown") | null;
+                side?: ("white" | "black") | null;
+                timeClass?: ("bullet" | "blitz" | "rapid" | "daily") | null;
+                review?: ("analyzed" | "unreviewed") | null;
+                opponent?: string;
+                month: string;
+            };
+            header?: never;
+            path: {
+                username: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalendarMonth"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorReply"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorReply"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorReply"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorReply"];
+                };
+            };
+        };
+    };
+    match_game_api_v1_players__username__games__game_id__match_get: {
+        parameters: {
+            query?: {
+                from?: string | null;
+                to?: string | null;
+                tz?: string;
+                outcome?: ("win" | "loss" | "draw" | "unknown") | null;
+                side?: ("white" | "black") | null;
+                timeClass?: ("bullet" | "blitz" | "rapid" | "daily") | null;
+                review?: ("analyzed" | "unreviewed") | null;
+                opponent?: string;
+            };
+            header?: never;
+            path: {
+                username: string;
+                game_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Match"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorReply"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorReply"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorReply"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorReply"];
+                };
+            };
+        };
+    };
+    cover_period_api_v1_players__username__cover_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                username: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CoverRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CoverReply"];
                 };
             };
             /** @description Not Found */

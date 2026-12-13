@@ -1,4 +1,4 @@
-"""The /api/v1 surface of milestone 1."""
+"""The /api/v1 surface of milestones 1 and 2."""
 from __future__ import annotations
 
 import asyncio
@@ -14,7 +14,7 @@ from .. import db as database
 from .. import schemas as s
 from ..db.models import AnalysisRun, Game, PlayerGame, SavedMove
 from ..errors import AppError
-from ..services import games, jobs, pgn
+from ..services import games, history, jobs, pgn
 from ..settings import VERSION
 
 router = APIRouter(prefix="/api/v1", responses={code: {"model": s.ErrorReply} for code in (404, 422, 429, 503)})
@@ -37,7 +37,7 @@ def health(request: Request) -> s.Health:
 
 def _player(row) -> s.Player:
     profile = row.profile_json
-    return s.Player(username=row.normalized_username, display_name=row.display_name, name=profile.get("name"), title=profile.get("title"), url=profile.get("url"), fetched_at=row.fetched_at)
+    return s.Player(username=row.normalized_username, provider=row.provider, display_name=row.display_name, name=profile.get("name"), title=profile.get("title"), url=profile.get("url"), fetched_at=row.fetched_at)
 
 
 def _card(row: Game, review: str, link: PlayerGame | None = None) -> s.GameCard:
@@ -49,33 +49,53 @@ def _card(row: Game, review: str, link: PlayerGame | None = None) -> s.GameCard:
 
 @router.post("/players/import")
 def import_player(body: s.ImportPlayer, request: Request) -> s.PlayerReply:
-    found = games.import_player(request.app.state.factory, request.app.state.chesscom, body.username)
+    found = games.import_player(request.app.state.factory, request.app.state.providers, body.username, body.provider)
     return s.PlayerReply(player=_player(found["player"]), coverage=s.Coverage(**found["coverage"]), offline=found["offline"])
 
 
+def _rules(session, username: str, wanted: s.GameFilters):
+    player, span = games.player(session, username), history.interval(wanted.first, wanted.last, history.zone(wanted.tz))
+    return player, span, history.conditions(player.id, wanted, span)
+
+
 @router.get("/players/{username}/games")
-def list_games(username: str, request: Request, cursor: str | None = None, limit: Limit = 30,
-               start: Annotated[int | None, Query(ge=0, le=253402300799)] = None,
-               end: Annotated[int | None, Query(ge=0, le=253402300799)] = None) -> s.GamePage:
-    """Newest first. `start` and `end` (exclusive, UTC seconds) limit the list to one day of the user's calendar."""
-    if (start is None) != (end is None) or (start is not None and not 0 < end - start <= 26 * 3600):
-        raise AppError("INVALID_DATE_RANGE", 422, "Supply both bounds of one local calendar day")
-    if start is not None and not cursor:
-        games.cover(request.app.state.factory, request.app.state.chesscom, username, start, end)
+def list_games(username: str, request: Request, wanted: Annotated[s.GameQuery, Query()]) -> s.GamePage:
+    """Stored games that fit all filters. It never downloads: `period` says whether something may be missing."""
     with request.app.state.factory() as session:
-        player = games.player(session, username)
-        rows = select(Game, PlayerGame).join(PlayerGame).where(PlayerGame.player_id == player.id)
-        if start is not None:
-            rows = rows.where(Game.end_time_utc >= start, Game.end_time_utc < end)
-        found, more = games.page(session, rows, cursor, limit, Game.end_time_utc)
+        player, span, rules = _rules(session, username, wanted)
+        rows = select(Game, PlayerGame).join(PlayerGame).where(*rules)
+        found, more = games.page(session, rows, wanted.cursor, wanted.limit, Game.end_time_utc, history.signature(wanted), wanted.sort == "oldest")
         review = games.review_status(session, [g.id for g, _ in found])
-        return s.GamePage(items=[_card(g, review.get(g.id, "none"), link) for g, link in found], next_cursor=more, coverage=s.Coverage(**games.coverage(session, player)))
+        return s.GamePage(items=[_card(g, review.get(g.id, "none"), link) for g, link in found], next_cursor=more, coverage=s.Coverage(**games.coverage(session, player)),
+                          totals=s.Totals(**history.totals(session, rules)), period=s.PeriodCoverage(**history.certain(history.Known.load(session, player).months(span))))
+
+
+@router.get("/players/{username}/calendar")
+def calendar_month(username: str, request: Request, wanted: Annotated[s.CalendarQuery, Query()]) -> s.CalendarMonth:
+    """Games on each local day of a month, with the same filters as the list."""
+    with request.app.state.factory() as session:
+        return s.CalendarMonth(**history.month_days(session, games.player(session, username), wanted, wanted.month))
+
+
+@router.get("/players/{username}/games/{game_id}/match")
+def match_game(username: str, game_id: str, request: Request, wanted: Annotated[s.GameFilters, Query()]) -> s.Match:
+    """Whether the open game is part of the filtered list, also when it is on another page."""
+    with request.app.state.factory() as session:
+        rules = _rules(session, username, wanted)[2]
+        return s.Match(matches=session.scalar(select(Game.id).join(PlayerGame).where(*rules, Game.id == game_id)) is not None)
+
+
+@router.post("/players/{username}/cover")
+def cover_period(username: str, body: s.CoverRequest, request: Request) -> s.CoverReply:
+    """Download what is missing for a period of local days."""
+    span = history.interval(body.first, body.last, history.zone(body.tz))
+    return s.CoverReply(**history.cover(request.app.state.factory, request.app.state.providers, username, span))
 
 
 @router.post("/players/{username}/sync")
 def sync_player(username: str, body: s.SyncRequest, request: Request) -> s.SyncReply:
     state = request.app.state
-    done = games.sync(state.factory, state.chesscom, username, body.months, body.older)
+    done = games.sync(state.factory, state.providers, username, body.months, body.older)
     with state.factory() as session:
         return s.SyncReply(months=[s.MonthResult(**row) for row in done], coverage=s.Coverage(**games.coverage(session, games.player(session, username))))
 

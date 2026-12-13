@@ -19,17 +19,21 @@ from tests.fixtures.golden import CASTLING, MATE, game  # noqa: E402
 OPERA = game("1. e4 e5 2. Nf3 d6 3. d4 Bg4 4. dxe5 Bxf3 5. Qxf3 dxe5 6. Bc4 Nf6 7. Qb3 Qe7 8. Nc3 c6 9. Bg5 b5 10. Nxb5 cxb5 11. Bxb5+ Nbd7 12. O-O-O Rd8 13. Rxd7 Rxd7 14. Rd1 Qe6 "
              "15. Bxd7+ Nxd7 16. Qb8+ Nxb8 17. Rd8#", "1-0", Termination="Alpha won by checkmate")
 
-alpha, omega = ChessCom("alpha"), ChessCom("omega")
+alpha, omega, delta = ChessCom("alpha"), ChessCom("omega"), ChessCom("delta")
 alpha.add("2026-01", provider_game(1, CASTLING, "Beta", "Alpha", ("agreed", "agreed")), provider_game(2, OPERA, "Alpha", "Duke_and_Count", ("win", "checkmated")), provider_game(3, rules="chess960"))
 alpha.add("2025-12", provider_game(4, end=1_765_000_000, white="Alpha", black="OldFriend"))
 for month in ("2025-11", "2025-10"):
     alpha.add(month)  # the import stops after four months, so this player needs one more step
 alpha.add("2025-09", provider_game(5, end=1_757_500_000, white="Alpha", black="SummerRival"))
 omega.add("2026-01", provider_game(9, MATE, "Omega", "Sigma", ("win", "checkmated")))
+delta.add("2026-01", provider_game(20, white="Delta", black="Winter"))
+for month in ("2025-12", "2025-11", "2025-10"):
+    delta.add(month)
+delta.add("2025-05", provider_game(21, end=1_747_000_000, white="Delta", black="Spring", time_class="bullet"))
 
 
 def chesscom(request: httpx.Request) -> httpx.Response:
-    return (omega if "/player/omega" in request.url.path else alpha)(request)
+    return next((one for one in (omega, delta) if f"/player/{one.name}" in request.url.path), alpha)(request)
 
 
 with tempfile.TemporaryDirectory() as temp:

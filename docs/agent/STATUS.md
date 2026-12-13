@@ -1,13 +1,27 @@
 # Development status
 
-Updated 2026-12-11.
+Updated 2026-12-13.
 
 | Item | State |
 |---|---|
 | Milestone 0 | Built. See the result of the last round in `reviews/M0-REVIEW-LOG.md`. Not approved by the owner yet |
 | Milestone 1 | Built and checked on `m1/integration`. Waits for the owner's acceptance |
-| Milestone 2 | Not started. Needs the owner's approval |
+| Milestone 2 | Built and checked on `m2/integration`: calendar, periods, filters, time class beside the refresh button, Lichess. Waits for the official round and the owner's acceptance |
+| Milestone 3 | Not started. Playing style and a player dashboard were added to it on 2026-12-11. Starts after the owner accepts milestones 1 and 2 |
 | Contract version | v1, `contracts/openapi.json` |
+
+## Last checks of milestone 2
+
+`sh scripts/verify-milestone 2`, which includes every check of milestone 1, on 2026-12-13:
+
+| Check | Result |
+|---|---|
+| API, engine, scoring, storage, calendar, Lichess | 249 passed |
+| Website | 117 passed |
+| Browser, with the real Stockfish | 10 passed |
+| Real Chess.com, Lichess and Stockfish | 19 passed |
+
+The migration to `0002` was also run on a copy of the owner's data: all eight tables identical, no broken link.
 
 ## Last checks of milestone 1
 

@@ -25,7 +25,7 @@ def test_files_match_the_app(built):
         assert (ROOT / "contracts" / name).read_text() == text, name
 
 
-@pytest.mark.parametrize("name, model", [("health", schemas.Health), ("player", schemas.PlayerReply), ("games", schemas.GamePage), ("game", schemas.GameDetail), ("analysis", schemas.Analysis),
+@pytest.mark.parametrize("name, model", [("health", schemas.Health), ("player", schemas.PlayerReply), ("games", schemas.GamePage), ("calendar", schemas.CalendarMonth), ("game", schemas.GameDetail), ("analysis", schemas.Analysis),
                                          ("analysis-started", schemas.AnalysisStarted), ("saved-moves", schemas.SavedMoves), ("error", schemas.ErrorReply)])
 def test_examples_follow_the_schema(built, name, model):
     data = json.loads(built[f"examples/{name}.json"])
@@ -45,5 +45,6 @@ def test_planned_paths_exist(built):
     paths = {(method.upper(), path.removeprefix("/api/v1")) for path, row in json.loads(built["openapi.json"])["paths"].items() for method in row}
     assert paths >= {("GET", "/health"), ("POST", "/players/import"), ("GET", "/players/{username}/games"), ("POST", "/players/{username}/sync"), ("POST", "/games/import-pgn"),
                      ("GET", "/games/{game_id}"), ("POST", "/games/{game_id}/analyses"), ("GET", "/analyses/{run_id}"), ("GET", "/analyses/{run_id}/events"),
-                     ("POST", "/analyses/{run_id}/cancel"), ("GET", "/saved-moves"), ("POST", "/saved-moves"), ("DELETE", "/saved-moves/{saved_id}")}
-    assert not [p for _, p in paths if any(word in p for word in ("calendar", "tools", "coach", "training"))]  # later milestones
+                     ("POST", "/analyses/{run_id}/cancel"), ("GET", "/saved-moves"), ("POST", "/saved-moves"), ("DELETE", "/saved-moves/{saved_id}"),
+                     ("GET", "/players/{username}/calendar"), ("POST", "/players/{username}/cover"), ("GET", "/players/{username}/games/{game_id}/match")}
+    assert not [p for _, p in paths if any(word in p for word in ("tools", "coach", "training"))]  # later milestones
