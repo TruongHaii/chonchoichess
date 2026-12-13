@@ -11,7 +11,7 @@ from .engine import Budget, Cancelled, EngineFailed, Line, Search, legal
 from .performance import estimate
 from .scoring import Eval, chance, white_chance
 
-VERSION = "pipeline_v3"
+VERSION = "pipeline_v4"  # v4 keeps the WDL of every evaluation
 
 
 @dataclass(frozen=True)

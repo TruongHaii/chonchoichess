@@ -3058,6 +3058,20 @@
               }
             ],
             "title": "Reason"
+          },
+          "wdl": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wdl"
           }
         },
         "additionalProperties": false,

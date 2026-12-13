@@ -1,0 +1,111 @@
+"""The review tools on hand-made reviews, so every number can be checked by hand."""
+import pytest
+
+from app.tools import metrics
+from app.tools.base import Context, Request
+
+
+def ev(cp=None, mate=None, wdl=None, depth=18, terminal=None):
+    kind = "terminal" if terminal else "mate" if mate is not None else "cp"
+    return dict(kind=kind, whiteCp=cp, mateWhite=mate, terminal=terminal, depth=depth, nodes=1000, bound="exact-or-unspecified", source="stockfish", reason=None, wdl=wdl)
+
+
+def line(rank, uci, san, value, pv=None):
+    return dict(rank=rank, uci=uci, san=san, eval=value, pv=[uci], pvSan=pv or [san])
+
+
+def row(ply, san, uci, before, after, loss=None, drop=None, accuracy=None, phase="opening", candidates=(), played=None):
+    side = "white" if ply % 2 else "black"
+    best = candidates[0] if candidates else None
+    return dict(ply=ply, side=side, san=san, uci=uci, fenBefore="fen", fenAfter="fen", positionBefore=before, positionAfter=after, best=best,
+                played=played or dict(uci=uci, san=san, eval=after, pv=[uci], pvSan=[san]), candidates=list(candidates), lossCp=loss, lossWinPct=drop,
+                accuracy=accuracy, classification=None, reasonCodes=[], flags=[], phase=phase, book=False, confidence="high", evidence={})
+
+
+ROWS = (
+    row(1, "e4", "e2e4", ev(20, wdl=[60, 900, 40]), ev(30, wdl=[70, 900, 30]), 0, 0.0, 100.0, candidates=[line(1, "e2e4", "e4", ev(30)), line(2, "d2d4", "d4", ev(25))]),
+    row(2, "f6", "f7f6", ev(30, wdl=[70, 900, 30]), ev(120, wdl=[300, 650, 50]), 90, 8.0, 70.0, candidates=[line(1, "e7e5", "e5", ev(30)), line(2, "c7c5", "c5", ev(40))]),
+    row(3, "a3", "a2a3", ev(120, wdl=[300, 650, 50]), ev(-50, wdl=[20, 800, 180]), 170, 15.5, 40.0, phase="middlegame",
+        candidates=[line(1, "d1h5", "Qh5", ev(120)), line(2, "d2d4", "d4", ev(100))]),
+    row(4, "g5", "g7g5", ev(-50, wdl=[20, 800, 180]), ev(mate=1), None, 60.0, 0.0, phase="middlegame", candidates=[line(1, "e7e5", "e5", ev(-50))]),
+    row(5, "Qh5#", "d1h5", ev(mate=1), ev(terminal="white_win"), None, 0.0, 100.0, phase="middlegame", candidates=[line(1, "d1h5", "Qh5#", ev(mate=1))]),
+)
+SUMMARY = dict(provisional=False, coverage=dict(analyzed=5, scored=5, total=5),
+               white=dict(accuracy=80.0, moves=3, phases=dict(opening=100.0, middlegame=70.0, endgame=None)),
+               black=dict(accuracy=35.0, moves=2, phases=dict(opening=70.0, middlegame=0.0, endgame=None)))
+
+
+def context(rows=ROWS, **settings):
+    review = dict(id="r1", preset="standard", versions=dict(accuracy="public_formula_v1"), profile=dict(multipv=3), engine={}, summary=SUMMARY, rows=rows)
+    return Context(game=None, moves=(), review=review, results={}, settings=settings)
+
+
+def run(tool, ply=None, rows=ROWS, **settings):
+    tool = tool()
+    return tool.run(Request(game_id="g", ply=ply), context(rows, **{**tool.metadata.settings, **settings}))
+
+
+def metric(result, name):
+    return next(m.value for m in result.metrics if m.name == name)
+
+
+def test_centipawn_loss_compares_only_centipawns_and_counts_mates_apart():
+    result = run(metrics.CentipawnLoss)
+    assert metric(result, "acpl.white") == 85.0 and metric(result, "acpl.black") == 90.0  # (0 + 170) / 2, and g5 is a mate change, no number
+    black = result.data["sides"]["black"]
+    assert black["measured"] == 1 and black["mateChanges"] == 1 and black["phases"] == dict(opening=90.0, middlegame=None, endgame=None)
+    assert [w["ply"] for w in result.data["worst"]] == [3, 2] and result.data["worst"][0]["best"] == "Qh5"
+    assert [b["count"] for b in result.data["sides"]["white"]["buckets"]] == [1, 0, 0, 0, 1, 0, 0]
+    move = run(metrics.CentipawnLoss, ply=4)
+    assert move.status == "partial" and move.reason == "NOT_CENTIPAWNS" and move.data["mate"] == "allowed-mate"
+
+
+def test_win_chance_is_shown_for_the_mover():
+    result = run(metrics.WinChance, ply=2)
+    assert result.data["before"] == pytest.approx(100 - 52.8, abs=.1) and result.data["after"] == pytest.approx(100 - 60.9, abs=.1) and result.data["loss"] == 8.0
+    game = run(metrics.WinChance)
+    assert [p["ply"] for p in game.data["white"]] == [0, 1, 2, 3, 4, 5] and game.data["white"][-1]["value"] == 100.0
+    assert game.data["drops"][0]["ply"] == 4 and metric(game, "biggestDrop.black") == 60.0
+
+
+def test_accuracy_reports_the_stored_scores_and_their_algorithm():
+    result = run(metrics.Accuracy)
+    assert metric(result, "accuracy.white") == 80.0 and result.data["algorithm"] == "public_formula_v1"
+    assert sum(b["count"] for b in result.data["sides"]["white"]["spread"]) == 3 and result.data["sides"]["white"]["spread"][-1]["count"] == 2
+
+
+def test_candidate_lines_include_the_played_move_also_outside_the_top_lines():
+    result = run(metrics.CandidateLines, ply=3)
+    assert [l["san"] for l in result.data["lines"]] == ["Qh5", "d4"] and result.data["played"]["rank"] is None and result.data["played"]["san"] == "a3"
+    assert result.data["played"]["gap"] == pytest.approx(60.9 - 45.4, abs=.2) and metric(result, "playedRank") is None
+    top = run(metrics.CandidateLines, ply=1)
+    assert top.data["played"]["rank"] == 1 and top.data["lines"][1]["gap"] > 0
+    assert run(metrics.CandidateLines).data["ranks"] == dict(white={"1": 2, "outside": 1}, black={"outside": 2})
+
+
+def test_critical_moments_group_neighbours_and_put_mates_first():
+    result = run(metrics.CriticalMoments)
+    moments = result.data["moments"]
+    assert len(moments) == 1 and moments[0]["ply"] == 4 and moments[0]["plies"] == [3, 4] and moments[0]["mate"] == "allowed-mate"
+    apart = run(metrics.CriticalMoments, threshold=5.0)
+    assert apart.data["moments"][0]["plies"] == [2, 3, 4]  # one moment, not three
+    assert [m["ply"] for m in run(metrics.CriticalMoments, threshold=99.0).data["moments"]] == [4]  # a mate change always counts
+
+
+def test_a_missed_chance_follows_an_opponents_mistake():
+    rows = (ROWS[0], {**ROWS[1], "lossWinPct": 20.0}, ROWS[2])  # Black drops 20, White answers with a drop of 15.5
+    moment, = run(metrics.CriticalMoments, rows=rows).data["moments"]
+    assert moment["kind"] == "missed-chance" and moment["missedPly"] == 3 and moment["plies"] == [2, 3]
+
+
+def test_expected_points_use_normalised_wdl_and_need_it():
+    result = run(metrics.ExpectedPoints, ply=3)
+    assert result.data["before"] == pytest.approx(.3 + .325) and result.data["after"] == pytest.approx(.02 + .4) and result.data["loss"] == pytest.approx(.205)
+    black = run(metrics.ExpectedPoints, ply=2)
+    assert black.data["before"] == pytest.approx(.03 + .45)  # Black's point of view
+    game = run(metrics.ExpectedPoints)
+    assert game.status == "partial" and game.coverage["withWdl"] == 3
+    assert metrics._points([500, 300, 300], "white") == pytest.approx((500 + 150) / 1100, abs=1e-4)  # normalised
+    assert metrics._points([0, 0, 0], "white") is None and metrics._points([5, -1, 996], "white") is None
+    none = run(metrics.ExpectedPoints, rows=tuple({**r, "positionBefore": {**r["positionBefore"], "wdl": None}} for r in ROWS))
+    assert none.status == "unavailable" and none.reason == "NO_WDL"

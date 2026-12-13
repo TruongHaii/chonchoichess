@@ -244,6 +244,7 @@ class Evaluation(Model):
     bound: Literal["exact-or-unspecified", "lower", "upper"]
     source: str
     reason: str | None
+    wdl: list[int] | None = None  # wins, draws, losses per mille for White, when the engine reports them
 
 
 class RootMove(Model):

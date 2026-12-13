@@ -68,7 +68,8 @@ def evaluation(info: dict) -> Eval:
     bound = "lower" if info.get("lowerbound") else "upper" if info.get("upperbound") else "exact-or-unspecified"
     if not score.turn:  # UCI speaks for the side to move. Seen from White, at least +1 for Black is at most -1
         bound = {"lower": "upper", "upper": "lower"}.get(bound, bound)
-    white, common = score.white(), dict(depth=info.get("depth"), nodes=info.get("nodes"), bound=bound)
+    wdl = info.get("wdl")  # per mille, only when the engine reports it
+    white, common = score.white(), dict(depth=info.get("depth"), nodes=info.get("nodes"), bound=bound, wdl=[(w := wdl.white()).wins, w.draws, w.losses] if wdl else None)
     if white.is_mate():
         return Eval("mate", mateWhite=white.mate(), **common)
     return Eval("cp", whiteCp=white.score(), **common)
@@ -87,7 +88,7 @@ def legal(board: chess.Board, moves, size: int = 16) -> tuple[chess.Move, ...]:
 
 class Engine:
     def __init__(self, path: str, threads: int, hash_mb: int):
-        self.path, self._options, self._process, self._game = path, {"Threads": threads, "Hash": hash_mb}, None, None
+        self.path, self._options, self._process, self._game = path, {"Threads": threads, "Hash": hash_mb, "UCI_ShowWDL": True}, None, None
         self.name = ""
 
     def __enter__(self) -> "Engine":

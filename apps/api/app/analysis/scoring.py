@@ -22,6 +22,7 @@ class Eval:
     bound: str = "exact-or-unspecified"
     source: str = "stockfish"
     reason: str | None = None
+    wdl: list[int] | None = None  # wins, draws, losses per mille from White's point of view; older reviews have none
 
     def dict(self) -> dict:
         return asdict(self)

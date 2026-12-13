@@ -681,6 +681,8 @@ export interface components {
             source: string;
             /** Reason */
             reason: string | null;
+            /** Wdl */
+            wdl?: number[] | null;
         };
         /**
          * FailedRun
