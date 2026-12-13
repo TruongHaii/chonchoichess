@@ -84,3 +84,15 @@ def test_a_result_inside_the_moves_is_refused(moves, code):
 
 def test_results_in_comments_mean_nothing():
     assert pgn.parse('[Result "1-0"]\n\n1. e4 {0-1} (1. d4 {0-1}) e5 ; 1/2-1/2\n2. Nf3 1-0\n').result == "1-0"
+
+
+@pytest.mark.parametrize("head", ['[Result "1-0"]\n[Result "0-1"]', '[Result "0-1"]\n[Result "1-0"]', '[Result "*"]\n[Result "1-0"]'])
+def test_two_result_tags_have_to_agree(head):
+    with pytest.raises(AppError) as error:
+        pgn.parse(f"{head}\n\n1. e4 e5 2. Nf3\n")
+    assert error.value.code in ("PGN_RESULT_CONFLICT", "GAME_UNFINISHED")
+
+
+def test_a_tag_inside_a_comment_is_no_header():
+    text = '[Result "1-0"]\n\n1. e4 {an old note:\n[Result "0-1"]\n} e5 2. Nf3 1-0\n'
+    assert pgn.parse(text).result == "1-0"

@@ -4,6 +4,7 @@ from __future__ import annotations
 from contextlib import asynccontextmanager
 import logging
 from pathlib import Path
+import threading
 import time
 import uuid
 from urllib.parse import urlsplit
@@ -27,20 +28,24 @@ POLICY = "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inl
 
 
 def engine_probe(config: Settings):
-    """Start Stockfish once per binary to learn its version."""
+    """Start Stockfish once per binary to learn its version. One start at a time, and a failure is kept for a minute."""
     known: dict[str, tuple[str | None, str | None]] = {}
+    failed: dict[str, float] = {}
+    lock = threading.Lock()
 
     def probe() -> tuple[str | None, str | None]:
         try:
             mark = fingerprint(config.engine)
-            if mark not in known:
-                with Engine(config.engine, 1, 16) as engine:
-                    known[mark] = engine.name, None
-            return known[mark]
         except AppError as error:
             return None, error.code
-        except EngineFailed:
-            return None, "ENGINE_FAILED"
+        with lock:
+            if mark not in known and failed.get(mark, 0) <= time.monotonic():
+                try:
+                    with Engine(config.engine, 1, 16) as engine:
+                        known[mark] = engine.name, None
+                except EngineFailed:
+                    failed[mark] = time.monotonic() + 60
+            return known.get(mark, (None, "ENGINE_FAILED"))
     return probe
 
 

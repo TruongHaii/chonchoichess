@@ -89,13 +89,13 @@ def parse(text: str) -> Parsed:
         raise refuse("PGN_INVALID", f"Part of the move text cannot be read: {clean(strays, 40)}")
     headers = {clean(k, 40): clean(v, 300) for k, v in list(game.headers.items())[:60]}
     given, outcome = game.headers.get("Result", "*").strip(), board.outcome()
-    header, found = re.search(r'^\s*\[Result\s+"([^"]*)"\]', text, re.M), results(text)
+    tags, found = header_results(text), results(text)
     end = found[-1] if found else None
-    written = {r for r in (header and header[1].strip(), *found) if r in (*RESULTS, "*")}
+    written = {r for r in (*tags, *found) if r in (*RESULTS, "*")}
     if written == {"*"}:
         raise refuse("GAME_UNFINISHED", "Only completed games can be reviewed")
     if len(written) > 1:
-        raise refuse("PGN_RESULT_CONFLICT", "The text gives different results", given=header and clean(header[1], 10), moves=end)
+        raise refuse("PGN_RESULT_CONFLICT", "The text gives different results", given=[clean(tag, 10) for tag in tags[:3]], moves=end)
     if found and mainline(text).split()[-len(found):] != found:
         raise refuse("PGN_INVALID", "The move text goes on after the result")
     if outcome and end in RESULTS and end != outcome.result():
@@ -114,6 +114,17 @@ def mainline(text: str) -> str:
     while (shorter := re.sub(r"\([^()]*\)", " ", body)) != body:
         body = shorter
     return body
+
+
+def header_results(text: str) -> list[str]:
+    """Every Result tag of the header, which ends at the first line that is no tag."""
+    found = []
+    for line in text.split("\n"):
+        if not re.fullmatch(r"\s*(\[.*\])?\s*", line):
+            break
+        if tag := re.fullmatch(r'\s*\[Result\s+"([^"]*)"\]\s*', line):
+            found.append(tag[1].strip())
+    return found
 
 
 def results(text: str) -> list[str]:

@@ -126,6 +126,19 @@ def test_best_and_played_move_are_judged_at_one_depth(wide, narrow, pair, kinds,
     assert row["classification"] and "UNSTABLE_SEARCH" not in row["reasonCodes"]
 
 
+def test_a_runner_up_from_another_depth_proves_no_gap():
+    """Only h4 holds, but the second line came from a shallower part of the search. That gap is no evidence for Great."""
+    board = start("f3 e5")
+    scores = {(board.epd(), m.uci()): 0 if m.uci() == "h2h4" else -600 for m in board.legal_moves}
+
+    class Late(Table):
+        def search(self, board, budget, multipv=1, root=None, cancelled=None):
+            found = super().search(board, budget, multipv, root, cancelled)
+            return dataclasses.replace(found, lines=tuple(dataclasses.replace(line, eval=dataclasses.replace(line.eval, depth=budget.depth - (n > 0))) for n, line in enumerate(found.lines)))
+    rows, _ = review(golden.game("1. f3 e5 2. h4 a6", "1-0"), Late(scores))
+    assert rows[2]["classification"] == "best" and rows[2]["evidence"]["secondGap"] is None
+
+
 def test_moves_that_never_reach_one_depth_get_no_label():
     first = chess.Board()
 
@@ -138,6 +151,7 @@ def test_moves_that_never_reach_one_depth_get_no_label():
     scores = {(first.epd(), m.uci()): 30 if m.uci() in ("d2d4", "e2e4", "c2c4") else 0 for m in first.legal_moves}
     rows, _ = review(golden.game("1. a3 a6", "1-0"), Uneven(scores, 18, 12))
     assert rows[0]["classification"] is None and rows[0]["reasonCodes"] == ["UNSTABLE_SEARCH"]
+    assert rows[0]["lossCp"] is None and rows[0]["lossWinPct"] is None  # and nothing of it goes into the average
 
 
 GAP = "1. f3 e5 2. g4 Qh4#"
@@ -255,7 +269,8 @@ def test_a_comparison_of_two_moves_does_not_hide_the_third():
             return super().search(board, budget, multipv, root, cancelled)
     rows, _ = review(golden.game("1. a3 a6", "1-0"), Noisy(scores, {(first.epd(), "a2a3"): 70, (first.epd(), "d2d4"): -300}))
     assert rows[0]["best"]["uci"] == "a2a3"
-    assert 0 < rows[0]["evidence"]["secondGap"] < 3
+    # e4 is close, but it was searched less deep than the comparison. Such a gap proves nothing, so no Great either way.
+    assert rows[0]["evidence"]["secondGap"] is None and rows[0]["classification"] != "great"
 
 
 def test_great_needs_an_exact_second_move():
