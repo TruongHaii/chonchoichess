@@ -1178,6 +1178,8 @@ export interface components {
             needsReview: boolean;
             /** Usesreview */
             usesReview: boolean;
+            /** Needsgames */
+            needsGames: boolean;
             /** Algorithm */
             algorithm: string;
             /**

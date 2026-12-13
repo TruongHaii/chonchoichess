@@ -4718,6 +4718,10 @@
             "type": "boolean",
             "title": "Usesreview"
           },
+          "needsGames": {
+            "type": "boolean",
+            "title": "Needsgames"
+          },
           "algorithm": {
             "type": "string",
             "title": "Algorithm"
@@ -4773,6 +4777,7 @@
           "requires",
           "needsReview",
           "usesReview",
+          "needsGames",
           "algorithm",
           "cost",
           "settings",

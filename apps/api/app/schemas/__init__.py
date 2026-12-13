@@ -449,6 +449,7 @@ class ToolCard(Model):
     requires: list[str]
     needs_review: bool
     uses_review: bool
+    needs_games: bool
     algorithm: str
     cost: Literal["instant", "engine", "heavy"]
     settings: dict[str, Any]

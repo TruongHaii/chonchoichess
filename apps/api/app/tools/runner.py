@@ -7,6 +7,7 @@ reused, so installing an engine or asking again tries again.
 from __future__ import annotations
 
 from collections.abc import Callable
+import hashlib
 import logging
 import threading
 import time
@@ -16,7 +17,7 @@ from pydantic import ValidationError
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session, sessionmaker
 
-from ..db.models import AnalysisRun, Game, MoveAnalysis, Player, PlayerGame, ToolRun
+from ..db.models import AnalysisRun, Game, Move, MoveAnalysis, Player, PlayerGame, ToolRun
 from ..errors import AppError
 from ..services import games
 from ..services.jobs import from_row
@@ -136,6 +137,8 @@ class ToolRuns:
                 done = db.execute(select(AnalysisRun.id).join(Game, Game.id == AnalysisRun.game_id).where(AnalysisRun.status == "completed",
                                   AnalysisRun.game_id.in_(select(PlayerGame.game_id).where(PlayerGame.player_id == player.id))).order_by(AnalysisRun.id))
                 found["reviews"] = [r for (r,) in done]
+                ids = db.scalars(select(PlayerGame.game_id).where(PlayerGame.player_id == player.id).order_by(PlayerGame.game_id))
+                found["games"] = hashlib.sha256(",".join(ids).encode()).hexdigest()  # stored games count too, reviewed or not
         if request.ply is not None and request.game_id:
             with self._factory() as db:
                 if not 1 <= request.ply <= games.game(db, request.game_id).ply_count:
@@ -167,7 +170,27 @@ class ToolRuns:
                     rows = db.scalars(select(MoveAnalysis).where(MoveAnalysis.run_id == run.id).order_by(MoveAnalysis.ply))
                     review = dict(id=run.id, preset=run.preset, versions=run.versions_json, profile=run.profile_json, engine=run.engine_json,
                                   summary=run.summary_json, rows=tuple(from_row(r, by_ply[r.ply]) for r in rows))
-        return Context(game=game, moves=moves, review=review, results=results, settings=row.settings_json, history=self._history(row), facts=self._facts(row), runtime=self._runtime(), flag=flag)
+        return Context(game=game, moves=moves, review=review, results=results, settings=row.settings_json, history=self._history(row), facts=self._facts(row), runtime=self._runtime(), flag=flag,
+                       games=self._games(row) if any(self.registry.tools[n].metadata.needs_games for n in self.registry.order(row.tool_id)) else ())
+
+    def _games(self, row: ToolRun) -> tuple[dict, ...]:
+        """Every stored game of the player with its moves, newest first."""
+        if not row.player_id:
+            return ()
+        with self._factory() as db:
+            found = list(db.execute(select(Game, PlayerGame).join(PlayerGame, PlayerGame.game_id == Game.id).where(PlayerGame.player_id == row.player_id)
+                                    .order_by(Game.end_time_utc.desc(), Game.id)))
+            moves: dict[str, list[str]] = {}
+            for game_id, uci in db.execute(select(Move.game_id, Move.uci).where(Move.game_id.in_(select(PlayerGame.game_id).where(PlayerGame.player_id == row.player_id))).order_by(Move.game_id, Move.ply)):
+                moves.setdefault(game_id, []).append(uci)
+        for g, _ in found:
+            if len(moves.get(g.id, ())) != g.ply_count:  # moves are stored when a game is first opened
+                try:
+                    moves[g.id] = [m.uci for m in games.moves(self._factory, g.id)]
+                except AppError:
+                    moves[g.id] = []
+        return tuple(dict(gameId=g.id, color=link.player_color, outcome=link.derived_outcome, endTime=g.end_time_utc, timeClass=g.time_class,
+                          initialFen=g.initial_fen, moves=tuple(moves.get(g.id, ()))) for g, link in found)
 
     def _facts(self, row: ToolRun) -> dict:
         """All stored games of a player, so a tool can show how the reviewed ones were selected."""

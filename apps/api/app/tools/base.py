@@ -29,6 +29,7 @@ class ToolMetadata(Typed):
     requires: tuple[str, ...] = ()       # other tools, run first and handed over as results
     needs_review: bool = True            # a completed review of the game
     uses_review: bool = False            # reads a review when there is one, and works without
+    needs_games: bool = False            # player tools: every stored game of the player with its moves
     algorithm: str
     cost: Cost = "instant"
     settings: dict[str, Any] = {}        # defaults, part of the cache key
@@ -89,6 +90,7 @@ class Context:
     engine: Any = None                   # a borrowed engine for engine tools, None otherwise
     history: tuple[dict, ...] = ()       # reviewed games of a player, for player tools
     facts: dict = field(default_factory=dict)  # about all stored games of a player, reviewed or not
+    games: tuple[dict, ...] = ()         # every stored game of a player with its moves, for tools with needs_games
     runtime: dict = field(default_factory=dict)  # settings and engine, for tools that open optional engines
     flag: threading.Event = field(default_factory=threading.Event)
 
