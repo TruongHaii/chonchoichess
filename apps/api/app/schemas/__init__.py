@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
@@ -73,6 +73,79 @@ class PlayerReply(Model):
     offline: bool
 
 
+LocalDate = Annotated[str, Field(pattern=r"^(19[7-9]\d|2\d{3})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$")]
+Zone = Annotated[str, Field(pattern=r"^[A-Za-z0-9_+/-]{1,64}$")]
+
+
+class GameFilters(Model):
+    """`from` and `to` are days in the time zone `tz`, both included."""
+    first: LocalDate | None = Field(default=None, alias="from")
+    last: LocalDate | None = Field(default=None, alias="to")
+    tz: Zone = "UTC"
+    outcome: Literal["win", "loss", "draw", "unknown"] | None = None
+    side: Color | None = None
+    time_class: Literal["bullet", "blitz", "rapid", "daily"] | None = None
+    review: Literal["analyzed", "unreviewed"] | None = None
+    opponent: str = Field(default="", max_length=40)
+
+
+class GameQuery(GameFilters):
+    sort: Literal["newest", "oldest"] = "newest"
+    cursor: str | None = None
+    limit: int = Field(default=30, ge=1, le=100)
+
+
+class CalendarQuery(GameFilters):
+    """The month replaces the dates of the filters."""
+    month: str = Field(pattern=r"^(19[7-9]\d|2\d{3})-(0[1-9]|1[0-2])$")
+
+
+class CoverRequest(Model):
+    first: LocalDate = Field(alias="from")
+    last: LocalDate = Field(alias="to")
+    tz: Zone = "UTC"
+
+
+class CoverReply(Model):
+    """`remaining` months need another request."""
+    loaded: int
+    remaining: int
+
+
+class PeriodCoverage(Model):
+    """Months of a period by what is missing. Only with `complete` is a count the whole truth."""
+    complete: bool
+    not_loaded: int
+    failed: int
+    stale: int
+
+
+class Totals(Model):
+    """All stored games that fit the filters, not only those of this page."""
+    total: int
+    wins: int
+    draws: int
+    losses: int
+
+
+class CalendarDay(Model):
+    date: str
+    count: int
+    known: bool
+    future: bool
+
+
+class CalendarMonth(Model):
+    month: str
+    days: list[CalendarDay]
+    coverage: PeriodCoverage
+    oldest_month: str | None
+
+
+class Match(Model):
+    matches: bool
+
+
 class SyncRequest(Model):
     """Named months, or the next `older` ones. Neither: look for new games in the latest month."""
     months: list[str] | None = Field(default=None, max_length=12)
@@ -118,6 +191,8 @@ class GamePage(Model):
     items: list[GameCard]
     next_cursor: str | None
     coverage: Coverage | None
+    totals: Totals | None = None
+    period: PeriodCoverage | None = None
 
 
 class ImportPgn(Model):

@@ -1,7 +1,10 @@
 #!/bin/sh
 # Every check of one milestone, on this Mac. Needs the internet, Stockfish and the test browser.
 . "$(dirname "$0")/common.sh"
-[ "${1:-}" = 1 ] || { echo 'Only milestone 1 has product checks. ./lab verify 0 checks the coordinator.' >&2; exit 2; }
+case "${1:-}" in
+  1|2) ;;  # milestone 2 includes every check of milestone 1
+  *) echo 'Only milestones 1 and 2 have product checks. ./lab verify 0 checks the coordinator.' >&2; exit 2 ;;
+esac
 # The checks run with another home folder. The browser stays where Playwright installed it.
 real=$("$PY" -c 'import os, pwd; print(pwd.getpwuid(os.getuid()).pw_dir)')
 export PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-$real/Library/Caches/ms-playwright}"
@@ -22,4 +25,4 @@ say 'Browser tests with the real engine'
 npm --prefix apps/web run e2e
 say 'Real Chess.com and real Stockfish'
 "$PY" tests/live/smoke.py
-say 'Milestone 1: every check passed'
+say "Milestone $1: every check passed"

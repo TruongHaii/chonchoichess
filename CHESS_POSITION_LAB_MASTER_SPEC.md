@@ -279,6 +279,8 @@ Estimated performance is not official Elo or a rating change. M1 MUST implement 
 - [ ] Calendar loads only UTC archive months overlapping selected local date boundaries, plus adjacent months when required. Use `local midnight start <= end_time < local midnight after end` converted to UTC; account for DST, leap day, month/year boundaries. Last 7 days = today and previous 6 local calendar dates; no rolling ambiguity. Month counts computed from same query/filters as cards. Distinguish month not loaded, syncing, failed, empty, loaded/stale; lazy fetch older available months, no fixed history cutoff.
 - [ ] Preserve selected game/analysis if it falls outside new filter; show `outside current filters` or offer switch, never silently cancel an active job. Deep links restore valid filters and game/ply. Pagination stable with `(end_time, game_id)` cursor and sort direction. Prefetch sparingly; no duplicates on overlapping pages/sync. Reuse analysis records, no reanalysis when date changes.
 
+- [ ] Owner addition of 2026-12-11: import completed standard games of a public **Lichess** player as well. Both providers stay separate profiles with the same months, filters, coverage and deletion. The same completed-games rule applies.
+
 ### 6.2 UI detail
 
 Above history list: calendar toggle, current selection chip and filter button. Calendar day cell count, date-range start/end, explicit apply/cancel; unavailable archives show retry. Below: summary `12 games · 5 wins · 3 draws · 4 losses` only from covered subset, label coverage. Date headers with local day/month and count; cards remain as M1. On small screens use drawer and compact controls. Optional export filtered metadata CSV and multi-select queue (bounded, off by default); not required for milestone acceptance.
@@ -319,7 +321,9 @@ P0 tools MUST ship functional on baseline local CPU configuration. P1 tools MUST
 | `engine-comparison` P1 | Do different engines agree on the best move? | Stockfish + Leela Chess Zero adapter, compare rank, PV, WDL and disagreement; distinct engine scales/budgets, no naive averaging or treating one as truth. |
 | `tablebase` P1 | Is this endgame theoretically won, drawn or lost? | Syzygy local probe on supported positions with available tables, WDL/DTZ and legal best moves respecting 50-move rule and prerequisites; unavailable otherwise; no promise of full 7-piece dataset. |
 
-Optional beyond completion: opening explorer with licensed frequency data, personalized opening repertoire, puzzle spaced repetition scheduler, PGN with annotations export, Lichess importer, multi-game comparative dashboard, GPU batch analysis. No extra features should delay required P0/P1 interfaces and tests.
+Owner additions of 2026-12-11, required for M3: `playing-style` (how does this player tend to play, from many reviewed games, with documented measures, minimum sample and uncertainty) and a **player dashboard** that shows trends, phases, openings, time use, recurring mistakes and playing style from stored tool results only.
+
+Optional beyond completion: opening explorer with licensed frequency data, personalized opening repertoire, puzzle spaced repetition scheduler, PGN with annotations export, GPU batch analysis. No extra features should delay required P0/P1 interfaces and tests.
 
 ### 7.3 Presets and resource policy
 

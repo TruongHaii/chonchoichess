@@ -38,7 +38,8 @@ def build() -> dict[str, str]:
         with TestClient(app, base_url=ORIGIN) as client:
             api = "/api/v1"
             found = dict(health=client.get(f"{api}/health").json(), player=client.post(f"{api}/players/import", json=dict(username="alpha")).json(),
-                         games=client.get(f"{api}/players/alpha/games?limit=1").json())
+                         games=client.get(f"{api}/players/alpha/games?limit=1").json(),
+                         calendar=client.get(f"{api}/players/alpha/calendar?month=2026-01&tz=Asia/Ho_Chi_Minh").json())
             game = client.post(f"{api}/games/import-pgn", json=dict(pgn=golden.MATE)).json()
             found["game"] = client.get(f"{api}/games/{game['id']}").json()
             run = client.post(f"{api}/games/{game['id']}/analyses", json={}).json()

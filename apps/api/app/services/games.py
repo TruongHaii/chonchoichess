@@ -112,39 +112,6 @@ def sync(factory, client, value: str, months: list[str] | None = None, older: in
     return done
 
 
-def cover(factory, client, value: str, start: int, end: int) -> None:
-    """Download what Chess.com may have for a short period before it is shown. Its months are in UTC.
-
-    Nothing is asked twice within ten minutes. A month that was never downloaded has to work, so that a failed download
-    never looks like a day without games. A refresh of stored games may fail.
-    """
-    name = chesscom.username(value)
-    if start > now():
-        return
-    wanted = {time.strftime("%Y-%m", time.gmtime(moment)) for moment in (start, min(end - 1, now()))}
-    row, months = _months(factory, name)
-    if max(wanted) > max(months, default="") and max(row.index_json.get("freshUntil", 0), row.fetched_at + RECHECK) <= now():
-        _index(factory, client, name, row)
-        row, months = _months(factory, name)
-    for month in sorted(wanted & months.keys(), reverse=True):
-        status, seen = months[month]
-        if status != "synced":
-            _month(factory, client, name, month)
-        elif seen < min(end + 86400, now() - RECHECK):  # Chess.com can be a day late
-            try:
-                _month(factory, client, name, month)
-            except AppError as error:
-                if not error.retryable:
-                    raise
-
-
-def _months(factory, name: str) -> tuple[Player, dict]:
-    with factory() as db:
-        row = player(db, name)
-        return row, {m: (status, seen) for m, status, seen in db.execute(
-            select(Archive.year_month, Archive.status, Archive.last_success_at).where(Archive.player_id == row.id))}
-
-
 def _end(month: str) -> int:
     """When a month is surely complete: Chess.com can be a day late."""
     year, number = map(int, month.split("-"))
@@ -316,25 +283,28 @@ def coverage(db: Session, row: Player) -> dict:
                 last_synced_at=max((a.last_success_at for a in synced), default=None), games_stored=sum(a.stored for a in synced), skipped=skipped)
 
 
-def _cursor(text: str | None):
+def _cursor(text: str | None, owner: str):
     if not text:
         return None
     try:
-        moment, name = json.loads(base64.urlsafe_b64decode(text.encode() + b"=="))
+        moment, name, made_for = json.loads(base64.urlsafe_b64decode(text.encode() + b"=="))
+        if made_for != owner:
+            raise ValueError("another list")
         return int(moment), str(name)
     except (ValueError, TypeError) as error:
-        raise AppError("INVALID_CURSOR", 422, "The cursor is not valid") from error
+        raise AppError("INVALID_CURSOR", 422, "The cursor is not valid for this list") from error
 
 
-def page(db: Session, rows, cursor: str | None, limit: int, order) -> tuple[list, str | None]:
+def page(db: Session, rows, cursor: str | None, limit: int, order, owner: str = "", oldest: bool = False) -> tuple[list, str | None]:
     """Keyset pages: a game that arrives later can neither repeat nor hide an earlier one."""
-    if at := _cursor(cursor):
-        rows = rows.where(tuple_(order, Game.id) < at)
-    found = list(db.execute(rows.order_by(order.desc(), Game.id.desc()).limit(limit + 1)))
+    key = tuple_(order, Game.id)
+    if at := _cursor(cursor, owner):
+        rows = rows.where(key > at if oldest else key < at)
+    found = list(db.execute(rows.order_by(*((order, Game.id) if oldest else (order.desc(), Game.id.desc()))).limit(limit + 1)))
     more = None
     if len(found) > limit:
         last = found[limit - 1][0]
-        more = base64.urlsafe_b64encode(json.dumps([getattr(last, order.key), last.id]).encode()).decode().rstrip("=")
+        more = base64.urlsafe_b64encode(json.dumps([getattr(last, order.key), last.id, owner]).encode()).decode().rstrip("=")
     return found[:limit], more
 
 
