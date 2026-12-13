@@ -1,4 +1,4 @@
-"""Logical schema of section 4.2. Times are UTC epoch seconds. Tool, coach and training tables come with M3 and M4."""
+"""Logical schema of section 4.2. Times are UTC epoch seconds. Tool tables come with M3, coach and training tables with M4."""
 from __future__ import annotations
 
 from typing import Any
@@ -177,3 +177,80 @@ class ToolRun(Base):
     created_at: Mapped[int]
     finished_at: Mapped[int | None]
     seconds: Mapped[float | None]
+
+
+class CoachThread(Base):
+    """Questions and answers about one game, or about the player's history when game_id is empty."""
+    __tablename__ = "coach_thread"
+    __table_args__ = (Index(None, "game_id"), Index(None, "player_id"), CheckConstraint("scope in ('game','player')", name="scope"))
+    id: Mapped[str] = mapped_column(primary_key=True)
+    profile: Mapped[str] = mapped_column(default="local")
+    scope: Mapped[str]
+    player_id: Mapped[int | None] = mapped_column(ForeignKey("player.id", ondelete="CASCADE"))
+    game_id: Mapped[str | None] = mapped_column(ForeignKey("game.id", ondelete="CASCADE"))
+    created_at: Mapped[int]
+    updated_at: Mapped[int]
+
+
+class CoachMessage(Base):
+    """One question and its answer. The answer is stored only after validation, with how it was checked."""
+    __tablename__ = "coach_message"
+    __table_args__ = (Index(None, "thread_id", "created_at"),
+                      CheckConstraint("status in ('queued','running','completed','failed','cancelled')", name="status"),
+                      CheckConstraint("kind in ('move','best','game','question','plan','practice')", name="kind"))
+    id: Mapped[str] = mapped_column(primary_key=True)
+    thread_id: Mapped[str] = mapped_column(ForeignKey("coach_thread.id", ondelete="CASCADE"))
+    run_id: Mapped[str | None] = mapped_column(ForeignKey("analysis_run.id", ondelete="CASCADE"))
+    ply: Mapped[int | None]
+    kind: Mapped[str]
+    language: Mapped[str]
+    level: Mapped[str]
+    question: Mapped[str] = mapped_column(default="")
+    status: Mapped[str]
+    answer_json: Mapped[dict[str, Any] | None]
+    evidence_json: Mapped[dict[str, Any] | None]  # the packet the answer was checked against
+    validation: Mapped[str | None]  # valid | repaired | fallback | template
+    problems_json: Mapped[list[Any]] = mapped_column(default=list)
+    provider: Mapped[str | None]
+    model: Mapped[str | None]
+    error_code: Mapped[str | None]
+    created_at: Mapped[int]
+    finished_at: Mapped[int | None]
+    seconds: Mapped[float | None]
+
+
+class TrainingItem(Base):
+    """A position from the player's own reviewed game where a better move was verified by the engine."""
+    __tablename__ = "training_item"
+    __table_args__ = (UniqueConstraint("run_id", "ply"), Index(None, "player_id", "due_at"),
+                      CheckConstraint("state in ('new','tried','solved','revealed')", name="state"))
+    id: Mapped[str] = mapped_column(primary_key=True)
+    player_id: Mapped[int] = mapped_column(ForeignKey("player.id", ondelete="CASCADE"))
+    game_id: Mapped[str] = mapped_column(ForeignKey("game.id", ondelete="CASCADE"))
+    run_id: Mapped[str] = mapped_column(ForeignKey("analysis_run.id", ondelete="CASCADE"))
+    ply: Mapped[int]
+    fen: Mapped[str]
+    side: Mapped[str]
+    played_uci: Mapped[str]
+    solutions_json: Mapped[list[Any]]  # uci, san, winChance, line, verifiedBy
+    best_chance: Mapped[float]
+    margin: Mapped[float]
+    motifs_json: Mapped[list[Any]]
+    state: Mapped[str] = mapped_column(default="new")
+    hints: Mapped[int] = mapped_column(default=0)
+    created_at: Mapped[int]
+    due_at: Mapped[int]
+
+
+class TrainingAttempt(Base):
+    __tablename__ = "training_attempt"
+    __table_args__ = (Index(None, "item_id", "created_at"),
+                      CheckConstraint("verdict in ('correct','wrong','unverified')", name="verdict"))
+    id: Mapped[int] = mapped_column(primary_key=True)
+    item_id: Mapped[str] = mapped_column(ForeignKey("training_item.id", ondelete="CASCADE"))
+    uci: Mapped[str]
+    san: Mapped[str]
+    verdict: Mapped[str]
+    verified_by: Mapped[str]  # stored | engine | none
+    win_chance: Mapped[float | None]
+    created_at: Mapped[int]

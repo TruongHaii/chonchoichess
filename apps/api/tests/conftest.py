@@ -107,7 +107,7 @@ def scripted():
 
 @pytest.fixture
 def config(tmp_path):
-    return dataclasses.replace(Settings(), database=tmp_path / "lab.sqlite", port=8100, web_port=5273, web_dist=tmp_path / "dist", queue=3)
+    return dataclasses.replace(Settings(), database=tmp_path / "lab.sqlite", port=8100, web_port=5273, web_dist=tmp_path / "dist", queue=3, coach_model=None)
 
 
 @pytest.fixture
