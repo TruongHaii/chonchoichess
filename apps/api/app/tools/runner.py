@@ -123,7 +123,7 @@ class ToolRuns:
             if request.game_id:
                 game = games.game(db, request.game_id)
                 found["game"] = game.pgn_hash
-                if any(self.registry.tools[name].metadata.needs_review for name in self.registry.order(tool_id)):
+                if any(self.registry.tools[name].metadata.needs_review or self.registry.tools[name].metadata.uses_review for name in self.registry.order(tool_id)):
                     review = self._review(db, request)
                     found["review"] = review.id if review else None
             if request.player:
@@ -162,7 +162,17 @@ class ToolRuns:
                     rows = db.scalars(select(MoveAnalysis).where(MoveAnalysis.run_id == run.id).order_by(MoveAnalysis.ply))
                     review = dict(id=run.id, preset=run.preset, versions=run.versions_json, profile=run.profile_json, engine=run.engine_json,
                                   summary=run.summary_json, rows=tuple(from_row(r, by_ply[r.ply]) for r in rows))
-        return Context(game=game, moves=moves, review=review, results=results, settings=row.settings_json, history=self._history(row), flag=flag)
+        return Context(game=game, moves=moves, review=review, results=results, settings=row.settings_json, history=self._history(row), facts=self._facts(row), flag=flag)
+
+    def _facts(self, row: ToolRun) -> dict:
+        """All stored games of a player, so a tool can show how the reviewed ones were selected."""
+        if not row.player_id:
+            return {}
+        with self._factory() as db:
+            found = db.execute(select(PlayerGame.derived_outcome, Game.time_class).join(Game, Game.id == PlayerGame.game_id).where(PlayerGame.player_id == row.player_id))
+            rows = list(found)
+        return dict(games=len(rows), outcomes={o: sum(r[0] == o for r in rows) for o in ("win", "draw", "loss")},
+                    timeClasses={c: sum((r[1] or "unknown") == c for r in rows) for c in sorted({r[1] or "unknown" for r in rows})})
 
     def _history(self, row: ToolRun) -> tuple[dict, ...]:
         """Summaries of the player's reviewed games, newest first. Filled only for player tools."""
@@ -177,7 +187,7 @@ class ToolRuns:
                 if game.id in seen or run.summary_json["provisional"]:
                     continue
                 seen.add(game.id)
-                out.append(dict(gameId=game.id, color=link.player_color, outcome=link.derived_outcome, endTime=game.end_time_utc, timeClass=game.time_class,
+                out.append(dict(gameId=game.id, color=link.player_color, outcome=link.derived_outcome, endTime=game.end_time_utc, timeClass=game.time_class, plies=game.ply_count,
                                 timeControl=game.time_control, rated=game.rated, ratings=dict(white=game.white_rating, black=game.black_rating),
                                 reviewId=run.id, preset=run.preset, versions=run.versions_json, summary=run.summary_json))
             return tuple(out)

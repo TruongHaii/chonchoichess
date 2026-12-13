@@ -4714,6 +4714,10 @@
             "type": "boolean",
             "title": "Needsreview"
           },
+          "usesReview": {
+            "type": "boolean",
+            "title": "Usesreview"
+          },
           "algorithm": {
             "type": "string",
             "title": "Algorithm"
@@ -4768,6 +4772,7 @@
           "scope",
           "requires",
           "needsReview",
+          "usesReview",
           "algorithm",
           "cost",
           "settings",

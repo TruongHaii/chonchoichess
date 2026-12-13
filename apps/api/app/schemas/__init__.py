@@ -448,6 +448,7 @@ class ToolCard(Model):
     scope: list[Literal["move", "game", "player"]]
     requires: list[str]
     needs_review: bool
+    uses_review: bool
     algorithm: str
     cost: Literal["instant", "engine", "heavy"]
     settings: dict[str, Any]

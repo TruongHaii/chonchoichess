@@ -28,6 +28,7 @@ class ToolMetadata(Typed):
     scope: tuple[Scope, ...]
     requires: tuple[str, ...] = ()       # other tools, run first and handed over as results
     needs_review: bool = True            # a completed review of the game
+    uses_review: bool = False            # reads a review when there is one, and works without
     algorithm: str
     cost: Cost = "instant"
     settings: dict[str, Any] = {}        # defaults, part of the cache key
@@ -87,6 +88,7 @@ class Context:
     settings: dict[str, Any]
     engine: Any = None                   # a borrowed engine for engine tools, None otherwise
     history: tuple[dict, ...] = ()       # reviewed games of a player, for player tools
+    facts: dict = field(default_factory=dict)  # about all stored games of a player, reviewed or not
     flag: threading.Event = field(default_factory=threading.Event)
 
     def check(self) -> None:

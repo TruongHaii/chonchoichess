@@ -1,0 +1,155 @@
+"""P0 tools over time: the clock of one game, and the trends of a player's reviewed games.
+
+Think time is computed only when the clocks and the time control allow it. Trends use one compatible set of review
+versions and say how the reviewed games were chosen, because they are rarely a random sample of all games.
+"""
+from __future__ import annotations
+
+import math
+import re
+from statistics import fmean, median
+
+from .base import Availability, Evidence, Metric, ToolMetadata, ToolResult
+from .metrics import SIDES
+
+ERRORS = ("inaccuracy", "mistake", "miss", "blunder")
+
+
+def control(text: str | None) -> dict | None:
+    """'180', '180+2' and Chess.com's '1/86400' (one move per day). None when it cannot be read."""
+    if not text:
+        return None
+    if match := re.fullmatch(r"(\d+)(?:\+(\d+))?", text):
+        return dict(kind="clock", base=int(match[1]), increment=int(match[2] or 0))
+    if match := re.fullmatch(r"1/(\d+)", text):
+        return dict(kind="correspondence", seconds=int(match[1]))
+    return None
+
+
+class TimeManagement:
+    metadata = ToolMetadata(id="time-management", version="1", priority="P0", scope=("game",), needs_review=False, uses_review=True,
+                            settings=dict(pressureShare=0.1, pressureSeconds=10),
+                            algorithm="Think time = own clock before the move + increment - clock after it, from the %clk comments, which include the "
+                                      "increment. Time pressure: before the move, less than 10 % of the base time or 10 s, whichever is larger. Error rates "
+                                      "under pressure compare counts, a correlation and not a cause.")
+
+    def availability(self, runtime: dict) -> Availability:
+        return Availability(available=True)
+
+    def validate(self, request, context) -> None:
+        pass
+
+    def run(self, request, context):
+        tc = control(context.game.get("timeControl"))
+        if tc is None:
+            return ToolResult(status="unavailable", reason="NO_TIME_CONTROL")
+        if tc["kind"] == "correspondence":
+            return ToolResult(status="unavailable", reason="CORRESPONDENCE")
+        clocks = [m["clockMs"] for m in context.moves]
+        if not any(c is not None for c in clocks):
+            return ToolResult(status="unavailable", reason="NO_CLOCKS")
+        base, inc = tc["base"] * 1000, tc["increment"] * 1000
+        limit = max(base * context.settings["pressureShare"], context.settings["pressureSeconds"] * 1000)
+        rows = {r["ply"]: r for r in context.review["rows"]} if context.review else {}
+        moves, missing = [], 0
+        for move in context.moves:
+            before = base if move["ply"] <= 2 else clocks[move["ply"] - 3]
+            after = clocks[move["ply"] - 1]
+            if before is None or after is None:
+                missing += 1
+                continue
+            think = max(0, before + inc - after)
+            review = rows.get(move["ply"])
+            moves.append(dict(ply=move["ply"], side=move["side"], san=move["san"], think=round(think / 1000, 1), left=round(after / 1000, 1),
+                              pressure=before < limit, error=review["classification"] in ERRORS if review and review["classification"] else None,
+                              drop=review["lossWinPct"] if review else None))
+        sides = {}
+        for side in SIDES:
+            mine = [m for m in moves if m["side"] == side]
+            under = [m for m in mine if m["pressure"]]
+            rate = lambda group: None if not group or any(m["error"] is None for m in group) else round(sum(m["error"] for m in group) / len(group), 3)
+            sides[side] = dict(moves=len(mine), used=round(sum(m["think"] for m in mine), 1), average=round(fmean([m["think"] for m in mine]), 1) if mine else None,
+                               median=round(median([m["think"] for m in mine]), 1) if mine else None, pressureMoves=len(under),
+                               errorRatePressure=rate(under), errorRateCalm=rate([m for m in mine if not m["pressure"]]),
+                               longest=sorted(mine, key=lambda m: -m["think"])[:3])
+        status = "completed" if not missing else "partial"
+        warnings = ("CORRELATION_NOT_CAUSE",) + (() if context.review else ("NO_REVIEW_FOR_ERRORS",))
+        return ToolResult(status=status, coverage=dict(moves=len(context.moves), withClock=len(moves)), warnings=warnings,
+                          metrics=tuple(Metric(name=f"pressureMoves.{side}", value=sides[side]["pressureMoves"], unit="count") for side in SIDES),
+                          data=dict(control=tc, pressureBelow=round(limit / 1000, 1), sides=sides, moves=moves))
+
+
+def _compatible(history: tuple[dict, ...]) -> tuple[list[dict], int, dict]:
+    """Games whose reviews measure the same way. The largest group wins; the rest are counted, not mixed in."""
+    groups: dict[tuple, list[dict]] = {}
+    for game in history:
+        v = game["versions"]
+        groups.setdefault((v.get("scoring"), v.get("accuracy"), v.get("classifier")), []).append(game)
+    if not groups:
+        return [], 0, {}
+    key, chosen = max(groups.items(), key=lambda item: len(item[1]))
+    return chosen, len(history) - len(chosen), dict(scoring=key[0], accuracy=key[1], classifier=key[2])
+
+
+def interval(values: list[float]) -> dict | None:
+    """Mean with a normal 95 % interval. Below five values there is no interval."""
+    if not values:
+        return None
+    mean = fmean(values)
+    if len(values) < 5:
+        return dict(mean=round(mean, 1), low=None, high=None, n=len(values))
+    spread = 1.96 * math.sqrt(sum((v - mean) ** 2 for v in values) / (len(values) - 1) / len(values))
+    return dict(mean=round(mean, 1), low=round(mean - spread, 1), high=round(mean + spread, 1), n=len(values))
+
+
+class PerformanceTrends:
+    metadata = ToolMetadata(id="performance-trends", version="1", priority="P0", scope=("player",), needs_review=False,
+                            settings=dict(timeClass="all", since=0, last=0),
+                            algorithm="The player's own side of every completely reviewed game, one review per game, newest first. Only reviews with the same "
+                                      "scoring, accuracy and classifier versions are compared. Means come with a 95 % interval and the number of games.")
+
+    def availability(self, runtime: dict) -> Availability:
+        return Availability(available=True)
+
+    def validate(self, request, context) -> None:
+        if context.settings["timeClass"] not in ("all", "bullet", "blitz", "rapid", "daily"):
+            raise ValueError("timeClass")
+
+    def run(self, request, context):
+        s = context.settings
+        games = [g for g in context.history if (s["timeClass"] == "all" or g["timeClass"] == s["timeClass"]) and (g["endTime"] or 0) >= s["since"]]
+        if s["last"]:
+            games = games[:int(s["last"])]
+        games, excluded, versions = _compatible(tuple(games))
+        if not games:
+            return ToolResult(status="unavailable", reason="NO_REVIEWED_GAMES", data=dict(population=context.facts))
+        rows = []
+        for g in games:
+            mine = g["summary"][g["color"]]
+            opening = g["summary"].get("opening") or {}
+            rows.append(dict(gameId=g["gameId"], endTime=g["endTime"], timeClass=g["timeClass"], outcome=g["outcome"], color=g["color"], accuracy=mine["accuracy"],
+                             acpl=mine["acpl"], phases=mine["phases"], errors=sum(mine["counts"].get(c, 0) for c in ERRORS), blunders=mine["counts"].get("blunder", 0),
+                             moves=mine["moves"], eco=opening.get("eco"), opening=opening.get("name")))
+        families: dict[str, list[dict]] = {}
+        for r in rows:
+            families.setdefault(r["opening"].split(":")[0] if r["opening"] else "unknown", []).append(r)
+        score = lambda group: round(sum({"win": 1, "draw": .5, "loss": 0}[r["outcome"]] for r in group) / len(group), 3)
+        reviewed_outcomes = {o: sum(r["outcome"] == o for r in rows) for o in ("win", "draw", "loss")}
+        population = context.facts or {}
+        return ToolResult(status="completed", coverage=dict(games=len(rows), excluded=excluded, stored=population.get("games", len(rows))),
+                          warnings=(("ANALYZED_GAMES_ONLY",) if population.get("games", 0) > len(rows) else ()) + (("VERSIONS_EXCLUDED",) if excluded else ()),
+                          metrics=(Metric(name="accuracy", value=(interval([r["accuracy"] for r in rows if r["accuracy"] is not None]) or {}).get("mean"), unit="percent"),
+                                   Metric(name="games", value=len(rows), unit="count")),
+                          data=dict(games=rows, versions=versions,
+                                    accuracy=interval([r["accuracy"] for r in rows if r["accuracy"] is not None]),
+                                    acpl=interval([r["acpl"] for r in rows if r["acpl"] is not None]),
+                                    errorsPerGame=interval([float(r["errors"]) for r in rows]),
+                                    phases={p: interval([r["phases"][p] for r in rows if r["phases"].get(p) is not None]) for p in ("opening", "middlegame", "endgame")},
+                                    openings=sorted(({"family": name, "games": len(group), "score": score(group),
+                                                      "accuracy": (interval([r["accuracy"] for r in group if r["accuracy"] is not None]) or {}).get("mean")}
+                                                     for name, group in families.items()), key=lambda f: -f["games"]),
+                                    selection=dict(reviewed=reviewed_outcomes, all=population.get("outcomes"), stored=population.get("games"))),
+                          evidence=tuple(Evidence(run_id=g["reviewId"]) for g in games[:20]))
+
+
+TOOLS = (TimeManagement, PerformanceTrends)
