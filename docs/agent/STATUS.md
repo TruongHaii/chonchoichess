@@ -10,6 +10,18 @@ Updated 2026-12-13.
 | Milestone 3 | Built on `m3/integration`, started on the owner's word of 2026-12-13 before milestones 1 and 2 were accepted. Evidence in `M3-REQUIREMENTS.md`. Waits for its official checks, both reviews and the owner's approval |
 | Contract version | v1, `contracts/openapi.json` |
 
+## Last checks of milestone 3
+
+`sh scripts/verify-milestone 3`, which includes every check of milestones 1 and 2 and their fixes from the official round, on 2026-12-13, exit 0:
+
+| Check | Result |
+|---|---|
+| API, engine, scoring, storage, calendar, Lichess, tools | 334 passed, 3 skipped (real LCZero, Maia and Syzygy: not installed) |
+| Website | 137 passed |
+| Browser, with the real Stockfish | 12 passed |
+| Real Chess.com, Lichess and Stockfish | 19 passed |
+| Every P0 tool on a real game reviewed by the real Stockfish | 36 passed |
+
 ## Last checks of milestone 2
 
 `sh scripts/verify-milestone 2`, which includes every check of milestone 1, on 2026-12-13:
