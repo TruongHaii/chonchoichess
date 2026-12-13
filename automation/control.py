@@ -326,8 +326,19 @@ def rejected(n, provider, revision='HEAD'):
 def outcome(code, output, **details):
     """One evidence row. Skipped tests are named, so a pass never hides them."""
     output = worker.redact(output)
-    return dict(result='fail' if code else 'pass', exit=code, skipped=re.findall(r'^(.*?) \.\.\. skipped', output, re.M),
+    return dict(result='fail' if code else 'pass', exit=code, skipped=skips(output),
                 output=processes.end(output.strip(), 1500), **details)
+
+
+def skips(output):
+    """Names of skipped tests. With a docstring, unittest writes the name on one line and the description and skip on the next."""
+    found, before = [], ''
+    for line in output.splitlines():
+        if (match := re.match(r'(.*?) \.\.\. skipped', line)):
+            name = match[1]
+            found.append(before if re.fullmatch(r'\S+ \(\S+\)', before) and not re.fullmatch(r'\S+ \(\S+\)', name) else name)
+        before = line
+    return found
 
 
 def unproven(n, revision='HEAD'):
@@ -436,6 +447,8 @@ def release_review(db, state, n, provider):
     if answer['verdict'] != 'PASS':
         marker.touch()
     evidence.store(ROOT, n, head, reviews={provider: dict(answer, revision=head, checks=evidence.seen(data))})
+    with db:
+        answered(db, provider)  # an answer ends a series of limits, as it does for tasks
     if answer['verdict'] == 'PASS':
         marker.unlink(missing_ok=True)  # only now: a verdict that was not stored cannot replace an earlier rejection
     print(json.dumps(answer, indent=2))
