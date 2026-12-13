@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api, type GameDetail, type ToolCard, type ToolRun } from '@/api/client';
 import { Failure } from '@/components/ui';
 import { type Key, useSettings } from '@/i18n';
@@ -9,15 +9,21 @@ import { ACTIVE, useToolRun } from './useToolRun';
 
 interface Props { detail: GameDetail; ply: number; onPly: (ply: number) => void; onLine: (line: Line | null) => void }
 
+/** Groups of tools for one kind of question. A set lists only its tools and can run all of them that are installed. */
+const SETS: Record<string, string[]> = { deep: ['deep-check'], multi: ['engine-comparison', 'tablebase'], human: ['human-difficulty'] };
+
 /** Every game and move tool with its method, cost and limits. Player tools live on the player page. */
 export function ToolsTab({ detail, ply, onPly, onLine }: Props) {
   const { t } = useSettings();
   const catalog = useQuery({ queryKey: ['tools'], queryFn: ({ signal }) => api.tools(signal), staleTime: 30_000 });
   const [scope, setScope] = useState<'game' | 'move'>('game');
+  const [set, setSet] = useState('all');
+  const [go, setGo] = useState(0);  // counts "run the set" presses; each card of the set starts once per press
   const atMove = scope === 'move' && ply > 0;
   if (catalog.error) return <Failure error={catalog.error} retry={() => void catalog.refetch()} />;
   if (!catalog.data) return <p role="status" className="muted">{t('app.loading')}</p>;
-  const tools = catalog.data.tools.filter((tool) => tool.scope.includes(atMove ? 'move' : 'game'));
+  const tools = catalog.data.tools.filter((tool) => tool.scope.includes(atMove ? 'move' : 'game') && (set === 'all' || SETS[set]!.includes(tool.id)));
+  const missing = set === 'all' ? [] : catalog.data.tools.filter((tool) => SETS[set]!.includes(tool.id) && !tool.available);
   return (
     <div className="tools">
       <div className="segmented small" role="radiogroup" aria-label={t('tools.scope')}>
@@ -27,11 +33,20 @@ export function ToolsTab({ detail, ply, onPly, onLine }: Props) {
       </div>
       {scope === 'move' && ply === 0 && <p className="muted small-text">{t('tools.pickMove')}</p>}
       <p className="muted small-text">{t('tools.lead')}</p>
+      <div className="tool-sets">
+        <label className="field"><span>{t('sets.title')}</span>
+          <select value={set} onChange={(event) => { setSet(event.target.value); setGo(0); }}>
+            {['all', ...Object.keys(SETS)].map((name) => <option key={name} value={name}>{t(`sets.${name}` as Key)}</option>)}
+          </select>
+        </label>
+        {set !== 'all' && <button type="button" className="button small" disabled={tools.every((tool) => !tool.available)} onClick={() => setGo(go + 1)}>{t('sets.run')}</button>}
+      </div>
+      {missing.length > 0 && <p className="muted small-text">{t('sets.missing', { list: missing.map((tool) => t(`tool.${tool.id}` as Key) || tool.id).join(', ') })}</p>}
       {(['P0', 'P1'] as const).map((priority) => (
         <section key={priority} aria-label={t(`tools.${priority}`)}>
           <h3 className="tools-heading">{t(`tools.${priority}`)}</h3>
           {tools.filter((tool) => tool.priority === priority).map((tool) => (
-            <Card key={`${tool.id}-${atMove ? ply : 'game'}`} tool={tool} detail={detail} ply={atMove ? ply : null} onPly={onPly} onLine={onLine} />
+            <Card key={`${tool.id}-${atMove ? ply : 'game'}`} tool={tool} detail={detail} ply={atMove ? ply : null} onPly={onPly} onLine={onLine} go={go} />
           ))}
         </section>
       ))}
@@ -40,13 +55,19 @@ export function ToolsTab({ detail, ply, onPly, onLine }: Props) {
   );
 }
 
-function Card({ tool, detail, ply, onPly, onLine }: { tool: ToolCard; ply: number | null } & Omit<Props, 'ply'>) {
+function Card({ tool, detail, ply, onPly, onLine, go = 0 }: { tool: ToolCard; ply: number | null; go?: number } & Omit<Props, 'ply'>) {
   const { t } = useSettings();
   const [values, setValues] = useState<Record<string, unknown>>({});
   const { run, start, cancel, error } = useToolRun(tool.id);
   const active = run && ACTIVE.includes(run.status);
   const changed = Object.fromEntries(Object.entries(values).filter(([k, v]) => v !== tool.settings[k]));
   const name = t(`tool.${tool.id}` as Key) || tool.id;
+  const asked = useRef(go);
+  useEffect(() => {  // "run the set" starts this card once, if it can run and is not running already
+    if (go === asked.current) return;
+    asked.current = go;
+    if (tool.available && !active && !start.isPending) start.mutate({ gameId: detail.game.id, ply, settings: changed });
+  });
   return (
     <article className="tool-card" aria-label={name}>
       <header>
@@ -54,7 +75,9 @@ function Card({ tool, detail, ply, onPly, onLine }: { tool: ToolCard; ply: numbe
         <span className={`tag cost-${tool.cost}`}>{t(`cost.${tool.cost}`)}</span>
         {tool.needsReview && <span className="tag">{t('tools.needsReview')}</span>}
       </header>
+      {t(`ask.${tool.id}` as Key) && <p className="small-text"><strong>{t('tools.ask')}:</strong> {t(`ask.${tool.id}` as Key)}</p>}
       <p className="small-text">{t(`how.${tool.id}` as Key)}</p>
+      {t(`ex.${tool.id}` as Key) && <p className="small-text example"><span className="muted">{t('tools.example')}:</span> {t(`ex.${tool.id}` as Key)}</p>}
       {!tool.available && <p className="muted small-text">{t(`reason.${tool.reason}` as Key) || tool.reason}{tool.setup ? ` ${t('tools.setup', { file: tool.setup })}` : ''}</p>}
       <details className="small-text">
         <summary>{t('tools.method')}</summary>

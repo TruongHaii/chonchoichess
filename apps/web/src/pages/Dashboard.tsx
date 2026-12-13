@@ -2,7 +2,8 @@ import { useQuery } from '@tanstack/react-query';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { api, type ToolRun } from '@/api/client';
 import { Failure, Preferences, SITE } from '@/components/ui';
-import { type Key, useSettings } from '@/i18n';
+import { type Key, useSettings, useStored } from '@/i18n';
+import { isDay, zoneOf } from '@/lib/dates';
 import { bareName, siteOf } from '@/lib/players';
 
 interface Interval { mean: number; low: number | null; high: number | null; n: number }
@@ -50,9 +51,19 @@ export function Dashboard() {
   const timeClass = search.get('timeClass') ?? 'all';
   const color = search.get('color') ?? 'both';
   const set = (key: string, value: string, fallback: string) => setSearch((old) => { const next = new URLSearchParams(old); if (value === fallback) next.delete(key); else next.set(key, value); return next; }, { replace: true });
-  const trends = usePlayerTool<Trends>('performance-trends', name, { timeClass });
-  const style = usePlayerTool<Style>('playing-style', name, { timeClass, color });
-  const time = usePlayerTool<TimeUse>('time-use', name, { timeClass, color });
+  // The range is kept only when it makes sense: real days in order, ratings in order. Days stay text; the server turns them into moments.
+  const [choice] = useStored('timezone', '');
+  const day = (key: string) => { const v = search.get(key); return isDay(v) ? v : ''; };
+  const rating = (key: string) => { const v = Number(search.get(key)); return Number.isInteger(v) && v > 0 && v <= 4000 ? v : 0; };
+  const [from, to] = [day('from'), day('to')];
+  const [ratingFrom, ratingTo] = [rating('ratingFrom'), rating('ratingTo')];
+  const range = { ...(from && (!to || from <= to) ? { from } : {}), ...(to && (!from || from <= to) ? { to } : {}),
+    ...(ratingFrom && (!ratingTo || ratingFrom <= ratingTo) ? { ratingFrom } : {}), ...(ratingTo && (!ratingFrom || ratingFrom <= ratingTo) ? { ratingTo } : {}) };
+  const dated = from || to ? { ...range, tz: zoneOf(choice) } : range;
+  const trends = usePlayerTool<Trends>('performance-trends', name, { timeClass, ...dated });
+  const style = usePlayerTool<Style>('playing-style', name, { timeClass, color, ...dated });
+  const time = usePlayerTool<TimeUse>('time-use', name, { timeClass, color, ...dated });
+  const filtered = timeClass !== 'all' || color !== 'both' || from || to || ratingFrom || ratingTo;
   return (
     <div className="dashboard">
       <header className="top">
@@ -79,6 +90,12 @@ export function Dashboard() {
               <option value="black">{t('side.black')}</option>
             </select>
           </label>
+          <label htmlFor="dash-from">{t('dash.from')}<input id="dash-from" type="date" value={from} max={to || undefined} onChange={(event) => set('from', event.target.value, '')} /></label>
+          <label htmlFor="dash-to">{t('dash.to')}<input id="dash-to" type="date" value={to} min={from || undefined} onChange={(event) => set('to', event.target.value, '')} /></label>
+          <label htmlFor="dash-rating-from">{t('dash.ratingFrom')}<input id="dash-rating-from" type="number" inputMode="numeric" min={1} max={4000} step={50} value={ratingFrom || ''} onChange={(event) => set('ratingFrom', event.target.value, '')} /></label>
+          <label htmlFor="dash-rating-to">{t('dash.ratingTo')}<input id="dash-rating-to" type="number" inputMode="numeric" min={1} max={4000} step={50} value={ratingTo || ''} onChange={(event) => set('ratingTo', event.target.value, '')} /></label>
+          {filtered && <button type="button" className="button small" onClick={() => setSearch(new URLSearchParams(), { replace: true })}>{t('dash.reset')}</button>}
+          {(from || to || ratingFrom || ratingTo) ? <p className="muted small-text whole">{t('dash.rangeNote')}</p> : null}
           {color !== 'both' && <p className="muted small-text whole">{t('dash.colorNote')}</p>}
         </section>
         <div className="dash-grid">

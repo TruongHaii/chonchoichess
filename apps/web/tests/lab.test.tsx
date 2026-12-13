@@ -4,7 +4,7 @@ import type { GameDetail, ToolCard, ToolRun } from '@/api/client';
 import { analysis, copy, gameDetail, gameRoutes, id, open, type Routes, serve } from './helpers';
 
 const card = (changes: Partial<ToolCard>): ToolCard => ({
-  id: 'critical-moments', version: '1', priority: 'P0', scope: ['game'], requires: [], needsReview: true, usesReview: false, needsGames: false,
+  id: 'critical-moments', version: '1', priority: 'P0', scope: ['game'], requires: [], needsReview: true, usesReview: false, needsGames: false, needsEngine: false,
   algorithm: 'Moves ranked by their drop in winning chance.', cost: 'instant', settings: { limit: 5, threshold: 10 }, available: true, reason: null, setup: null, ...changes,
 });
 const CATALOG = [
@@ -109,5 +109,95 @@ describe('analysis tools', () => {
     for (const box of within(section).getAllByRole('checkbox')) await user.click(box);
     const table = within(section).getByRole('table', { name: 'So sánh hai lần chạy' });
     expect(within(table).getByRole('row', { name: /Số thời điểm/ }).textContent).toContain('21');
+  });
+});
+
+describe('deeper analysis', () => {
+  const POSITIONAL = card({ id: 'positional', scope: ['move', 'game'], needsReview: false, settings: {} });
+  const result = (data: object, metrics: object[] = []) => ({ metrics, data, coverage: {}, warnings: [], reason: null, evidence: [] }) as unknown as ToolRun['result'];
+  const square = (name: string) => document.querySelector<HTMLButtonElement>(`[data-square="${name}"]`)!;
+
+  it('says what each card asks and gives an example that is marked as one', async () => {
+    serve(routes());
+    await tools();
+    const moments = screen.getByRole('article', { name: 'Thời điểm then chốt' });
+    expect(moments.textContent).toContain('Câu hỏi: Ván cờ đổi chiều ở đâu, và vì sao?');
+    expect(moments.textContent).toContain('Ví dụ minh họa, không phải ván của bạn: Nước 23');
+  });
+
+  it('asks for a deep review of the whole game each time', async () => {
+    const server = serve(routes({ [`POST /games/${id}/analyses`]: () => ({ status: 202, body: { id: 'run-9', gameId: id, status: 'queued', cacheHit: false } }) }));
+    const { user } = open(`/study?game=${id}`);
+    await user.selectOptions(await screen.findByRole('combobox', { name: 'Mức phân tích' }), 'deep');
+    const start = screen.getByRole('button', { name: /Phân tích/ });
+    expect(start).toHaveProperty('disabled', true);
+    expect(screen.getByText(/Dùng “Kiểm tra sâu” trong tab Công cụ/)).toBeTruthy();
+    await user.click(screen.getByRole('checkbox', { name: /Tôi muốn phân tích sâu cả ván/ }));
+    await user.click(start);
+    expect(server.calls.find((c) => c.key === `POST /games/${id}/analyses`)!.body).toMatchObject({ preset: 'deep' });
+    expect(screen.queryByRole('checkbox', { name: /Tôi muốn phân tích sâu cả ván/ })?.getAttribute('checked') ?? null).toBeNull();
+  });
+
+  it('groups tools into sets and runs the installed ones of a set', async () => {
+    const server = serve(routes({ 'POST /tools/tablebase/runs': () => ({ body: toolRun({ toolId: 'tablebase', status: 'unavailable', errorCode: 'NOT_COVERED', result: null }) }) }));
+    const { user } = await tools();
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Bộ công cụ' }), 'multi');
+    expect(screen.getAllByRole('article').map((a) => a.getAttribute('aria-label'))).toEqual(['So sánh với LCZero', 'Bảng tàn cuộc Syzygy']);
+    expect(screen.getByText('Chưa cài: So sánh với LCZero. Xem hướng dẫn trong từng thẻ.')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Chạy cả bộ' }));
+    await waitFor(() => expect(server.count('POST /tools/tablebase/runs')).toBe(1));
+    expect(server.count('POST /tools/engine-comparison/runs')).toBe(0);  // not installed, so not asked
+  });
+
+  it('shows positional features on the board, only on their own position', async () => {
+    const before = { development: 0, center: 1, passed: 0 }, after = { development: 1, center: 2, passed: 0 };
+    serve(routes({ 'POST /tools/positional/runs': () => ({ body: toolRun({ toolId: 'positional', ply: 3, result: result({
+      ply: 3, side: 'white', before: { white: before, black: before }, after: { white: after, black: before }, changed: { development: { before: 0, after: 1 } },
+      definitions: { development: 'Knights and bishops off their squares.' }, marks: { white: { development: ['c4'], center: ['d5', 'f5'], passed: [] }, black: {} } }) }) }) }, [...CATALOG, POSITIONAL]));
+    const { user, place } = await tools(`/study?game=${id}&ply=3`);
+    await user.click(screen.getByRole('radio', { name: 'Nước đang chọn' }));
+    const positional = screen.getByRole('article', { name: 'Đặc điểm thế cờ' });
+    await user.click(within(positional).getByRole('button', { name: 'Chạy' }));
+    const row = await within(positional).findByRole('row', { name: /Quân nhẹ đã ra/ });
+    expect(within(positional).getByRole('row', { name: /Tốt thông/ }).querySelector('button')).toBeNull();  // nothing to show
+    await user.click(within(row).getByRole('button', { name: 'Hiện trên bàn cờ' }));
+    expect(square('c4').className).toContain('marked');
+    expect(square('c4').getAttribute('aria-label')).toContain('đang đánh dấu');
+    expect(screen.getByText(/Đang đánh dấu: Quân nhẹ đã ra · Trắng/)).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Nước sau' }));
+    expect(ply(place())).toBe(4);
+    expect(square('c4').className).not.toContain('marked');
+    await user.click(screen.getByRole('button', { name: 'Nước trước' }));
+    expect(square('c4').className).toContain('marked');
+    await user.click(screen.getByRole('button', { name: 'Ẩn đánh dấu' }));
+    expect(square('c4').className).not.toContain('marked');
+  });
+
+  it('lists what the opponent can answer after a tactic', async () => {
+    const tactic = { ply: 7, side: 'white', kind: 'played', san: 'Qxf7#', motifs: [{ motif: 'checkmate', squares: ['f7', 'e8'] }], verified: true, gain: 0, mate: true, proof: ['Qxf7#'],
+      counterplay: { checks: [], captures: [{ san: 'Kxf7', value: 9 }], undefended: ['f7'], mateInOne: false } };
+    serve(routes({ 'POST /tools/tactics/runs': () => ({ body: toolRun({ toolId: 'tactics', result: result({ events: [tactic], played: {}, missed: {} }) }) }) },
+      [...CATALOG, card({ id: 'tactics', scope: ['move', 'game'], settings: { threshold: 10 } })]));
+    const { user } = await tools();
+    const tactics = screen.getByRole('article', { name: 'Chiến thuật' });
+    await user.click(within(tactics).getByRole('button', { name: 'Chạy' }));
+    expect(await within(tactics).findByText('Ăn quân: Kxf7 (+9)')).toBeTruthy();
+    expect(within(tactics).getByText('Quân bị tấn công mà không được bảo vệ: f7')).toBeTruthy();
+    await user.click(within(tactics).getByRole('button', { name: 'Hiện các ô' }));
+    expect(square('f7').className).toContain('marked');
+  });
+
+  it('sets the stored search and the deeper one side by side', async () => {
+    const moment = { ply: 3, side: 'white', played: 'Bc4', sameBest: false, stored: { best: 'Nf3', drop: 22.5, depth: 18 },
+      deep: { best: 'd4', pv: ['d4', 'exd4'], drop: 25, depth: 24, playedRank: 3, eval: {}, played: {} } };
+    serve(routes({ 'POST /tools/deep-check/runs': () => ({ body: toolRun({ toolId: 'deep-check', result: result({ moments: [moment], threshold: 10 }, [{ name: 'held', value: 1, unit: 'count' }]) }) }) },
+      [...CATALOG, card({ id: 'deep-check', cost: 'engine', needsEngine: true, requires: ['critical-moments'], settings: { limit: 3, depth: 24, seconds: 20 } })]));
+    const { user } = await tools();
+    const deep = screen.getByRole('article', { name: 'Kiểm tra sâu' });
+    await user.click(within(deep).getByRole('button', { name: 'Chạy' }));
+    expect(await within(deep).findByText('Nhận định đứng vững')).toBeTruthy();
+    expect(deep.textContent).toContain('Đã lưu: độ sâu 18, mất 22,5%, nước tốt nhất Nf3');
+    expect(deep.textContent).toContain('Kiểm tra sâu: độ sâu 24, mất 25%, nước tốt nhất d4 (nước tốt nhất khác), nước đã đi đứng thứ 3');
+    expect(within(deep).getByText('Vẫn là thời điểm then chốt')).toBeTruthy();
   });
 });

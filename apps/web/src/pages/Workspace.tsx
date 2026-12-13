@@ -10,6 +10,7 @@ import { ReviewPanel } from '@/features/review/ReviewPanel';
 import { useSettings, useStored } from '@/i18n';
 import type { Line } from '@/lib/chess';
 import { bareName, siteOf } from '@/lib/players';
+import { MarksProvider } from '@/features/board/marks';
 
 function useNarrow(width: number) {
   const query = `(max-width: ${width}px)`;
@@ -55,6 +56,7 @@ export function Workspace({ username }: { username: string | null }) {
   const history = <History username={username} selected={gameId} onSelect={open} />;
   const showList = !narrow && !collapsed;
   return (
+    <MarksProvider>
     <div className={`workspace ${showList ? '' : 'no-list'}`}>
       <a className="skip" href="#board">{t('app.skip')}</a>
       <header className="top">
@@ -63,6 +65,7 @@ export function Workspace({ username }: { username: string | null }) {
         <span className="who">{username === null ? t('history.study') : `@${bareName(username)}${siteOf(username) === 'lichess' ? ' · Lichess' : ''}`}</span>
         <span className="spacer" />
         {username !== null && <Link to={`/players/${encodeURIComponent(username)}/dashboard`} className="button quiet dash-link" aria-label={t('dash.open')} title={t('dash.open')}><svg className="dash-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 14V9m4 5V5m4 9V7m4 7V2" /></svg><span className="dash-text">{t('dash.open')}</span></Link>}
+        <Link to="/resources" className="button quiet dash-link" aria-label={t('res.open')} title={t('res.open')}><svg className="dash-icon" viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="3" width="10" height="10" rx="1" /><path d="M6 1v2m4-2v2M6 13v2m4-2v2M1 6h2m-2 4h2m10-4h2m-2 4h2" /></svg><span className="dash-text">{t('res.open')}</span></Link>
         <Link to="/" className="button quiet">{t('app.change')}</Link>
         <Preferences />
       </header>
@@ -79,5 +82,6 @@ export function Workspace({ username }: { username: string | null }) {
         <footer className="muted small-text">{t('app.about')}</footer>
       </aside>
     </div>
+    </MarksProvider>
   );
 }

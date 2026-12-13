@@ -226,3 +226,17 @@ table { border-collapse: collapse; width: 100%; } .scores { table-layout: fixed;
 .chart .dot { fill: var(--accent); stroke: var(--surface); stroke-width: 2; } .chart .dot.loss { fill: var(--surface); stroke: var(--accent); }
 
 .dash-link { display: inline-flex; align-items: center; gap: 6px; } .dash-icon { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+
+.square.marked::before { content: ""; position: absolute; inset: 2px; border: 3px solid var(--mark, #2c7be5); border-radius: 3px; pointer-events: none; z-index: 1; }
+.marks-note { margin: 4px 0 0; text-align: center; }
+.deep-choice { margin-top: 8px; } .deep-choice .check { display: flex; gap: 8px; align-items: flex-start; }
+.tool-sets { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; margin: 8px 0; }
+.example { border-left: 3px solid var(--line); padding-left: 8px; }
+.counter { margin: 4px 0 0 0; padding-left: 16px; }
+.resources dl { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr)); gap: 8px 16px; }
+.resources dt { font-size: .85em; color: var(--muted); } .resources dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.field { display: grid; gap: 4px; font-size: .9em; }
+table.compact { width: 100%; border-collapse: collapse; font-size: .9em; } table.compact th, table.compact td { padding: 3px 6px; text-align: left; border-bottom: 1px solid var(--line); }
+table.compact tr.changed th, table.compact tr.changed td { font-weight: 600; }
+.counter-box { margin-top: 4px; }

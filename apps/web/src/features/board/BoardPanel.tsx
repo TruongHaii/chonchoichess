@@ -5,6 +5,7 @@ import { useSettings, useStored } from '@/i18n';
 import { buildLine, clock, type Line, material, number, play, showClock } from '@/lib/chess';
 import { Board, Piece } from './Board';
 import { EvalBar } from './EvalBar';
+import { useMarks } from './marks';
 
 export const SPEEDS = [500, 1000, 2000];
 const typing = (target: EventTarget | null) => target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName));
@@ -114,6 +115,9 @@ export function BoardPanel({ detail, run, ply, onPly, line, onLine }: Props) {
   };
   const other: Color = bottom === 'white' ? 'black' : 'white';
   const manual = (next: number) => { setPlaying(false); go(next); };
+  const { marks, setMarks } = useMarks();
+  const shown = marks && !line && marks.ply === ply && marks.squares.length ? marks : null;  // only on the position they were made for
+  useEffect(() => () => setMarks(null), [setMarks]);  // another game starts without them
 
   return (
     <section className="board-panel" id="board" aria-label={`${game.white.name} – ${game.black.name}`}>
@@ -121,8 +125,9 @@ export function BoardPanel({ detail, run, ply, onPly, line, onLine }: Props) {
       <div className="board-row">
         <EvalBar value={evaluation} bottom={bottom} />
         <Board fen={fen} bottom={bottom} last={step ? { from: step.from, to: step.to } : line ? null : move ? { from: move.uci.slice(0, 2), to: move.uci.slice(2, 4) } : null}
-          grade={line ? null : reviewed?.classification} onMove={tryMove} />
+          grade={line ? null : reviewed?.classification} marked={shown?.squares} onMove={tryMove} />
       </div>
+      {shown && <p className="marks-note small-text" role="status">{t('marks.shown', { label: shown.label })} <button type="button" className="link" onClick={() => setMarks(null)}>{t('marks.hide')}</button></p>}
       {player(bottom)}
       <div className="controls" role="group" aria-label={t('board.keys')} title={t('board.keys')}>
         <IconButton icon="first" label={t('board.first')} onClick={() => manual(0)} disabled={at === 0} />

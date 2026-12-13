@@ -9,8 +9,11 @@ import math
 import re
 from statistics import fmean, median
 
+from ..errors import AppError
 from .base import Availability, Evidence, Metric, ToolMetadata, ToolResult
 from .metrics import SIDES, mover_chance
+
+DAYS = {"from": "", "to": "", "tz": ""}  # local days of a range, turned into moments here
 
 ERRORS = ("inaccuracy", "mistake", "miss", "blunder")
 
@@ -114,12 +117,27 @@ def _motifs(games: list[dict]) -> dict:
     return dict(games=len(covered), played=played, missed=missed)
 
 
-def within(s: dict, g: dict) -> bool:
-    """The history range of a player tool: time class, colour, end time and the player's own rating. Zero means no limit."""
+def edges(s: dict) -> tuple[int, int]:
+    """Moments of the range: since and until in Unix seconds, narrowed by the local days from and to (both included) in tz."""
+    from datetime import date, timedelta
+    from ..services.history import midnight, zone
+    low, high = s.get("since", 0), s.get("until", 0)
+    place = zone(s.get("tz") or "UTC")
+    if s.get("from"):
+        low = max(low, midnight(date.fromisoformat(s["from"]), place))
+    if s.get("to"):
+        end = midnight(date.fromisoformat(s["to"]) + timedelta(days=1), place)
+        high = min(high, end) if high else end
+    return low, high
+
+
+def within(s: dict, g: dict, bounds: tuple[int, int] | None = None) -> bool:
+    """The history range of a player tool: time class, colour, end time and the player's own rating. Zero or empty means no limit."""
     mine = (g.get("ratings") or {}).get(g["color"])
     end = g["endTime"] or 0
+    low, high = bounds or edges(s)
     return ((s.get("timeClass", "all") == "all" or g["timeClass"] == s["timeClass"]) and (s.get("color", "both") == "both" or g["color"] == s["color"])
-            and end >= s.get("since", 0) and (not s.get("until") or end < s["until"])
+            and end >= low and (not high or end < high)
             and (not s.get("ratingFrom") or (mine or 0) >= s["ratingFrom"]) and (not s.get("ratingTo") or (mine or 10_000) <= s["ratingTo"]))
 
 
@@ -133,6 +151,20 @@ def check_range(s: dict) -> None:
         raise ValueError("until")
     if s["ratingTo"] and s["ratingFrom"] > s["ratingTo"]:
         raise ValueError("ratingTo")
+    from datetime import date
+    for name in ("from", "to"):
+        if s[name] and not (isinstance(s[name], str) and re.fullmatch(r"\d{4}-\d\d-\d\d", s[name])):
+            raise ValueError(name)
+        try:
+            s[name] and date.fromisoformat(s[name])
+        except ValueError:
+            raise ValueError(name) from None
+    if s["from"] and s["to"] and s["from"] > s["to"]:
+        raise ValueError("to")
+    try:
+        edges(s)
+    except AppError:
+        raise ValueError("tz") from None
 
 
 def _compatible(history: tuple[dict, ...]) -> tuple[list[dict], int, dict]:
@@ -160,7 +192,7 @@ def interval(values: list[float]) -> dict | None:
 
 class PerformanceTrends:
     metadata = ToolMetadata(id="performance-trends", version="2", priority="P0", scope=("player",), needs_review=False,
-                            settings=dict(timeClass="all", last=0, since=0, until=0, ratingFrom=0, ratingTo=0),
+                            settings=dict(timeClass="all", last=0, since=0, until=0, ratingFrom=0, ratingTo=0, **DAYS),
                             algorithm="The player's own side of every completely reviewed game, one review per game, newest first. Only reviews with the same "
                                       "scoring, accuracy and classifier versions are compared. Means come with a 95 % interval and the number of games. "
                                       "Motif counts come from tactics results already stored for those reviews; games without one are counted apart.")
@@ -173,7 +205,8 @@ class PerformanceTrends:
 
     def run(self, request, context):
         s = context.settings
-        games = [g for g in context.history if within(s, g)]
+        bounds = edges(s)
+        games = [g for g in context.history if within(s, g, bounds)]
         if s["last"]:
             games = games[:int(s["last"])]
         games, excluded, versions = _compatible(tuple(games))
@@ -213,7 +246,7 @@ class PerformanceTrends:
 
 class TimeUse:
     metadata = ToolMetadata(id="time-use", version="2", priority="P0", scope=("player",), needs_review=False, needs_games=True,
-                            settings=dict(timeClass="all", color="both", last=300, minGames=10, since=0, until=0, ratingFrom=0, ratingTo=0),
+                            settings=dict(timeClass="all", color="both", last=300, minGames=10, since=0, until=0, ratingFrom=0, ratingTo=0, **DAYS),
                             algorithm="Over the player's stored games with clocks, own side only: think time per move (clock before + increment - clock "
                                       "after), share of own moves begun in time pressure (below 10 % of the base or 10 s), share of the base used by move "
                                       "10 and left at the end, and how often a loss came on time. Daily games have no clock and are left out.")
@@ -229,7 +262,8 @@ class TimeUse:
     def run(self, request, context):
         from .style import wilson
         s = context.settings
-        chosen = [g for g in context.games if within(s, g)][:int(s["last"])]
+        bounds = edges(s)
+        chosen = [g for g in context.games if within(s, g, bounds)][:int(s["last"])]
         rows, skipped = [], dict(noClock=0, noControl=0)
         for game in chosen:
             tc = control(game.get("timeControl"))

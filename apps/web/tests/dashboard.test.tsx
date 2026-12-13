@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import type { ToolRun } from '@/api/client';
 import { copy, gamePage, open, playerReply, serve } from './helpers';
@@ -88,5 +88,47 @@ describe('player overview', () => {
     expect(place()).toBe('/players/alpha/dashboard');
     await user.click(await screen.findByRole('link', { name: 'Về danh sách ván' }));
     expect(place()).toBe('/players/alpha');
+  });
+});
+
+describe('player overview range', () => {
+  it('sends days with the chosen time zone and a rating band, only when they make sense', async () => {
+    localStorage.setItem('cpl.timezone', '"Asia/Ho_Chi_Minh"');
+    const server = routes();
+    const { user, place } = open('/players/alpha/dashboard');
+    await card('Phong độ');
+    const last = (key: string) => server.calls.filter((c) => c.key === key).at(-1)!.body as { settings: Record<string, unknown> };
+    fireEvent.change(screen.getByLabelText('Từ ngày'), { target: { value: '2026-03-01' } });
+    fireEvent.change(screen.getByLabelText('Đến ngày'), { target: { value: '2026-03-31' } });
+    await user.type(screen.getByLabelText('Hệ số từ'), '1400');
+    await waitFor(() => expect(last('POST /tools/time-use/runs').settings).toEqual({ timeClass: 'all', color: 'both', from: '2026-03-01', to: '2026-03-31', ratingFrom: 1400, tz: 'Asia/Ho_Chi_Minh' }));
+    expect(last('POST /tools/performance-trends/runs').settings).toMatchObject({ from: '2026-03-01', to: '2026-03-31', ratingFrom: 1400, tz: 'Asia/Ho_Chi_Minh' });
+    expect(place()).toBe('/players/alpha/dashboard?from=2026-03-01&to=2026-03-31&ratingFrom=1400');
+    expect(screen.getByText(/Ván không có hệ số bị loại/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Đến ngày'), { target: { value: '2026-02-01' } });  // before the start: the end is left out
+    await waitFor(() => expect(last('POST /tools/playing-style/runs').settings).not.toHaveProperty('to'));
+    expect(last('POST /tools/playing-style/runs').settings).not.toHaveProperty('from');
+    await user.click(screen.getByRole('button', { name: 'Bỏ lọc' }));
+    expect(place()).toBe('/players/alpha/dashboard');
+    localStorage.clear();
+  });
+});
+
+describe('resources', () => {
+  it('shows what this Mac gives the analysis and how each value is changed', async () => {
+    serve({ 'GET /resources': () => ({ body: {
+      engine: { available: true, version: 'Stockfish 19', reason: null }, enginePath: '/opt/homebrew/bin/stockfish',
+      settings: [{ name: 'threads', value: 2, unit: null, env: 'CHESS_LAB_THREADS' }, { name: 'hash', value: 128, unit: 'MB', env: 'CHESS_LAB_HASH_MB' }],
+      presets: [{ name: 'deep', depth: 24, seconds: 30, multipv: 5 }], jobs: { reviewsQueued: 1, reviewsRunning: 0, toolsQueued: 0, toolsRunning: 0 },
+      storage: { games: 314, reviews: 9, toolRuns: 40, databaseBytes: 5 * 1024 * 1024 }, optional: [{ name: 'lc0', installed: false, env: 'CHESS_LAB_LC0' }],
+    } }) });
+    open('/resources');
+    const engine = await screen.findByRole('region', { name: 'Engine' });
+    expect(engine.textContent).toContain('Stockfish 19');
+    expect(screen.getByRole('region', { name: 'Cấu hình' }).textContent).toContain('Bộ nhớ hash128 MB CHESS_LAB_HASH_MB');
+    expect(screen.getByRole('region', { name: 'Mức phân tích' }).textContent).toContain('Sâu (độ sâu 24, 5 phương án, rất chậm): độ sâu 24, 5 phương án, tối đa 30 giây mỗi thế cờ');
+    expect(screen.getByRole('region', { name: 'Dữ liệu' }).textContent).toContain('5 MB');
+    expect(screen.getByRole('region', { name: 'Phần tùy chọn' }).textContent).toContain('Chưa cài');
+    expect(screen.queryByRole('button', { name: /Lưu|Save/ })).toBeNull();  // read-only
   });
 });

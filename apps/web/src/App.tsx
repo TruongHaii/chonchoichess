@@ -6,6 +6,7 @@ import { SettingsProvider } from './i18n';
 import { Dashboard } from './pages/Dashboard';
 import { Entry } from './pages/Entry';
 import { Workspace } from './pages/Workspace';
+import { Resources } from '@/pages/Resources';
 
 export const queryClient = () => new QueryClient({
   defaultOptions: {
@@ -26,6 +27,7 @@ export function Screens() {
       <Route path="/" element={<Entry />} />
       <Route path="/players/:username" element={<Player />} />
       <Route path="/players/:username/dashboard" element={<Dashboard />} />
+      <Route path="/resources" element={<Resources />} />
       <Route path="/study" element={<Workspace key="study" username={null} />} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

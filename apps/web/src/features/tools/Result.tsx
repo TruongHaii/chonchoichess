@@ -1,5 +1,6 @@
 import type { GameDetail, ToolRun } from '@/api/client';
 import { type Key, useSettings } from '@/i18n';
+import { useMarks } from '@/features/board/marks';
 import { buildLine, type Line } from '@/lib/chess';
 
 interface Metric { name: string; value: number | string | boolean | null; unit: string | null }
@@ -46,12 +47,68 @@ function Replay({ ply, moves, jump }: { ply: number; moves: string[]; jump: Jump
 }
 
 interface Moment { ply: number; san: string; best: string | null; drop: number | null; mate: string | null; kind: string; plies: number[] }
-interface Tactic { ply: number; side: string; kind: string; san: string; motifs: { motif: string }[]; verified: boolean; gain: number; mate: boolean; proof: string[] }
+interface Counter { checks: string[]; captures: { san: string; value: number }[]; undefended: string[]; mateInOne: boolean }
+interface Tactic { ply: number; side: string; kind: string; san: string; motifs: { motif: string; squares?: string[] }[]; verified: boolean; gain: number; mate: boolean; proof: string[]; counterplay?: Counter }
+type Sides = Record<'white' | 'black', Record<string, string[]>>;
+interface Deep { ply: number; side: string; played: string; unavailable?: boolean; sameBest?: boolean; stored?: { best: string | null; drop: number | null; depth: number | null };
+  deep?: { best: string; pv: string[]; drop: number | null; depth: number | null; playedRank: number | null } }
 interface Candidate { rank: number | null; san: string; pvSan: string[]; gap: number | null; played: boolean }
 interface Compared { ply: number; played: string; stockfish: string | null; agree: boolean; stockfishRank: number | null; lc0: { san: string | null; pv: string[]; cp: number | null } }
 interface Clock { average: number | null; pressureMoves: number; importantMoves: number; thinkImportant: number | null; thinkOther: number | null; shareImportant: number | null }
 interface Verdict { ply: number; san: string; result: string; played: string | null; practical: string; changed: boolean; best: string[]; dtz: number }
 interface Human { ply: number; san: string; played: number; best: string | null; bestProbability: number | null; difficulty: number | null; level: number; human: { san: string; probability: number }[] }
+
+/** Asks the board to show squares of one position, and goes there. */
+function Mark({ ply, squares, label, jump, text }: { ply: number; squares: string[]; label: string; jump: Jump; text: string }) {
+  const { setMarks } = useMarks();
+  return <button type="button" className="button small" onClick={() => { jump.onLine(null); jump.onPly(ply); setMarks({ ply, squares, label }); }}>{text}</button>;
+}
+
+function Counterplay({ found }: { found: Counter }) {
+  const { t } = useSettings();
+  const parts = [found.mateInOne && t('counter.mate'), found.checks.length > 0 && t('counter.checks', { list: found.checks.join(', ') }),
+    found.captures.length > 0 && t('counter.captures', { list: found.captures.map((c) => `${c.san} (+${c.value})`).join(', ') }),
+    found.undefended.length > 0 && t('counter.undefended', { list: found.undefended.join(', ') })].filter(Boolean) as string[];
+  return (
+    <div className="small-text counter-box"><span className="muted">{t('counter.title')}:</span> {parts.length ? <ul className="counter">{parts.map((p) => <li key={p}>{p}</li>)}</ul> : t('counter.none')}</div>
+  );
+}
+
+/** Features of the mover before and after a move, or of both sides at the ends of the phases, each one shown on the board on request. */
+function Positional({ data, jump }: { data: Record<string, unknown>; jump: Jump }) {
+  const { t } = useSettings();
+  const { value } = useShow();
+  const feature = (k: string) => t(`feature.${k}` as Key) || k;
+  const show = (ply: number, marks: Sides | undefined, side: 'white' | 'black', k: string, at: string) => {
+    const squares = marks?.[side]?.[k] ?? [];
+    return squares.length > 0 ? <Mark ply={ply} squares={squares} label={`${feature(k)} · ${t(`side.${side}`)} · ${at}`} jump={jump} text={t('marks.on')} /> : null;
+  };
+  if (typeof data.ply === 'number') {
+    const side = data.side as 'white' | 'black';
+    const before = (data.before as Record<string, Record<string, unknown>>)[side]!, after = (data.after as Record<string, Record<string, unknown>>)[side]!;
+    const at = jump.detail.moves[data.ply - 1]?.san ?? String(data.ply);
+    return (
+      <table className="compact"><caption className="muted small-text">{t(`side.${side}`)} · {at}</caption>
+        <thead><tr><th scope="col">{t('positional.feature')}</th><th scope="col">{t('positional.before')}</th><th scope="col">{t('positional.after')}</th><th scope="col"><span className="sr-only">{t('marks.on')}</span></th></tr></thead>
+        <tbody>{Object.keys(after).filter((k) => k !== 'semiOpenFiles' || after[k] !== before[k]).map((k) => (
+          <tr key={k} className={after[k] !== before[k] ? 'changed' : ''}><th scope="row" title={(data.definitions as Record<string, string>)[k]}>{feature(k)}</th><td>{value(before[k])}</td><td>{value(after[k])}</td><td>{show(data.ply as number, data.marks as Sides, side, k, at)}</td></tr>
+        ))}</tbody>
+      </table>
+    );
+  }
+  const snapshots = data.snapshots as Record<string, Record<string, unknown> & { ply: number; marks?: Sides }>;
+  return (
+    <div>{Object.entries(snapshots).map(([name, snap]) => (
+      <details key={name} className="small-text"><summary>{t(`snap.${name}` as Key) || name} · {t('positional.at')} {snap.ply}</summary>
+        {(['white', 'black'] as const).map((side) => (
+          <div key={side}><strong>{t(`side.${side}`)}</strong>
+            <ul className="tool-list">{Object.entries(snap[side] as Record<string, unknown>).map(([k, v]) => <li key={k}>{feature(k)}: {value(v)} {show(snap.ply, snap.marks, side, k, t(`snap.${name}` as Key) || name)}</li>)}</ul>
+          </div>
+        ))}
+      </details>
+    ))}</div>
+  );
+}
 
 /** A view for the tools whose answer is a list of moves; every other tool shows its numbers only. */
 function Specific({ run, data, jump }: { run: ToolRun; data: Record<string, unknown>; jump: Jump }) {
@@ -64,7 +121,34 @@ function Specific({ run, data, jump }: { run: ToolRun; data: Record<string, unkn
     case 'tactics': {
       const events = (data.events as Tactic[]).filter((e) => e.verified || e.kind !== 'alternative');
       if (!events.length) return <p className="muted">{t('tools.noTactics')}</p>;
-      return <ul className="tool-list">{events.map((e) => <li key={`${e.ply}-${e.kind}-${e.san}`}>{ply(e.ply)} <strong>{e.san}</strong> <span className="tag">{t(`kind.${e.kind}` as Key)}</span> {e.motifs.map((m) => t(`motif.${m.motif}` as Key) || m.motif).join(', ')} <span className={e.verified ? 'good' : 'muted'}>{t(e.verified ? 'tools.verified' : 'tools.possible')}{e.mate ? ` · ${t('tools.mate')}` : e.verified ? ` · +${e.gain}` : ''}</span> <Replay ply={e.ply} moves={e.proof} jump={jump} /></li>)}</ul>;
+      return <ul className="tool-list">{events.map((e) => {
+        const squares = [...new Set(e.motifs.flatMap((m) => m.squares ?? []))];
+        const name = e.motifs.map((m) => t(`motif.${m.motif}` as Key) || m.motif).join(', ');
+        return (
+          <li key={`${e.ply}-${e.kind}-${e.san}`}>{ply(e.ply)} <strong>{e.san}</strong> <span className="tag">{t(`kind.${e.kind}` as Key)}</span> {name} <span className={e.verified ? 'good' : 'muted'}>{t(e.verified ? 'tools.verified' : 'tools.possible')}{e.mate ? ` · ${t('tools.mate')}` : e.verified ? ` · +${e.gain}` : ''}</span> <Replay ply={e.ply} moves={e.proof} jump={jump} />
+            {squares.length > 0 && <Mark ply={e.ply - 1} squares={squares} label={`${e.san}: ${name}`} jump={jump} text={t('tools.squares')} />}
+            {e.counterplay && <Counterplay found={e.counterplay} />}
+          </li>
+        );
+      })}</ul>;
+    }
+    case 'positional':
+      return <Positional data={data} jump={jump} />;
+    case 'deep-check': {
+      const moments = data.moments as Deep[];
+      if (!moments.length) return <p className="muted">{t('deep.none')}</p>;
+      const limit = data.threshold as number;
+      return (
+        <ol className="tool-list">{moments.map((m) => (
+          <li key={m.ply}>{ply(m.ply, m.played)} {m.unavailable || !m.deep || !m.stored ? <span className="muted">{t('reason.SOME_UNAVAILABLE')}</span> : (
+            <>
+              <span className={m.deep.drop !== null && m.deep.drop >= limit ? 'good' : 'muted'}>{t(m.deep.drop !== null && m.deep.drop >= limit ? 'deep.held' : 'deep.changed')}</span>
+              <div className="small-text">{t('deep.stored')}: {t('deep.depth', { n: m.stored.depth ?? '—' })}, {t('deep.drop', { n: value(m.stored.drop) })}{m.stored.best ? `, ${t('tools.best', { san: m.stored.best })}` : ''}</div>
+              <div className="small-text">{t('deep.now')}: {t('deep.depth', { n: m.deep.depth ?? '—' })}, {t('deep.drop', { n: value(m.deep.drop) })}, {t('tools.best', { san: m.deep.best })} ({t(m.sameBest ? 'deep.same' : 'deep.new')}), {m.deep.playedRank ? t('deep.rank', { n: m.deep.playedRank }) : t('deep.outside')} <Replay ply={m.ply} moves={m.deep.pv} jump={jump} /></div>
+            </>
+          )}</li>
+        ))}</ol>
+      );
     }
     case 'candidate-lines':
       if (!data.lines) return null;

@@ -77,7 +77,7 @@ def _family(game: dict) -> str | None:
 
 class PlayingStyle:
     metadata = ToolMetadata(id="playing-style", version="2", priority="P0", scope=("player",), needs_review=False, needs_games=True,
-                            settings=dict(timeClass="all", color="both", minGames=20, minReviewed=10, last=300, since=0, until=0, ratingFrom=0, ratingTo=0),
+                            settings=dict(timeClass="all", color="both", minGames=20, minReviewed=10, last=300, since=0, until=0, ratingFrom=0, ratingTo=0, **{"from": "", "to": "", "tz": ""}),
                             algorithm="style_v1: per game, checks, captures and pawn moves per own move, flank pawn moves (a, b, g, h files, moves "
                                       "6-30), material left en prise (a move after which the opponent can win two points: a sacrifice or an oversight), castling and its move, opposite "
                                       "castling, queens off the board and endgame reached, opening family. Means with 95 % intervals, shares with Wilson "
@@ -94,8 +94,9 @@ class PlayingStyle:
 
     def run(self, request, context):
         s = context.settings
-        from .history import within
-        keep = lambda g: within(s, g)
+        from .history import edges, within
+        bounds = edges(s)
+        keep = lambda g: within(s, g, bounds)
         rows = []
         for game in [g for g in context.games if keep(g)][:int(s["last"])]:
             context.check()

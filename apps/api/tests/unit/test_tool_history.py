@@ -119,6 +119,20 @@ def test_one_history_range_for_every_player_tool():
         settings = tool.metadata.settings
         assert {"since", "until", "ratingFrom", "ratingTo"} <= set(settings), tool.metadata.id
         tool.validate(settings)
-        for wrong in (dict(since=200, until=100), dict(ratingFrom=1600, ratingTo=1400), dict(ratingTo=5000), dict(since=-1), dict(since=1.5), dict(until=True)):
+        assert {"from", "to", "tz"} <= set(settings)
+        for wrong in (dict(since=200, until=100), dict(ratingFrom=1600, ratingTo=1400), dict(ratingTo=5000), dict(since=-1), dict(since=1.5), dict(until=True),
+                      {"from": "2026-02-30"}, {"from": "2026-3-1"}, {"from": 5}, {"from": "2026-03-02", "to": "2026-03-01"}, dict(tz="Mars/Olympus")):
             with pytest.raises(ValueError):
                 tool.validate(settings | wrong)
+
+
+def test_local_days_are_turned_into_moments_on_the_server():
+    from app.tools import history
+    base = dict(timeClass="all", color="both", since=0, until=0, ratingFrom=0, ratingTo=0, tz="Asia/Ho_Chi_Minh")
+    low, high = history.edges(base | {"from": "2026-03-01", "to": "2026-03-01"})
+    assert (low, high) == (1772298000, 1772384400)  # 2026-02-28 17:00 and 2026-03-01 17:00 UTC
+    game = lambda end: dict(endTime=end, color="white", timeClass="blitz", ratings={})
+    chosen = base | {"from": "2026-03-01", "to": "2026-03-01"}
+    assert [history.within(chosen, game(t)) for t in (low - 1, low, high - 1, high)] == [False, True, True, False]
+    assert history.edges(base | {"from": "2026-03-08", "to": "2026-03-08", "tz": "America/New_York"}) == (1772946000, 1773028800)  # a day of 23 hours
+    assert history.edges(base | dict(since=1772300000) | {"from": "2026-03-01"})[0] == 1772300000  # the later start wins
