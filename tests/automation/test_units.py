@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import pty
+import shutil
 import socket
 import stat
 import subprocess
@@ -150,6 +151,21 @@ class SandboxTest(unittest.TestCase):
         (outside / 'state').write_text('s')
         self.denied(f"open({str(outside / 'state')!r}, 'a')")
         self.denied(f"open({str(outside / 'state')!r}).read()", hidden=[outside])
+
+    def test_shared_temporary_folders_are_out_of_reach(self):
+        """Other programs of the owner leave files there. Only the folder of this run is readable."""
+        shared = folder_for(self)  # in the temporary folder of this user, like the box
+        public = Path(tempfile.mkdtemp(prefix='lab-test-', dir='/private/tmp')).resolve()
+        self.addCleanup(shutil.rmtree, public, True)
+        for folder in (shared, public):
+            (folder / 'export.json').write_text('private')
+            for network in (False, True):
+                self.denied(f"open({str(folder / 'export.json')!r}).read()", network=network)
+                status, output = self.run_code(f"import os; os.listdir({str(folder.parent)!r})", network=network)
+                self.assertNotEqual(status, 0, output)
+        (self.box / 'work/own').write_text('mine')
+        status, output = self.run_code("import tempfile, os; print(open('own').read(), os.path.isdir(tempfile.gettempdir()))")
+        self.assertEqual((status, output.split()[:2]), (0, ['mine', 'True']), output)
 
     def test_network_is_loopback_only(self):
         # Connecting a datagram socket asks for the same permission and never sends anything.
@@ -430,10 +446,11 @@ class ProcessTest(unittest.TestCase):
     def test_outer_run_finds_the_children_of_an_inner_one(self):
         """The live check starts its own runs. After a hard kill only the record of the outer run is left."""
         folder = folder_for(self)
-        inner = f"import subprocess, sys; p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'], start_new_session=True, cwd='/tmp'); open({str(folder / 'pid')!r}, 'w').write(str(p.pid)); import time; time.sleep(60)"
+        marker = 'outer' + os.urandom(8).hex()  # another run of these tests must not find this one
+        inner = f"import subprocess, sys; p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'], start_new_session=True, cwd={str(folder)!r}); open({str(folder / 'pid')!r}, 'w').write(str(p.pid)); import time; time.sleep(60)"
         outer = f"import sys; sys.path.insert(0, {str(SOURCE / 'automation')!r}); import processes; processes.run([sys.executable, '-c', {inner!r}], {str(folder)!r})"
         begin = time.time()
-        owner = subprocess.Popen([sys.executable, '-c', outer], env={**os.environ, 'LAB_RUN': 'outermarker'})
+        owner = subprocess.Popen([sys.executable, '-c', outer], env={**os.environ, 'LAB_RUN': marker})
         try:
             while not ((folder / 'pid').exists() and (folder / 'pid').read_text()):
                 self.assertLess(time.time() - begin, 20)
@@ -442,11 +459,11 @@ class ProcessTest(unittest.TestCase):
             owner.wait()
             child = int((folder / 'pid').read_text())
             self.assertNotEqual(processes.started(child), '')
-            (folder / 'child.json').write_text(json.dumps(dict(marker='outermarker', since=begin, seen={})))
+            (folder / 'child.json').write_text(json.dumps(dict(marker=marker, since=begin, seen={})))
             self.assertTrue(processes.Registry(folder / 'child.json').reap())
             self.assertEqual(processes.started(child), '')
         finally:
-            processes.kill(processes.marked('outermarker', begin))
+            processes.kill(processes.marked(marker, begin))
 
     def test_long_output_keeps_its_end(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -460,6 +477,15 @@ class ProcessTest(unittest.TestCase):
         self.wait_for(lambda: child.pid in processes.marked('older', time.time()))
         self.assertEqual(processes.marked('older', time.time() + 60), [])
         self.assertEqual(processes.marked('olde', time.time()), [])  # the whole value has to match
+
+    def test_a_marker_in_the_arguments_is_not_enough(self):
+        marker = 'arg' + os.urandom(6).hex()
+        child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)', f'LAB_RUN={marker}', 'x'], env={'PATH': os.environ['PATH']})
+        self.addCleanup(child.wait)
+        self.addCleanup(child.kill)
+        self.wait_for(lambda: child.pid in processes.recent(time.time()))
+        time.sleep(.3)
+        self.assertNotIn(child.pid, processes.marked(marker, time.time() - 30))
 
     def wait_for(self, condition):
         for _ in range(50):
