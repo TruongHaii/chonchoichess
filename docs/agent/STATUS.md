@@ -13,16 +13,16 @@ Updated 2026-12-14.
 
 ## Last checks of milestone 4
 
-`sh scripts/verify-milestone 4` at `6f3c18f`, which includes every check of milestones 1 to 3, on 2026-12-14, exit 0:
+`sh scripts/verify-milestone 4` at `8d388a7`, which includes every check of milestones 1 to 3, on 2026-12-14, exit 0:
 
 | Check | Result |
 |---|---|
-| API, engine, scoring, storage, calendar, Lichess, tools, guide, practice | 409 passed, 3 skipped (real LCZero, Maia and Syzygy: not installed) |
+| API, engine, scoring, storage, calendar, Lichess, tools, guide, practice | 423 passed, 3 skipped (real LCZero, Maia and Syzygy: not installed) |
 | Website | 149 passed |
 | Browser, with the real Stockfish (the guide in template mode) | 13 passed |
 | Real Chess.com, Lichess and Stockfish | 19 passed |
 | Every P0 tool on a real game reviewed by the real Stockfish | 36 passed |
-| The guide with the real local model `qwen3.5:4b` (Ollama 0.40.21), 11 questions in Vietnamese and English, plan, practice, restart | 24 passed; 7 of 11 model answers valid, 4 replaced by the template after one repair |
+| The guide with the real local model `gemma4:e4b` (Ollama 0.40.21), 11 questions in Vietnamese and English, plan, practice, restart | 24 passed; 7 of 11 model answers valid (3 after one repair), 4 replaced by the template; 6 to 22 s per answer |
 
 The browser tests run the guide with its templates, so they repeat; the real model is checked by `tests/live/coach.py`.
 

@@ -107,6 +107,13 @@ records reached the page.
 Every answer in both runs is legal. Gemma's valid answers have one wrong sentence or none; Qwen's more often add an
 idea that is in no record. Hence the default.
 
+## Final run, `sh scripts/verify-milestone 4` at `8d388a7` with `gemma4:e4b`
+
+7 of 11 valid (2/5 Vietnamese, 5/6 English), three of them after the one repair; 6 to 22 s each. The four templates
+replaced answers with move numbers that are not the moves' own ("21. f3", "16... Qc6", "nước thứ 17 của Trắng"), figures
+cited from the wrong record, and the injection. The stricter the checks, the more answers end as templates: the page
+then says so, and the answer it shows holds only recorded facts.
+
 ## Known limits
 
 - The checks are deterministic and cannot prove prose right. Interpretation, a figure attributed to the wrong side
