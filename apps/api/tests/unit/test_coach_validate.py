@@ -198,7 +198,9 @@ def test_the_packet_says_from_whose_side_its_figures_are(packets):
 
 
 @pytest.mark.parametrize("text, problems", [("At move 4, Stockfish preferred Nxd4.", set()),   # ply 7 is White's 4th move
-                                            ("At move 7, Stockfish preferred Nxd4.", {"NUMBER_MISMATCH"})])  # 7 is the half-move
+                                            ("At move 7, Stockfish preferred Nxd4.", {"NUMBER_MISMATCH"}),  # 7 is the half-move
+                                            ("At ply 7, Stockfish preferred Nxd4.", set()),  # named as a half-move, it is right
+                                            ("At ply 9, Stockfish preferred Nxd4.", {"NUMBER_MISMATCH"})])
 def test_a_claim_names_the_move_number_of_its_half_move_and_not_the_half_move(packets, text, problems):
     packet = packets["move_en"]
     answer = good(packet)

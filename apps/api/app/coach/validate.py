@@ -135,6 +135,15 @@ def _moves(ids) -> set[float]:
     return {float((int(m.group(1)) + 1) // 2) for m in (re.match(r"(?:pv:)?ply(\d+):", i) for i in ids) if m}
 
 
+HALF_MOVE = re.compile(r"(?<![\w])(?:ply|half-move|nửa nước)\s+(\d+)(?!\w|[.,]\d)", re.IGNORECASE)
+
+
+def _named_plies(text: str, ids) -> str:
+    """The text without "ply 26" where half-move 26 is one these ids are about: a half-move named as such is right."""
+    plies = {m.group(1) for m in (re.match(r"(?:pv:)?ply(\d+):", i) for i in ids) if m}
+    return HALF_MOVE.sub(lambda m: " " if m.group(1) in plies else m.group(), text)
+
+
 def _written(text: str) -> list[float]:
     """Numbers a reader sees in prose, with moves and squares taken out first so that Nf3 or e4 are not numbers."""
     clean = re.sub(r"(?<![\w.])\d+\s*\.{1,3}\s*(?=" + ANY_SAN + r")", " ", text)  # 13...hxg6, 27.Nxd4: move numbers
@@ -228,11 +237,11 @@ def check(raw: str | dict, packet) -> tuple[Draft | None, list[dict]]:
     everywhere = _numbers(facts) | _numbers({k: v["san"] for k, v in lines.items()}) | _moves(facts)
     for claim in draft.claims:
         cited = _numbers([facts.get(ref) or {"san": (lines.get(ref) or {}).get("san")} for ref in claim.evidenceIds]) | _moves(claim.evidenceIds)
-        for n in _written(claim.text):
+        for n in _written(_named_plies(claim.text, claim.evidenceIds)):
             if not _matches(n, cited):
                 add("NUMBER_MISMATCH", f"{n} in: {claim.text[:80]}")
     for text in [draft.summary, *(r.why for r in draft.recommendations), *draft.uncertainties]:
-        for n in _written(text):
+        for n in _written(_named_plies(text, facts)):
             if not _matches(n, everywhere):
                 add("NUMBER_MISMATCH", f"{n} in: {text[:80]}")
     # Mate only when a record holds one.
