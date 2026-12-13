@@ -85,3 +85,13 @@ All checks passed and Claude's review passed. Codex found four points. The owner
 2. A hard kill during the live check could leave a subscription CLI running. Runs inside a run now carry both markers, so the next start finds them. The fixtures of this check are in a recorded folder, which is removed too.
 3. A sandbox folder that could not be removed was forgotten. Cleanup now takes back permissions and locks first. If the folder still stays, the check fails, its record is kept and the next run tries again.
 4. One test cleaned up before it looked. It now checks the process group, the marker and the working folder one by one. A detached macOS system program that ends up outside a very short run is found by its folder only, because macOS hides its environment.
+
+## Round 24, on `9a5b9be`
+
+All checks passed, the four live checks included, and Claude's review passed. Codex found four points:
+
+1. The nested-process test used a fixed marker and `/tmp`. It now uses a random marker and its own folder.
+2. A marker among the arguments of an unrelated process counted like one in its environment. Only the environment counts now, with a test.
+3. Code under test can connect to services that already listen on this Mac's loopback addresses. **Kept as a known limit.** Tests need loopback for the servers they start, and the macOS sandbox cannot tell a port the code opened from one it found. The owner's services on this Mac should not trust a connection only because it is local.
+4. Code under test could read files that other programs leave in shared temporary folders. `/private/tmp`, `/private/var/tmp`, `/private/var/folders`, `/Users/Shared` and `/Volumes` are now closed, except for the folder of the run. The coordinator tests and the full milestone 1 check, with Chromium, pass inside the closed sandbox.
+

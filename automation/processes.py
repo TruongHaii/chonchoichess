@@ -61,9 +61,12 @@ def marked(marker, since):
     young = recent(since)
     if not young:
         return []
-    rows = subprocess.run(['ps', 'eww', '-o', 'pid=,command=', '-p', ','.join(map(str, young))], capture_output=True, text=True, errors='replace').stdout
-    return [int(words[0]) for words in map(str.split, rows.splitlines()) 
-            if any(word.startswith('LAB_RUN=') and marker in word[8:].split('.') for word in words[1:])]
+    ask = lambda *flags: dict(line.strip().split(' ', 1) for line in subprocess.run(['ps', *flags, '-o', 'pid=,command=', '-p', ','.join(map(str, young))],
+                                                                                    capture_output=True, text=True, errors='replace').stdout.splitlines() if ' ' in line.strip())
+    # `ps` writes the environment after the arguments. Only that part counts, so a marker that is just an argument is no match.
+    both, arguments = ask('eww'), ask('ww')
+    return [int(pid) for pid, line in both.items() if pid in arguments and line.startswith(arguments[pid])
+            and any(word.startswith('LAB_RUN=') and marker in word[8:].split('.') for word in line[len(arguments[pid]):].split())]
 
 
 def family(rows, pid, known=()):
