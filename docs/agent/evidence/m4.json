@@ -31,6 +31,19 @@
       ],
       "revision": "439c8042d5ddd6bd1ce0f655a9590107060c5e63",
       "verdict": "FAIL"
+    },
+    "codex": {
+      "checks": "6163fcaade94d894c8526586c09add9d8c70fbcb46734b58e9f3cb3a290e7ca9",
+      "findings": [
+        "apps/web/src/features/coach/Answer.tsx:24,49 \u2014 Whole-game answers can contain verified recommendations for turning points, but the reply has no top-level ply, so the Replay button never renders. The earlier finding recorded in docs/agent/evidence/m4.json still reproduces by inspection. Section 8.5 requires every recommendation to be replayable on the correct board.",
+        "apps/api/app/coach/service.py:179\u2013180 \u2014 The practice-page export includes solutions for every exercise, including new and tried items. A learner can download the export before attempting or revealing an exercise and read its exact answer, bypassing section 8.5\u2019s reveal gate.",
+        "apps/web/src/features/coach/CoachTab.tsx:44\u201348,58\u201362 \u2014 Clearing history leaves the component\u2019s `fresh` answers in memory. Once the server returns an empty history, an answer generated during the current visit still appears through that array and remains visible until the tab remounts.",
+        "apps/web/src/features/coach/CoachTab.tsx:39,52\u201354 and apps/api/app/coach/service.py:152\u2013159 \u2014 Questions are stored with a player scope, but workspace history is fetched and cached only by game ID. When both players have imported the same game, switching profiles can display the first player\u2019s questions and personalized answers as current for the second player.",
+        "apps/api/app/coach/validate.py:240\u2013253 \u2014 Move-reference validation derives color and fullmove number from the ply index, assuming White starts on move 1. For a supported PGN whose initial FEN has Black to move on move 25, the validator rejects a correct reference such as `25...Nf6` even though the evidence packet records that exact move number and side.",
+        "tests/live/coach.py:18,99\u2013100,116\u2013117 \u2014 The live check accepts an unrestricted `CHESS_LAB_COACH_REPORT` path. When invoked directly or through `sh scripts/verify-milestone 4`, an inherited value can make the test create directories and overwrite a file outside the project with raw questions and answers."
+      ],
+      "revision": "179144f40795afb9c46a0f898698ce25d83565d8",
+      "verdict": "FAIL"
     }
   }
 }
