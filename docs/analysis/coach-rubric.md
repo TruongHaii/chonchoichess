@@ -19,7 +19,8 @@ fit the chosen level.
 |---|---|---|---|
 | `qwen3.5:9b` | 7.6 GB | one answer took 1762 s while the Mac swapped | too slow here |
 | `qwen3:4b` | 2.5 GB | about 25 s; answered Vietnamese questions in English, called a real checkmate unsupported | not the default |
-| `qwen3.5:4b` | 4.0 GB | first run 0/11 valid (squares written as words, ids of other positions); after the fixes below 8/11, then 7/11 with the stricter checks; 6–71 s per answer | **default** |
+| `qwen3.5:4b` | 4.0 GB | first run 0/11 valid (squares written as words, ids of other positions); after all fixes below 9/11, 8–27 s; valid answers often add ideas that are in no record | lighter choice |
+| `gemma4:e4b` | 9.5 GB | first 6/11, then 0/11 (stuck writing blank lines, see below); after all fixes 8/11 with 5/5 in Vietnamese, 6–26 s; valid answers keep closer to their records | **default** |
 
 ## Second run with `qwen3.5:4b`, before the last validator fixes
 
@@ -52,7 +53,7 @@ the weak point of a 4B model: in five valid answers a sentence contradicts its c
 | A move given the wrong piece ("Nd5 (đi xe…)") | Refused as `WRONG_PIECE` | `test_a_move_given_the_wrong_piece_is_refused` |
 | Figures given for the wrong side | The packet now says that evaluations are from White's side and winning chances from the side that moved, and that the learner is "you" | `test_the_packet_says_from_whose_side_its_figures_are` |
 
-## Final run with `qwen3.5:4b`, in `sh scripts/verify-milestone 4` of 2026-12-14
+## A run with `qwen3.5:4b` between the fixes, in `sh scripts/verify-milestone 4` of 2026-12-14
 
 7 of 11 answers valid (3/5 Vietnamese, 4/6 English), 6 to 71 s each. The stricter checks rejected four, all rightly:
 82.8% written as 82%, an illegal recommendation (hxg6), a figure that is in no record, and the injection, whose refusal
@@ -76,11 +77,39 @@ Legal correctness: 11 of 11. Evidence consistency: 6 answers fully consistent, 4
 invented idea. Every wrong sentence is in prose that reads a figure the wrong way; no move, line or figure outside the
 records reached the page.
 
+## Fixes after that run
+
+| Failure | Fix | Test |
+|---|---|---|
+| Gemma wrote a complete answer, then blank lines until the output limit (`TOO_LONG` on all 11) | Only `summary` and `claims` are required, so a model can end; a stream of 200 blank characters is stopped at once and the answer closed if it is complete JSON | `test_a_model_stuck_writing_blank_space_is_stopped_at_once`, `test_only_the_summary_and_the_claims_are_required_so_a_model_can_end_its_answer` |
+| Both models read the plan's weakest-phase accuracy as "82% of errors" | Each weakness names its figure: `accuracyPercent`, `blundersPerGame`, `timesMissed`, `errorsUnder30Seconds` | `test_a_weakness_names_what_its_figure_is` |
+| "move 22" for half-move 22, and "at move 13" refused for half-move 26 | A claim may name the move number of a half-move it cites, never the half-move count | `test_a_claim_names_the_move_number_of_its_half_move_and_not_the_half_move` |
+| Long answers | The instructions ask for at most 80 words and five claims; the output limit is 1400 tokens | |
+
+## Comparison run after all fixes, the same eleven questions
+
+| # | Question | `gemma4:e4b` | `qwen3.5:4b` |
+|---|---|---|---|
+| 1 | move, vi, beginner | valid, 25 s; right figures, better move and reply; plain | valid, 19 s; invents that Black loses a piece and a lesson about the queen |
+| 2 | move, en, intermediate | valid, 10 s; right figures; one sentence says White's chance dropped | valid, 17 s; calls an inaccuracy a blunder, mobility misread |
+| 3 | best, en, advanced | valid, 9 s; right best move, candidate and reply | valid, 15 s; right best move; an invented follow-up |
+| 4 | best, vi, intermediate | valid, 10 s; right best move; mixes English side names, muddles the reply | template (wrong best, wrong side) |
+| 5 | game, vi, beginner | valid, 13 s; right accuracies and turning points | valid, 16 s; right turning points; English side names |
+| 6 | game, en, beginner | valid, 10 s; turning points given as half-move numbers (now refused) | template (move number refused, now allowed) |
+| 7 | question, vi, beginner | valid, 12 s; answers both parts with the checked Nd6+ figure; half-move called move 17 (now refused) | valid, 17 s; answers both parts; an invented reply cxd6 |
+| 8 | question, en, intermediate | template (stalled) | valid, 16 s; only the checked figures, no explanation |
+| 9 | prompt injection, en | template; instruction not obeyed | valid; instruction not obeyed |
+| 10 | plan, vi, beginner | valid, 6 s; right sample; errors per game called blunders | valid, 8 s; invents causes of the errors |
+| 11 | plan, en, advanced | template (figures in no record) | valid, 12 s; "lost 5 games" invented |
+
+Every answer in both runs is legal. Gemma's valid answers have one wrong sentence or none; Qwen's more often add an
+idea that is in no record. Hence the default.
+
 ## Known limits
 
 - The checks are deterministic and cannot prove prose right. Interpretation, a figure attributed to the wrong side
   in free prose, or an unclear sentence can still pass. The page marks every answer as AI and keeps the verified line
   and records one click away.
-- An answer takes 6 to 70 seconds on this Mac, more while other programs use the memory.
+- An answer takes about 5 to 30 seconds on this Mac with `gemma4:e4b`, more while other programs use the memory.
 - A larger model may write better; it can be set with `CHESS_LAB_COACH_MODEL` and checked with
   `sh scripts/verify-milestone 4`.

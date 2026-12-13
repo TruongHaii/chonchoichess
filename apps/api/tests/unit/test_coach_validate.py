@@ -195,3 +195,13 @@ def test_a_move_given_the_wrong_piece_is_refused(packets, text, problems):
 def test_the_packet_says_from_whose_side_its_figures_are(packets):
     notes = packets["move_en"].view()["notes"]
     assert "White" in notes["eval"] and "side" in notes["winChance"]
+
+
+@pytest.mark.parametrize("text, problems", [("At move 4, Stockfish preferred Nxd4.", set()),   # ply 7 is White's 4th move
+                                            ("At move 7, Stockfish preferred Nxd4.", {"NUMBER_MISMATCH"})])  # 7 is the half-move
+def test_a_claim_names_the_move_number_of_its_half_move_and_not_the_half_move(packets, text, problems):
+    packet = packets["move_en"]
+    answer = good(packet)
+    answer.update(summary="Nxe5 was a mistake.", claims=[dict(text=text, evidenceIds=["ply7:best"])],
+                  recommendations=[dict(san="Nxd4", pvId="pv:ply7:best", why="It wins a knight.")])
+    assert codes(packet, answer) == problems

@@ -121,12 +121,18 @@ def _numbers(value: Any) -> set[float]:
             n = float(m.group().replace(",", ".").replace("−", "-"))
             out |= {n, abs(n), round(n, 1), round(abs(n), 1)}
     elif isinstance(value, dict):
-        for v in value.values():
-            out |= _numbers(v)
+        for k, v in value.items():
+            if k != "ply":  # a half-move count is not a figure for prose; its move number is (see _moves)
+                out |= _numbers(v)
     elif isinstance(value, (list, tuple, set)):
         for v in value:
             out |= _numbers(v)
     return out
+
+
+def _moves(ids) -> set[float]:
+    """The move numbers of the half-moves these ids are about: ply 26 is move 13."""
+    return {float((int(m.group(1)) + 1) // 2) for m in (re.match(r"(?:pv:)?ply(\d+):", i) for i in ids) if m}
 
 
 def _written(text: str) -> list[float]:
@@ -219,9 +225,9 @@ def check(raw: str | dict, packet) -> tuple[Draft | None, list[dict]]:
         if uci not in moves:
             add("ANNOTATION", f"{uci} is not the move of {a.evidenceId}")
     # Numbers: a claim's numbers must be in the facts it cites; other prose may use any number of the packet.
-    everywhere = _numbers(facts) | _numbers({k: v["san"] for k, v in lines.items()})
+    everywhere = _numbers(facts) | _numbers({k: v["san"] for k, v in lines.items()}) | _moves(facts)
     for claim in draft.claims:
-        cited = _numbers([facts.get(ref) or {"san": (lines.get(ref) or {}).get("san")} for ref in claim.evidenceIds])
+        cited = _numbers([facts.get(ref) or {"san": (lines.get(ref) or {}).get("san")} for ref in claim.evidenceIds]) | _moves(claim.evidenceIds)
         for n in _written(claim.text):
             if not _matches(n, cited):
                 add("NUMBER_MISMATCH", f"{n} in: {claim.text[:80]}")

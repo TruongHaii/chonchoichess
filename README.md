@@ -44,12 +44,12 @@ explanations in your own words, run a local model with Ollama. Nothing leaves yo
 ```sh
 brew install ollama
 brew services start ollama     # starts it now and at every login; or run: ollama serve
-ollama pull qwen3.5:4b         # 4 GB
+ollama pull gemma4:e4b         # 9.5 GB; or qwen3.5:4b, 4 GB, with CHESS_LAB_COACH_MODEL=qwen3.5:4b
 ```
 
 `sh scripts/doctor` says whether the guide uses the model. Every move, line and number of an answer is checked against
-the review before it is shown; an answer that fails twice is replaced by the template. An answer takes about half a
-minute to a minute on an Apple M3. Details: docs/analysis/coach.md.
+the review before it is shown; an answer that fails twice is replaced by the template. An answer takes about 5 to 30
+seconds on an Apple M3. Details: docs/analysis/coach.md.
 
 ## Your data
 

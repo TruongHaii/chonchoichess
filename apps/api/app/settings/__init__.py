@@ -9,7 +9,7 @@ import shutil
 
 ROOT = Path(__file__).resolve().parents[4]
 VERSION = "1.0.0"
-DEFAULT_COACH_MODEL = "qwen3.5:4b"  # chosen on the owner's Mac, see docs/analysis/coach-rubric.md
+DEFAULT_COACH_MODEL = "gemma4:e4b"  # chosen on the owner's Mac, see docs/analysis/coach-rubric.md
 
 
 def _int(name: str, default: int, low: int, high: int) -> int:

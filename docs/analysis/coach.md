@@ -61,13 +61,13 @@ of answers is read by a person (`docs/analysis/coach-rubric.md`). There is no cl
 ```sh
 brew install ollama
 brew services start ollama        # or: ollama serve
-ollama pull qwen3.5:4b            # the default model, see below
+ollama pull gemma4:e4b            # the default model, 9.5 GB; qwen3.5:4b is a lighter one, 4 GB
 sh scripts/doctor                 # says whether the guide uses the model or templates
 ```
 
 | Variable | Default | Range |
 |---|---|---|
-| `CHESS_LAB_COACH_MODEL` | `qwen3.5:4b` (empty: templates only) | any installed Ollama model |
+| `CHESS_LAB_COACH_MODEL` | `gemma4:e4b` (empty: templates only) | any installed Ollama model |
 | `CHESS_LAB_COACH_URL` | `http://127.0.0.1:11434` | this Mac only |
 | `CHESS_LAB_COACH_SECONDS` | 180 | 10–900 per model call |
 | `CHESS_LAB_COACH_TOKENS` | 1400 | 100–4000 output tokens |
@@ -77,8 +77,9 @@ At most `CHESS_LAB_QUEUE` questions wait; one is answered at a time; each can be
 
 ## Choice of the default model
 
-`qwen3.5:4b`, measured on the owner's Mac (Apple M3, 16 GB, other apps open) with `tests/live/coach.py`, which asks
-eleven questions of every kind in both languages on five real reviewed games, against `qwen3:4b` and `qwen3.5:9b`.
+`gemma4:e4b`, measured on the owner's Mac (Apple M3, 16 GB, other apps open) with `tests/live/coach.py`, which asks
+eleven questions of every kind in both languages on five real reviewed games, against `qwen3.5:4b`, `qwen3:4b` and
+`qwen3.5:9b`.
 Results, the rubric and the failures found: `docs/analysis/coach-rubric.md`.
 
 ## Privacy

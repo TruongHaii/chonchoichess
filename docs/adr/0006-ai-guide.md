@@ -20,6 +20,7 @@ local model through Ollama installed by Homebrew.
 
 ## Default model
 
-`qwen3.5:4b` (Apache-2.0, 4 GB). Chosen on the owner's Mac from `qwen3:4b`, `qwen3.5:4b` and `qwen3.5:9b` by the share of
-answers that pass the validator in both languages and by time. Measurements: `docs/analysis/coach-rubric.md`. Any
+`gemma4:e4b` (Apache-2.0, 9.5 GB). Chosen on the owner's Mac from `qwen3:4b`, `qwen3.5:4b`, `qwen3.5:9b` and `gemma4:e4b`
+by the share of answers that pass the validator in both languages, by how closely the valid answers keep to their
+records, and by time. `qwen3.5:4b` is the lighter choice. Measurements: `docs/analysis/coach-rubric.md`. Any
 installed Ollama model can be set with `CHESS_LAB_COACH_MODEL`.
