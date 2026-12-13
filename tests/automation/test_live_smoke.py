@@ -77,6 +77,18 @@ class LiveSmokeTest(unittest.TestCase):
                                                                                  live_claude_implements='unavailable', live_claude_reviews='pass'))
                 self.assertEqual({v['provider'] for v in rows.values() if 'provider' in v}, {'codex'})
 
+    def test_a_limit_met_by_the_counterpart_is_reported_even_when_the_repairs_run_out(self):
+        good = [dict(verdict='PASS', findings=[])] * 5 + [dict(verdict='FAIL', findings=['x'])]
+        executes = [dict(candidate='a' * 40, reviewer='claude'), providers.Quota('codex', 600), *[worker.Candidate('finding')] * 3]
+        with tempfile.TemporaryDirectory() as temp:
+            report = Path(temp) / 'report'
+            with mock.patch.object(worker, 'execute', side_effect=executes), mock.patch.object(worker, 'review', side_effect=good * 2), \
+                    mock.patch.object(sys, 'argv', ['live', str(report)]), mock.patch('builtins.print'), mock.patch.dict(os.environ):
+                live_smoke.main()
+            rows = json.loads(report.read_text())
+        self.assertEqual(rows['live_claude_implements']['result'], 'fail')
+        self.assertEqual({v['provider']: v['retry_after'] for v in rows.values() if 'provider' in v}, {'codex': 600})
+
     def test_repairs_are_bounded(self):
         self.assertFalse(self.implements(*[worker.Candidate('finding')] * 3)[0])
         with self.assertRaises(providers.Quota):
