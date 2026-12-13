@@ -23,5 +23,14 @@
     }
   },
   "digest": "ef18b769feddba8883f9eac3c253a445eee9add87f125564499e52a5b368305a",
-  "reviews": {}
+  "reviews": {
+    "claude": {
+      "checks": "6163fcaade94d894c8526586c09add9d8c70fbcb46734b58e9f3cb3a290e7ca9",
+      "findings": [
+        "Recommendations in a whole-game review cannot be replayed, which breaks section 8.5 (\"Every recommendation replayable on correct board\"). On the server, a game-scope packet has no `fen`, so `apps/api/app/coach/validate.py:100` (`schema_for`) offers the model every line in the packet as a `pvId`. Those are the `pv:plyN:played` and `pv:plyN:best` lines of each turning point, added by `context.for_game` \u2192 `_move_facts(detail=False)` at `apps/api/app/coach/context.py:246-247`. `check()` also accepts them, because the WRONG_POSITION test at `validate.py:223` needs `packet.fen`. `finish()` (`validate.py:331-334`) then stores them with their line and starting position, and the 'game' task asks for 'practical improvements' (`apps/api/app/coach/service.py:35`). So a valid model answer to 'Review entire game' can carry up to 3 recommendations. In the browser, `apps/web/src/features/coach/Answer.tsx:24` sets `base = reply.ply ?? null`, and a game answer is stored with `ply=None` (`service.py:123`). The Replay button at `Answer.tsx:49` only renders when `base` is set, so these recommendations show as text with no way to replay them on their board. The 'show on board' button at `Answer.tsx:52` is hidden the same way. No test covers a game-scope recommendation: `coach.test.tsx` and the browser test only replay move answers. Fix: take the start ply from the line's evidence record (`evidencePlies`/`ply` of `line.evidence`) and use it for replay, or remove recommendations from the game-scope schema."
+      ],
+      "revision": "439c8042d5ddd6bd1ce0f655a9590107060c5e63",
+      "verdict": "FAIL"
+    }
+  }
 }
