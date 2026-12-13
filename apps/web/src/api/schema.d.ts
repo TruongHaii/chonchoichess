@@ -45,7 +45,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Games */
+        /**
+         * List Games
+         * @description Newest first. `start` and `end` (exclusive, UTC seconds) limit the list to one day of the user's calendar.
+         */
         get: operations["list_games_api_v1_players__username__games_get"];
         put?: never;
         post?: never;
@@ -1059,6 +1062,8 @@ export interface operations {
             query?: {
                 cursor?: string | null;
                 limit?: number;
+                start?: number | null;
+                end?: number | null;
             };
             header?: never;
             path: {

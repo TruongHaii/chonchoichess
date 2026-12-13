@@ -54,10 +54,19 @@ def import_player(body: s.ImportPlayer, request: Request) -> s.PlayerReply:
 
 
 @router.get("/players/{username}/games")
-def list_games(username: str, request: Request, cursor: str | None = None, limit: Limit = 30) -> s.GamePage:
+def list_games(username: str, request: Request, cursor: str | None = None, limit: Limit = 30,
+               start: Annotated[int | None, Query(ge=0, le=253402300799)] = None,
+               end: Annotated[int | None, Query(ge=0, le=253402300799)] = None) -> s.GamePage:
+    """Newest first. `start` and `end` (exclusive, UTC seconds) limit the list to one day of the user's calendar."""
+    if (start is None) != (end is None) or (start is not None and not 0 < end - start <= 26 * 3600):
+        raise AppError("INVALID_DATE_RANGE", 422, "Supply both bounds of one local calendar day")
+    if start is not None and not cursor:
+        games.cover(request.app.state.factory, request.app.state.chesscom, username, start, end)
     with request.app.state.factory() as session:
         player = games.player(session, username)
         rows = select(Game, PlayerGame).join(PlayerGame).where(PlayerGame.player_id == player.id)
+        if start is not None:
+            rows = rows.where(Game.end_time_utc >= start, Game.end_time_utc < end)
         found, more = games.page(session, rows, cursor, limit, Game.end_time_utc)
         review = games.review_status(session, [g.id for g, _ in found])
         return s.GamePage(items=[_card(g, review.get(g.id, "none"), link) for g, link in found], next_cursor=more, coverage=s.Coverage(**games.coverage(session, player)))
@@ -155,11 +164,15 @@ def analysis(run_id: str, request: Request) -> s.Analysis:
 
 @router.get("/analyses/{run_id}/events", response_class=StreamingResponse,
             responses={200: {"description": "Server-sent events. Each `data` line is a RunEvent.", "model": s.RunEvent, "content": {"text/event-stream": {}}}})
-async def analysis_events(run_id: str, request: Request, after: Annotated[int, Query(ge=0)] = 0, last_event_id: Annotated[str | None, Header()] = None) -> StreamingResponse:
+async def analysis_events(run_id: str, request: Request, after: Annotated[int, Query(ge=0)] = 0, last_event_id: Annotated[str | None, Header()] = None) -> Response:
     state = request.app.state
     with state.factory() as session:
         run = _run(session, run_id)
     seen = max(after, int(last_event_id) if last_event_id and last_event_id.isdigit() else 0)
+    if (kept := state.jobs.events(run_id, 0)) and seen >= len(kept):
+        if kept[-1]["type"] in jobs.DONE:
+            return Response(status_code=204)  # the client has everything, and an EventSource stops at this answer
+        seen = len(kept)
 
     async def stream():
         position, quiet = seen, 0

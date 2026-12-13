@@ -196,8 +196,8 @@
           },
           {
             "kind": "played",
-            "depth": 18,
-            "targetDepth": 18,
+            "depth": 8,
+            "targetDepth": 8,
             "nodes": 100,
             "ms": 1,
             "multipv": 1
@@ -394,8 +394,8 @@
           },
           {
             "kind": "played",
-            "depth": 18,
-            "targetDepth": 18,
+            "depth": 8,
+            "targetDepth": 8,
             "nodes": 100,
             "ms": 1,
             "multipv": 1
@@ -592,8 +592,8 @@
           },
           {
             "kind": "played",
-            "depth": 18,
-            "targetDepth": 18,
+            "depth": 8,
+            "targetDepth": 8,
             "nodes": 100,
             "ms": 1,
             "multipv": 1
@@ -790,8 +790,8 @@
           },
           {
             "kind": "played",
-            "depth": 18,
-            "targetDepth": 18,
+            "depth": 8,
+            "targetDepth": 8,
             "nodes": 100,
             "ms": 1,
             "multipv": 1
@@ -988,8 +988,8 @@
           },
           {
             "kind": "played",
-            "depth": 18,
-            "targetDepth": 18,
+            "depth": 8,
+            "targetDepth": 8,
             "nodes": 100,
             "ms": 1,
             "multipv": 1
@@ -1186,8 +1186,8 @@
           },
           {
             "kind": "played",
-            "depth": 18,
-            "targetDepth": 18,
+            "depth": 8,
+            "targetDepth": 8,
             "nodes": 100,
             "ms": 1,
             "multipv": 1

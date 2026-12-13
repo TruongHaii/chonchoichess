@@ -89,9 +89,15 @@ def parse(text: str) -> Parsed:
         raise refuse("PGN_INVALID", f"Part of the move text cannot be read: {clean(strays, 40)}")
     headers = {clean(k, 40): clean(v, 300) for k, v in list(game.headers.items())[:60]}
     given, outcome = game.headers.get("Result", "*").strip(), board.outcome()
-    header, end = re.search(r'^\s*\[Result\s+"([^"]*)"\]', text, re.M), marker(text)
-    if not outcome and header and end and header[1].strip() in (*RESULTS, "*") and header[1].strip() != end:
-        raise refuse("PGN_RESULT_CONFLICT", "The header and the move text give different results", given=header[1].strip(), moves=end)
+    tags, found = header_results(text), results(text)
+    end = found[-1] if found else None
+    written = {r for r in (*tags, *found) if r in (*RESULTS, "*")}
+    if written == {"*"}:
+        raise refuse("GAME_UNFINISHED", "Only completed games can be reviewed")
+    if len(written) > 1:
+        raise refuse("PGN_RESULT_CONFLICT", "The text gives different results", given=[clean(tag, 10) for tag in tags[:3]], moves=end)
+    if found and mainline(text).split()[-len(found):] != found:
+        raise refuse("PGN_INVALID", "The move text goes on after the result")
     if outcome and end in RESULTS and end != outcome.result():
         raise refuse("PGN_RESULT_CONFLICT", "The result does not match the final position", given=end, position=outcome.result())
     if outcome and given in RESULTS and given != outcome.result():
@@ -110,10 +116,23 @@ def mainline(text: str) -> str:
     return body
 
 
-def marker(text: str) -> str | None:
-    """The result at the end of the move text."""
-    words = mainline(text).split()
-    return words[-1] if words and words[-1] in (*RESULTS, "*") else None
+def header_results(text: str) -> list[str]:
+    """Every Result tag of the header, which ends at the first line that is neither a tag nor a % escape line."""
+    found = []
+    for line in text.split("\n"):
+        if not re.fullmatch(r"\s*(\[.*\])?\s*|%.*", line):
+            break
+        if tag := re.fullmatch(r'\s*\[Result\s+"([^"]*)"\]\s*', line):
+            found.append(tag[1].strip())
+    return found
+
+
+def results(text: str) -> list[str]:
+    """Every result in the move text, without comments and variations."""
+    return [word for word in mainline(text).split() if word in (*RESULTS, "*")]
+
+
+SAN = re.compile(r"([KQRBN][a-h]?[1-8]?x?[a-h][1-8]|([a-h]x)?[a-h][1-8](=?[QRBN])?|[O0]-[O0](-[O0])?)[+#]?")
 
 
 def unread(text: str, plies: int) -> str:
@@ -121,7 +140,10 @@ def unread(text: str, plies: int) -> str:
     body = mainline(text)
     words = re.sub(r"\$\d+|\d+\.+|\b(1-0|0-1|1/2-1/2)(?=\s|$)|\*|e\.p\.|[!?]+", " ", body).split()
     words = [w for w in words if w not in ("+", "#", "+-", "-+", "=", "+/-", "-/+", "…", "..", "...", ".")]
-    return "" if len(words) == plies else next((w for w in words if not re.fullmatch(r"[KQRBNPa-h0-9xO=+#-]{2,10}", w)), words[-1] if words else "?")
+    strange = next((w for w in words if not SAN.fullmatch(w)), None)
+    if strange or len(words) != plies:  # a known word count can still hide a move the parser read only in part
+        return strange or (words[-1] if words else "?")
+    return ""
 
 
 def termination(board: chess.Board, result: str, note: str) -> str:

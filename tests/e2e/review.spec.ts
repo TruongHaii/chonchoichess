@@ -119,6 +119,34 @@ test('another player starts clean, and older months can be loaded', async ({ pag
   expect(new URL(page.url()).search).toBe('');
 });
 
+test('one day of the history, and the imported games beside it', async ({ page }) => {
+  await enter(page);
+  const day = page.getByLabel('Ngày xem lại');
+  await day.fill('2025-09-10');  // a month that the import did not load
+  await expect(page.locator('.card')).toHaveCount(1);
+  await expect(page.locator('.card')).toContainText('SummerRival');
+  await day.fill('2025-09-11');
+  await expect(page.getByText('Không có ván nào trong ngày này.')).toBeVisible();
+  await day.fill('2026-01-02');  // 20:40 on January 1 in UTC
+  await expect(page.locator('.card')).toHaveCount(2);
+  await page.getByRole('button', { name: 'PGN đã nhập' }).click();
+  await expect(page.getByRole('button', { name: 'Nhập một ván PGN' })).toBeVisible();
+  await expect(page.locator('.card', { hasText: 'Duke_and_Count' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Lịch sử người chơi' }).click();
+  await expect(day).toHaveValue('2026-01-02');
+  await expect(page.locator('.card')).toHaveCount(2);
+  await shot(page, '7-day');
+  await page.getByRole('button', { name: 'Tất cả các ngày' }).click();
+  await expect(page.locator('.card')).toHaveCount(4);
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.getByRole('button', { name: 'Ẩn hoặc hiện lịch sử ván đấu' }).click();
+  expect(await overflow(page)).toBeLessThanOrEqual(0);
+  const list = page.locator('dialog[open]');
+  expect(await list.evaluate((box) => box.scrollWidth - box.clientWidth)).toBeLessThanOrEqual(0);
+  expect(await list.locator('.source-switch button, .sidebar-day input').evaluateAll((all) => all.filter((b) => b.getBoundingClientRect().height < 40).length)).toBe(0);
+  await shot(page, '8-phone-list');
+});
+
 test('works on a phone in both languages without sideways scrolling', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto('/');
@@ -159,7 +187,15 @@ test('the whole path works with the keyboard alone', async ({ page }) => {
   await page.keyboard.press('f');
   await expect(page.getByRole('group', { name: 'Bàn cờ, Đen ở phía dưới' })).toBeVisible();
 
-  const menu = page.getByRole('button', { name: 'Nhập một ván PGN' });
+  await page.getByRole('button', { name: 'PGN đã nhập' }).focus();
+  await page.keyboard.press('Enter');
+  await page.getByRole('button', { name: 'Lịch sử người chơi' }).focus();
+  await page.keyboard.press('Enter');
+  await page.locator('.card-main').focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.board')).toBeVisible();
+  const menu = page.getByRole('button', { name: 'Xóa dữ liệu của omega' });
+  await page.getByText('Dữ liệu trên máy này').click();
   await menu.focus();
   await page.keyboard.press('Enter');
   await expect(page.getByRole('dialog')).toBeVisible();

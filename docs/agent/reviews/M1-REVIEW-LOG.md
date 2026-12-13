@@ -40,3 +40,56 @@ All checks passed. Claude and Codex answered FAIL. Neither repeated a point of r
 7. Codex: a PGN that goes on after an automatic draw is accepted. This stays, because older rules and other sites do not end such games. They were reviewed only in part, which is fixed. See `docs/adr/0003-milestone-1-choices.md`.
 
 The analysis version is now `pipeline_v2`, so reviews made with the old rules are not reused.
+
+## Round 3, on `ad28fcc`
+
+All checks passed. Codex answered FAIL. Claude's review did not run, because the provider was at its limit. Fixed on 2026-12-11, with a failing test first:
+
+1. The test projects inherited `GIT_CONFIG`. This was the open point of milestone 0 and is fixed there.
+2. A PGN that is marked as unfinished was accepted when its last move was mate. It is refused.
+3. The error of one game was shown for the next one, and its retry started the wrong game.
+4. The offline notice came back when the history was closed and opened again.
+5. A client that already had every event of a finished review was kept waiting. It gets an answer that ends the stream.
+
+## Added after round 3
+
+The owner accepted a sidebar change for milestone 1 on 2026-12-11: the list switches between a player and imported PGNs, and can show one day. A first version of it was found in this folder. Before it was committed, these points were fixed with tests: a day of a running month showed old results, a month that began after the import looked empty, half-typed years gave an error, the list covered a game that was just imported on a phone, and a deleted player was still remembered.
+
+The browser tests now choose a free port. Before, two runs at the same time could not start.
+
+## Round 4, `998eab5`
+
+Checks passed. Claude: PASS without findings. Codex: FAIL with five points.
+
+| Point | Result |
+|---|---|
+| The played and the best move could be judged at different depths when the time limit ended a search | Fixed, `pipeline_v3`. In the stored Standard reviews this was so for 148 of 348 moves. Two real games reviewed again had none, in the same time. Earlier reviews keep their version and can be analyzed again |
+| Many cancelled reviews could push out the events of a running one | Fixed. Only finished reviews are forgotten |
+| A second, different result inside the move text was accepted | Fixed. A result followed by more moves is refused too |
+| A test used a fixed process marker, so that two runs of the tests could stop each other | Fixed with a random marker |
+| The browser tests read Playwright's cache in the home folder | Kept, see ADR 0003. The folder is readable only and holds no private data |
+
+## Round 5, `4492097`
+
+Checks passed. Claude: PASS without findings. Codex: FAIL with five points. All five fixed with tests that failed before:
+
+| Point | Change |
+|---|---|
+| The second move of a gap could come from another depth | The gap only counts at one depth. Otherwise no Great |
+| Losses of a move without one common depth still went into the average | They are left out, like the label |
+| Several Result tags were not compared, and a tag inside a comment could count | Every tag of the header is compared. The header ends at the first line that is no tag |
+| Many health requests at once could start several engines | One start at a time, and a failure is kept for a minute |
+| The benchmark could read the memory of a process that took the number of a finished engine | Only engines that still hold their lock after the reading count |
+
+## Round 6, `2c155f4`
+
+Checks passed. Claude: PASS. Codex: FAIL with five points:
+
+| Point | Decision |
+|---|---|
+| A PGN escape line starting with `%` ended the header scan, so a second Result tag went unseen | Fixed with a test. Escape lines belong to the header |
+| A move word that python-chess reads only in part, such as `e4z`, passed when the word count fit | Fixed with a test. Every word has to be a whole move. All 314 games in the owner's data still pass |
+| A game deleted while its review was asked for gave a 500 | Fixed with a test. It is reported as `GAME_NOT_FOUND` |
+| The sandbox test listed the shared `/private/tmp` | Fixed on `m0/hardening`. It lists only a folder of the test |
+| The benchmark may read the memory size of a process that took a finished engine's number | **Kept.** `ps -o rss` gives one number and nothing else about that process, and the reading is dropped when the lock shows the engine had ended. The owner runs the benchmark by hand, it is not part of the gate |
+

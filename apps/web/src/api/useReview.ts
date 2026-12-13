@@ -69,6 +69,10 @@ export function useReview(detail: GameDetail | undefined) {
   });
   const cancel = useMutation({ mutationFn: (id: string) => api.cancel(id), onSuccess: () => { for (const name of ['game', 'games']) void client.invalidateQueries({ queryKey: [name] }); } });
 
+  // What went wrong or is under way for one game says nothing about the next one.
+  const { reset: resetStart } = start, { reset: resetCancel } = cancel;
+  useEffect(() => { resetStart(); resetCancel(); }, [gameId, resetStart, resetCancel]);
+
   const finished = shown.data && !outdated && shown.data.gameId === gameId ? shown.data : null;
   const running = active.data && active.data.gameId === gameId && isActive(active.data) ? active.data : null;
   return { run: finished ?? running, running, loading: shown.isLoading || (outdated && !running), error: shown.error, start, cancel };

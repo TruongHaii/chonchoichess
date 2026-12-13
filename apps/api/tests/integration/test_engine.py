@@ -19,6 +19,7 @@ from sqlalchemy.exc import OperationalError
 from app.analysis.engine import Budget, Cancelled, Engine, EngineFailed, evaluation
 from app.db.models import AnalysisRun
 from app.main import create
+from app.services.jobs import KEEP_EVENTS
 from app.settings import find_engine
 from tests.conftest import ORIGIN, ScriptedEngine, provider_game
 from tests.engines import recorded, running, started
@@ -90,6 +91,22 @@ def test_repeated_clicks_share_one_job_and_the_queue_is_bounded(held):
     assert [r.status_code for r in others] == [202, 202, 202, 429] and others[-1].json()["error"]["code"] == "QUEUE_FULL"
     gate.set()
     assert {client.app.state.jobs.wait(r.json()["id"]) for r in others[:3]} == {"completed"}
+
+
+def test_other_reviews_never_push_out_the_events_of_a_running_one(held):
+    client, _, gate = held
+    run = begin(client, add(client, golden.MATE)).json()["id"]
+    while client.get(f"{API}/analyses/{run}").json()["status"] != "running":
+        time.sleep(.01)
+    other = add(client, golden.TIMEOUT)
+    for _ in range(KEEP_EVENTS + 5):
+        client.post(f"{API}/analyses/{begin(client, other).json()['id']}/cancel")
+    seen = client.get(f"{API}/analyses/{run}").json()["lastSeq"]
+    assert seen >= 2
+    gate.set()
+    assert client.app.state.jobs.wait(run) == "completed"
+    assert [e["seq"] for e in stream(client, run)][0] == 1 and stream(client, run, after=seen)[0]["seq"] == seen + 1
+    assert len(client.app.state.jobs._events) <= KEEP_EVENTS
 
 
 def test_cancel_running_and_waiting(held):
@@ -357,3 +374,58 @@ def test_a_process_number_alone_is_never_an_engine(tmp_path):
     _, notes = recorded("/usr/bin/true", tmp_path)
     (notes / f"engine-{os.getpid()}").touch()  # macOS gave the number of an old engine to this program
     assert started(notes) == [os.getpid()] and running(notes) == []
+
+
+def test_a_client_that_has_everything_is_told_to_stop(client, reviewed):
+    run = reviewed()
+    last = len(stream(client, run["id"]))
+    for after in (last, last + 5):
+        reply = client.get(f"{API}/analyses/{run['id']}/events", headers={"Last-Event-ID": str(after)}, timeout=5)
+        assert (reply.status_code, reply.content) == (204, b"")  # an EventSource does not reconnect after this
+
+
+def test_many_health_requests_start_one_engine_for_the_version(monkeypatch, config):
+    from app import main
+    starts, gate = [], threading.Event()
+
+    class Probe:
+        name = "Probe 1"
+
+        def __init__(self, *_):
+            starts.append(1)
+
+        def __enter__(self):
+            gate.wait(2)
+            if len(starts) == 1 and broken:
+                raise EngineFailed("handshake")
+            return self
+
+        def __exit__(self, *_):
+            pass
+    monkeypatch.setattr(main, "Engine", Probe)
+    monkeypatch.setattr(main, "fingerprint", lambda _: "same")
+    for broken in (False, True):
+        starts.clear()
+        probe = main.engine_probe(config)
+        answers = []
+        threads = [threading.Thread(target=lambda: answers.append(probe())) for _ in range(8)]
+        for thread in threads:
+            thread.start()
+        gate.set()
+        for thread in threads:
+            thread.join()
+        gate.clear()
+        assert len(starts) == 1 and len(answers) == 8
+        assert probe() == answers[0] and len(starts) == 1  # a failure is not retried at once either
+
+
+def test_a_game_deleted_while_its_review_is_asked_for_is_reported(client, imported):
+    from app.db.models import Game
+    from app.errors import AppError
+    game = imported()
+    with client.app.state.factory() as db:
+        row = db.get(Game, game)
+    client.delete(f"{API}/games/{game}")
+    with pytest.raises(AppError) as error:
+        client.app.state.jobs.submit(row, "quick", False)
+    assert error.value.code == "GAME_NOT_FOUND"

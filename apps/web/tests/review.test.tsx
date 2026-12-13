@@ -339,3 +339,20 @@ describe('findings of the second review round', () => {
     await waitFor(() => expect(server.count('GET /games/imported')).toBe(2));
   });
 });
+
+describe('findings of the third review round', () => {
+  it('leaves the error of one game behind when another one is opened', async () => {
+    const other = { ...copy(gameDetail), game: { ...copy(gameDetail.game), id: 'other', black: { ...gameDetail.game.black, name: 'SomebodyElse' } } };
+    const server = serve({
+      ...gameRoutes(), 'GET /games/imported': () => ({ body: { items: [gameDetail.game, other.game], nextCursor: null, coverage: null } }),
+      'GET /games/other': () => ({ body: other }), [`POST /games/${id}/analyses`]: () => failure('QUEUE_FULL', 429, {}, true),
+    });
+    const { user, place } = open(`/study?game=${id}`);
+    await user.click(await screen.findByRole('button', { name: 'Phân tích ván đấu' }));
+    await screen.findByText(/Hàng đợi đã đầy/);
+    await user.click(document.querySelectorAll<HTMLElement>('.card-main')[1]!);
+    await waitFor(() => expect(place()).toContain('game=other'));
+    await waitFor(() => expect(screen.queryByText(/Hàng đợi đã đầy/)).toBeNull());
+    expect(server.unexpected).toEqual([]);
+  });
+});

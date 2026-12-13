@@ -61,3 +61,51 @@ def test_header_and_move_text_have_to_agree(header, end):
 @pytest.mark.parametrize("header, end", [('[Result "1-0"]', "1-0"), ('[Result "1-0"]', ""), ('[Event "x"]', "1-0")])
 def test_one_result_is_enough(header, end):
     assert pgn.parse(f"{header}\n\n1. e4 e5 2. Nf3 {end}\n").result == "1-0"
+
+
+@pytest.mark.parametrize("header, end, code", [("*", "*", "GAME_UNFINISHED"), ("*", "", "GAME_UNFINISHED"), (None, "*", "GAME_UNFINISHED"), ("*", "0-1", "PGN_RESULT_CONFLICT"), ("0-1", "*", "PGN_RESULT_CONFLICT")])
+def test_a_game_marked_as_unfinished_is_refused_even_after_mate(header, end, code):
+    head = f'[Result "{header}"]' if header else '[Event "x"]'
+    with pytest.raises(AppError) as error:
+        pgn.parse(f"{head}\n\n1. f3 e5 2. g4 Qh4# {end}\n")
+    assert error.value.code == code
+
+
+def test_a_mate_without_any_result_is_complete():
+    assert pgn.parse('[Event "x"]\n\n1. f3 e5 2. g4 Qh4#\n').result == "0-1"
+
+
+@pytest.mark.parametrize("moves, code", [("1. e4 0-1 1-0", "PGN_RESULT_CONFLICT"), ("1. e4 * 1-0", "PGN_RESULT_CONFLICT"), ("1. e4 1/2-1/2 e5 1-0", "PGN_RESULT_CONFLICT"), ("1. e4 1-0 e5 1-0", "PGN_INVALID"), ("1. e4 1-0 e5", "PGN_INVALID")])
+def test_a_result_inside_the_moves_is_refused(moves, code):
+    with pytest.raises(AppError) as error:
+        pgn.parse(f'[Result "1-0"]\n\n{moves}\n')
+    assert error.value.code == code
+
+
+def test_results_in_comments_mean_nothing():
+    assert pgn.parse('[Result "1-0"]\n\n1. e4 {0-1} (1. d4 {0-1}) e5 ; 1/2-1/2\n2. Nf3 1-0\n').result == "1-0"
+
+
+@pytest.mark.parametrize("head", ['[Result "1-0"]\n[Result "0-1"]', '[Result "0-1"]\n[Result "1-0"]', '[Result "*"]\n[Result "1-0"]'])
+def test_two_result_tags_have_to_agree(head):
+    with pytest.raises(AppError) as error:
+        pgn.parse(f"{head}\n\n1. e4 e5 2. Nf3\n")
+    assert error.value.code in ("PGN_RESULT_CONFLICT", "GAME_UNFINISHED")
+
+
+def test_a_tag_inside_a_comment_is_no_header():
+    text = '[Result "1-0"]\n\n1. e4 {an old note:\n[Result "0-1"]\n} e5 2. Nf3 1-0\n'
+    assert pgn.parse(text).result == "1-0"
+
+
+def test_an_escape_line_does_not_end_the_header():
+    with pytest.raises(AppError) as error:
+        pgn.parse('% exported by a tool\n[Result "*"]\n[Result "1-0"]\n\n1. e4 e5 1-0\n')
+    assert error.value.code in ("PGN_RESULT_CONFLICT", "GAME_UNFINISHED")
+
+
+@pytest.mark.parametrize("move", ["e4z", "Nf3x", "e9", "Kxx"])
+def test_every_move_word_has_to_be_a_move(move):
+    with pytest.raises(AppError) as error:
+        pgn.parse(f'[Result "1-0"]\n\n1. {move} 1-0\n')
+    assert error.value.code == "PGN_INVALID"

@@ -15,6 +15,7 @@ from ..errors import AppError
 from . import chesscom, pgn
 
 FIRST_PAGE, FIRST_MONTHS, MAX_MONTHS = 30, 4, 12
+RECHECK = 600  # seconds
 DRAWS = ("agreed", "repetition", "stalemate", "insufficient", "50move", "timevsinsufficient")
 LOSSES = ("checkmated", "resigned", "timeout", "abandoned", "lose")
 
@@ -109,6 +110,39 @@ def sync(factory, client, value: str, months: list[str] | None = None, older: in
                 break
             done.append(_month(factory, client, name, month))
     return done
+
+
+def cover(factory, client, value: str, start: int, end: int) -> None:
+    """Download what Chess.com may have for a short period before it is shown. Its months are in UTC.
+
+    Nothing is asked twice within ten minutes. A month that was never downloaded has to work, so that a failed download
+    never looks like a day without games. A refresh of stored games may fail.
+    """
+    name = chesscom.username(value)
+    if start > now():
+        return
+    wanted = {time.strftime("%Y-%m", time.gmtime(moment)) for moment in (start, min(end - 1, now()))}
+    row, months = _months(factory, name)
+    if max(wanted) > max(months, default="") and max(row.index_json.get("freshUntil", 0), row.fetched_at + RECHECK) <= now():
+        _index(factory, client, name, row)
+        row, months = _months(factory, name)
+    for month in sorted(wanted & months.keys(), reverse=True):
+        status, seen = months[month]
+        if status != "synced":
+            _month(factory, client, name, month)
+        elif seen < min(end + 86400, now() - RECHECK):  # Chess.com can be a day late
+            try:
+                _month(factory, client, name, month)
+            except AppError as error:
+                if not error.retryable:
+                    raise
+
+
+def _months(factory, name: str) -> tuple[Player, dict]:
+    with factory() as db:
+        row = player(db, name)
+        return row, {m: (status, seen) for m, status, seen in db.execute(
+            select(Archive.year_month, Archive.status, Archive.last_success_at).where(Archive.player_id == row.id))}
 
 
 def _end(month: str) -> int:

@@ -97,6 +97,63 @@ def test_stronger_restricted_result_is_compared_again_not_trusted():
         assert [s["kind"] for s in rows[0]["evidence"]["searches"]] == ["root", "played", "comparison"]
 
 
+class Slow(Table):
+    """The time limit ends wide searches at `wide`. A narrow search gets as deep as it was told to, or to `narrow`."""
+
+    def __init__(self, scores, wide, narrow=99, pair=99):
+        super().__init__(scores)
+        self.wide, self.narrow, self.pair = wide, narrow, pair
+
+    def search(self, board, budget, multipv=1, root=None, cancelled=None):
+        found = super().search(board, budget, multipv, root, cancelled)
+        depth = min(budget.depth, self.wide if not root else self.narrow if len(root) == 1 else self.pair)
+        late = lambda n: depth - 1 if root and len(root) == 2 and n and depth < budget.depth else depth  # the limit came between two lines
+        lines = tuple(dataclasses.replace(line, eval=dataclasses.replace(line.eval, depth=late(n))) for n, line in enumerate(found.lines))
+        return Search(lines, depth, 1, 1, budget.depth)
+
+
+@pytest.mark.parametrize("wide, narrow, pair, kinds, depth", [
+    (13, 99, 99, ["root", "played"], 13),                # alone, the played move is searched as deep as the others came
+    (18, 12, 99, ["root", "played", "comparison"], 12),  # it did not get there, so both are searched at what both can reach
+    (18, 12, 10, ["root", "played", "comparison", "comparison"], 9)])
+def test_best_and_played_move_are_judged_at_one_depth(wide, narrow, pair, kinds, depth):
+    first = chess.Board()
+    scores = {(first.epd(), m.uci()): 30 if m.uci() in ("d2d4", "e2e4", "c2c4") else 0 for m in first.legal_moves}
+    rows, _ = review(golden.game("1. a3 a6", "1-0"), Slow(scores, wide, narrow, pair))
+    row = rows[0]
+    assert [s["kind"] for s in row["evidence"]["searches"]] == kinds
+    assert row["best"]["eval"]["depth"] == row["played"]["eval"]["depth"] == depth and row["best"]["uci"] != "a2a3"
+    assert row["classification"] and "UNSTABLE_SEARCH" not in row["reasonCodes"]
+
+
+def test_a_runner_up_from_another_depth_proves_no_gap():
+    """Only h4 holds, but the second line came from a shallower part of the search. That gap is no evidence for Great."""
+    board = start("f3 e5")
+    scores = {(board.epd(), m.uci()): 0 if m.uci() == "h2h4" else -600 for m in board.legal_moves}
+
+    class Late(Table):
+        def search(self, board, budget, multipv=1, root=None, cancelled=None):
+            found = super().search(board, budget, multipv, root, cancelled)
+            return dataclasses.replace(found, lines=tuple(dataclasses.replace(line, eval=dataclasses.replace(line.eval, depth=budget.depth - (n > 0))) for n, line in enumerate(found.lines)))
+    rows, _ = review(golden.game("1. f3 e5 2. h4 a6", "1-0"), Late(scores))
+    assert rows[2]["classification"] == "best" and rows[2]["evidence"]["secondGap"] is None
+
+
+def test_moves_that_never_reach_one_depth_get_no_label():
+    first = chess.Board()
+
+    class Uneven(Slow):
+        def search(self, board, budget, multipv=1, root=None, cancelled=None):
+            found = super().search(board, budget, multipv, root, cancelled)
+            if not root or len(root) < 2:
+                return found
+            return dataclasses.replace(found, lines=tuple(dataclasses.replace(line, eval=dataclasses.replace(line.eval, depth=9 - n)) for n, line in enumerate(found.lines)))
+    scores = {(first.epd(), m.uci()): 30 if m.uci() in ("d2d4", "e2e4", "c2c4") else 0 for m in first.legal_moves}
+    rows, _ = review(golden.game("1. a3 a6", "1-0"), Uneven(scores, 18, 12))
+    assert rows[0]["classification"] is None and rows[0]["reasonCodes"] == ["UNSTABLE_SEARCH"]
+    assert rows[0]["lossCp"] is None and rows[0]["lossWinPct"] is None  # and nothing of it goes into the average
+
+
 GAP = "1. f3 e5 2. g4 Qh4#"
 
 
@@ -212,7 +269,8 @@ def test_a_comparison_of_two_moves_does_not_hide_the_third():
             return super().search(board, budget, multipv, root, cancelled)
     rows, _ = review(golden.game("1. a3 a6", "1-0"), Noisy(scores, {(first.epd(), "a2a3"): 70, (first.epd(), "d2d4"): -300}))
     assert rows[0]["best"]["uci"] == "a2a3"
-    assert 0 < rows[0]["evidence"]["secondGap"] < 3
+    # e4 is close, but it was searched less deep than the comparison. Such a gap proves nothing, so no Great either way.
+    assert rows[0]["evidence"]["secondGap"] is None and rows[0]["classification"] != "great"
 
 
 def test_great_needs_an_exact_second_move():
