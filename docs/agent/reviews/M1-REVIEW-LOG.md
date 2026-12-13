@@ -93,3 +93,14 @@ Checks passed. Claude: PASS. Codex: FAIL with five points:
 | The sandbox test listed the shared `/private/tmp` | Fixed on `m0/hardening`. It lists only a folder of the test |
 | The benchmark may read the memory size of a process that took a finished engine's number | **Kept.** `ps -o rss` gives one number and nothing else about that process, and the reading is dropped when the lock shows the engine had ended. The owner runs the benchmark by hand, it is not part of the gate |
 
+## Round 7, `cd4e931`
+
+Checks passed. Both reviews failed. Points and decisions of 2026-12-13:
+
+| Point | Decision |
+|---|---|
+| Claude and Codex: requests and the worker changed the event store at the same time. A finished review could be marked failed and lose its summary | Fixed with a test that reproduced the error. One lock guards every event |
+| Codex: shutdown went through the cancel flags while the worker removed one | Fixed. Both happen under the same lock |
+| Codex: `1. e4*` with a `1-0` tag passed, because the unfinished marker was written onto the move | Fixed with a test. A result written onto a move counts. All 314 games of the owner still pass |
+| Codex: the live checks free a random port before the app takes it, and another copy of this app could take it in between | **Kept.** Proving the owner of the port needs `lsof`, which the sandbox of the gate does not allow, or a change to how the app starts only for a test. The window is a few milliseconds on a random high port. The owner's site uses port 8100 |
+

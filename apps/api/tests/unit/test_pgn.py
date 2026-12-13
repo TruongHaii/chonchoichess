@@ -109,3 +109,10 @@ def test_every_move_word_has_to_be_a_move(move):
     with pytest.raises(AppError) as error:
         pgn.parse(f'[Result "1-0"]\n\n1. {move} 1-0\n')
     assert error.value.code == "PGN_INVALID"
+
+
+@pytest.mark.parametrize("text", ['[Result "1-0"]\n\n1. e4*\n', '[Result "1-0"]\n\n1. f3 e5 2. g4 Qh4#*\n'])
+def test_an_attached_unfinished_marker_still_counts(text):
+    with pytest.raises(AppError) as error:
+        pgn.parse(text)
+    assert error.value.code in ("PGN_RESULT_CONFLICT", "GAME_UNFINISHED")
