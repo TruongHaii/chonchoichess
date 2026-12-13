@@ -7,7 +7,7 @@ Updated 2026-12-13.
 | Milestone 0 | Built. See the result of the last round in `reviews/M0-REVIEW-LOG.md`. Not approved by the owner yet |
 | Milestone 1 | Built and checked on `m1/integration`. Waits for the owner's acceptance |
 | Milestone 2 | Built and checked on `m2/integration`: calendar, periods, filters, time class beside the refresh button, Lichess. Waits for the official round and the owner's acceptance |
-| Milestone 3 | Not started. Playing style and a player dashboard were added to it on 2026-12-11. Starts after the owner accepts milestones 1 and 2 |
+| Milestone 3 | Built on `m3/integration`, started on the owner's word of 2026-12-13 before milestones 1 and 2 were accepted. Evidence in `M3-REQUIREMENTS.md`. Waits for its official checks, both reviews and the owner's approval |
 | Contract version | v1, `contracts/openapi.json` |
 
 ## Last checks of milestone 2
