@@ -46,5 +46,16 @@
     }
   },
   "digest": "aef6aba5842272b23a06bee49d1f2b00deff285732a2462d15b3555aee02f4af",
-  "reviews": {}
+  "reviews": {
+    "codex": {
+      "checks": "0d0d962d8dd38ff186346c63c10caeae397ca87841eda484a44cca028f9eac57",
+      "findings": [
+        "tests/automation/test_units.py:84 \u2014 The symlink test points into the real shared `/tmp`. Validation resolves `src/link/x` through that link before rejecting it, so the test probes `/tmp/x`, a path it does not own. A test-owned temporary directory would exercise the same rejection.",
+        "automation/control.py:404 \u2014 The live smoke collector resets quota strikes only for passing checks. A provider can return a valid but incorrect review verdict, which `automation/live_smoke.py:88\u201391` records as a failed check. If that provider had 11 prior strikes, its next quota response blocks the scheduler even though it answered in between.",
+        "tests/automation/test_units.py:256 \u2014 The default executable-denial check derives its expectations from `sandbox.BLOCKED`, the same list that generates the sandbox rule. Removing a required executable such as `/usr/bin/security` from that list also removes the assertion for it, so the test passes despite losing the restriction."
+      ],
+      "revision": "72dbaa7e006eeb36412fc4ed723fc5c5a6eeff6c",
+      "verdict": "FAIL"
+    }
+  }
 }
