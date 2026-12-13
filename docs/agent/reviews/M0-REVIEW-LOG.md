@@ -105,3 +105,11 @@ All checks passed, the four live checks included, and Claude's review passed. Co
 
 The sandbox test that listed `/private/tmp`, found in the milestone 1 round, now lists only a folder of the test.
 
+## Round 26, on `3316f0f`
+
+All checks passed, the four live checks included. Both reviews failed. All points confirmed with a failing test and fixed on 2026-12-13:
+
+1. Claude: since the shared temporary folders are closed, the decoys of the tests for the home folder and the coordinator state were closed by that rule alone. Removing the home or hidden rule would have gone unnoticed. A new test closes them with the shared rule switched off, and it fails when the home and hidden entries are removed.
+2. Codex: the installer checked its own file only before removing the job. It now checks right before and after, and keeps a file that another installation wrote. launchd knows jobs by label only, so a replacement in the moment between the check and the removal remains possible.
+3. Codex: live checks that answered did not clear the count of limits. They do now.
+
