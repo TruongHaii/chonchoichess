@@ -163,7 +163,7 @@ def with_claim(packet, text, ids=("ply7:best",)):
 
 def test_a_move_number_written_before_a_move_is_not_a_figure(packets):
     packet = packets["move_en"]
-    assert codes(packet, with_claim(packet, "Stockfish preferred 13...Nxd4 and 27.Nxd4.")) - {"WRONG_LANGUAGE"} == set()
+    assert codes(packet, with_claim(packet, "Stockfish preferred 4.Nxd4, and 4. Nxd4 again.")) - {"WRONG_LANGUAGE"} == set()  # its own number
 
 
 def test_only_lines_of_the_selected_position_can_be_recommended(packets):
@@ -205,5 +205,28 @@ def test_a_claim_names_the_move_number_of_its_half_move_and_not_the_half_move(pa
     packet = packets["move_en"]
     answer = good(packet)
     answer.update(summary="Nxe5 was a mistake.", claims=[dict(text=text, evidenceIds=["ply7:best"])],
+                  recommendations=[dict(san="Nxd4", pvId="pv:ply7:best", why="It wins a knight.")])
+    assert codes(packet, answer) == problems
+
+
+@pytest.mark.parametrize("text, problems", [("Stockfish preferred 4.Nxd4.", set()), ("Stockfish preferred 7.Nxd4.", {"WRONG_MOVE_NUMBER"}),
+                                            ("Stockfish preferred 4...Nxd4.", {"WRONG_MOVE_NUMBER"})])  # ply 7 is White's 4th move
+def test_a_move_number_written_before_a_move_must_be_its_own(packets, text, problems):
+    packet = packets["move_en"]
+    answer = good(packet)
+    answer.update(summary="Nxe5 was a mistake.", claims=[dict(text=text, evidenceIds=["ply7:best"])],
+                  recommendations=[dict(san="Nxd4", pvId="pv:ply7:best", why="It wins a knight.")])
+    assert codes(packet, answer) == problems
+
+
+@pytest.mark.parametrize("template, problems", [("White's winning chance went from {b}% to {a}%.", set()),
+                                                ("Black's winning chance went from {b}% to {a}%.", {"WRONG_SIDE"}),
+                                                ("The win chance for Black was {a}%.", {"WRONG_SIDE"})])
+def test_a_winning_chance_belongs_to_the_side_of_its_record(packets, template, problems):
+    packet = packets["move_en"]  # ply 7 is a move of White
+    played = packet.facts["ply7:played"]
+    text = template.format(b=played["winChanceBefore"], a=played["winChanceAfter"])
+    answer = good(packet)
+    answer.update(summary="Nxe5 was a mistake.", claims=[dict(text=text, evidenceIds=["ply7:played"])],
                   recommendations=[dict(san="Nxd4", pvId="pv:ply7:best", why="It wins a knight.")])
     assert codes(packet, answer) == problems

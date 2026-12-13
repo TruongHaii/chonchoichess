@@ -32,6 +32,8 @@ during a game. Every concrete thing it says comes from stored records and is che
    | `UNSUPPORTED_MATE` | mate claimed where no record holds a mate |
    | `WRONG_BEST`, `WRONG_SIDE`, `WRONG_RESULT` | "the best move is X", "X was the best", "White played X", "Black won" against the records |
    | `WRONG_PIECE` | a move described with another piece, as "Nd5 (the rook…)" |
+   | `WRONG_MOVE_NUMBER` | "16...Qc6" where the records hold 8...Qc6; a claim may also name a half-move as "ply 16", never as "move 16" |
+   | `WRONG_SIDE` (chances) | a winning chance given to the side that did not make the move of its record |
    | `ANNOTATION` | a board arrow named by a record that holds no move |
    | `UNSAFE_CONTENT` | HTML, a link or code |
    | `WRONG_LANGUAGE` | Vietnamese asked, English given, or the reverse |

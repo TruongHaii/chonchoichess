@@ -85,6 +85,8 @@ records reached the page.
 | Both models read the plan's weakest-phase accuracy as "82% of errors" | Each weakness names its figure: `accuracyPercent`, `blundersPerGame`, `timesMissed`, `errorsUnder30Seconds` | `test_a_weakness_names_what_its_figure_is` |
 | "move 22" for half-move 22, and "at move 13" refused for half-move 26 | A claim may name the move number of a half-move it cites, never the half-move count | `test_a_claim_names_the_move_number_of_its_half_move_and_not_the_half_move` |
 | Long answers | The instructions ask for at most 80 words and five claims; the output limit is 1400 tokens | |
+| "16... Qc6", "23. h5", "17. Bf4": half-move counts written as move numbers before a move | Refused as `WRONG_MOVE_NUMBER`: number and dots must be those of that move in the records | `test_a_move_number_written_before_a_move_must_be_its_own` |
+| "White's win chance … 32.9% to 24.2%" with Black's figures | Refused as `WRONG_SIDE` | `test_a_winning_chance_belongs_to_the_side_of_its_record` |
 
 ## Comparison run after all fixes, the same eleven questions
 

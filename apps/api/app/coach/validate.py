@@ -36,6 +36,10 @@ PIECE = re.compile(r"(?<![\w])(" + "|".join(sorted(PIECE_WORDS, key=len, reverse
 TARGET = re.compile(r"(?:bắt|ăn|tấn công|đổi|chiếu|ghim|đe dọa|dọa|takes|take|captures|capture|attacks|attack|wins|win|trades|trade|pins|pin|forks|fork|"
                     r"threatens|threaten|checks|check|against|on|of|the opponent's|black's|white's)\s+(?:the\s+|a\s+|quân\s+|con\s+)?$", re.IGNORECASE)
 AFTER_MOVE = re.compile(r"^\s*(?:\(([^)]{0,50})\)|,\s*([^,.;()]{0,30}))")
+# "25.Nf3" or "25...Nf6": the number and the dots must be those of that move in the records.
+NUMBERED = re.compile(r"(?<![\w.])(\d+)\s*(\.\.\.|…|\.)\s*(?P<san>" + ANY_SAN + r")(?![\w])")
+# Whose winning chance a sentence speaks of.
+CHANCE_OF = re.compile(r"\b(White|Black)'s win(?:ning)? chances?|\bwin(?:ning)? chances? (?:for|of) (White|Black)\b|cơ hội thắng (?:của|cho) (Trắng|Đen)", re.IGNORECASE)
 VIETNAMESE = re.compile(r"[ăâđêôơưạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹáàãéèíìóòõúùýĂÂĐÊÔƠƯ]")
 SIDES = {"white": "white", "black": "black", "trắng": "white", "đen": "black"}
 
@@ -233,6 +237,35 @@ def check(raw: str | dict, packet) -> tuple[Draft | None, list[dict]]:
         moves = {u[:4] for u in (source or {}).get("uci", [])[:1]} | {(facts.get(a.evidenceId) or {}).get("uci", "")[:4]}
         if uci not in moves:
             add("ANNOTATION", f"{uci} is not the move of {a.evidenceId}")
+    # Move numbers written before a move are those of that move: the half-moves where the records hold it.
+    known: dict[str, set[int]] = {}
+    for f in facts.values():
+        if isinstance(f, dict) and f.get("san") and f.get("ply"):
+            known.setdefault(_bare(f["san"]), set()).add(f["ply"])
+    for line in lines.values():
+        start = (facts.get(line.get("evidence", "")) or {}).get("ply")
+        for k, san in enumerate(line["san"] if start else []):
+            known.setdefault(_bare(san), set()).add(start + k)
+    for text in texts:
+        for m in NUMBERED.finditer(text):
+            plies, white = known.get(_bare(m.group("san"))), m.group(2) == "."
+            if plies and not any((p + 1) // 2 == int(m.group(1)) and (p % 2 == 1) == white for p in plies):
+                add("WRONG_MOVE_NUMBER", m.group())
+    # A winning chance is that of the side that made the move of its record.
+    for claim in draft.claims:
+        said = CHANCE_OF.search(claim.text)
+        if not said:
+            continue
+        side = SIDES[next(g for g in said.groups() if g).lower()]
+        chances = {s: set() for s in ("white", "black")}
+        for ref in claim.evidenceIds:
+            f = facts.get(ref) or {}
+            if f.get("side") in chances:
+                chances[f["side"]] |= _numbers({k: v for k, v in f.items() if k.startswith("winChance") and k != "winChanceLoss"})
+        written = _written(_named_plies(claim.text, claim.evidenceIds))
+        other = chances["black" if side == "white" else "white"]
+        if any(_matches(n, other) and not _matches(n, chances[side]) for n in written):
+            add("WRONG_SIDE", claim.text[:80])
     # Numbers: a claim's numbers must be in the facts it cites; other prose may use any number of the packet.
     everywhere = _numbers(facts) | _numbers({k: v["san"] for k, v in lines.items()}) | _moves(facts)
     for claim in draft.claims:
