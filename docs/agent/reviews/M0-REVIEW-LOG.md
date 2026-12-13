@@ -113,3 +113,12 @@ All checks passed, the four live checks included. Both reviews failed. All point
 2. Codex: the installer checked its own file only before removing the job. It now checks right before and after, and keeps a file that another installation wrote. launchd knows jobs by label only, so a replacement in the moment between the check and the removal remains possible.
 3. Codex: live checks that answered did not clear the count of limits. They do now.
 
+
+## Round 27, on `4c6041c`
+
+All checks passed, the live provider checks included. Codex failed the review with one point; Claude's review stopped
+at its usage limit. Held for the owner on 2026-12-13, not repaired, as the owner asked:
+
+1. Codex: `automation/control.py:404`, the live check collector resets quota strikes only for passing checks. A provider
+   that answered with a valid but wrong review verdict is recorded as a failed check, so with 11 earlier strikes its
+   next quota answer would block the scheduler.

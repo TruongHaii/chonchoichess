@@ -104,3 +104,17 @@ Checks passed. Both reviews failed. Points and decisions of 2026-12-13:
 | Codex: `1. e4*` with a `1-0` tag passed, because the unfinished marker was written onto the move | Fixed with a test. A result written onto a move counts. All 314 games of the owner still pass |
 | Codex: the live checks free a random port before the app takes it, and another copy of this app could take it in between | **Kept.** Proving the owner of the port needs `lsof`, which the sandbox of the gate does not allow, or a change to how the app starts only for a test. The window is a few milliseconds on a random high port. The owner's site uses port 8100 |
 
+
+## Round 8, `3c591f4`
+
+Checks passed. Codex failed the review with six points; Claude's review stopped at its usage limit. Held for the owner
+on 2026-12-13, not repaired, as the owner asked:
+
+| Point | State |
+|---|---|
+| `jobs.py:203`, `engine.py:117`: the time limit of a job is checked only when the engine writes output | Held |
+| `pipeline.py:151`: a restricted comparison can leave a stronger candidate outside the compared pair | Held |
+| `pipeline.py:229`, `sacrifice.py:55`: Brilliant is given with two half-moves of evidence, the specification asks for four to eight | Held |
+| `classification.py:66`: the 95% limit is applied to the winning chance of the best move, not of the position before the move | Held |
+| `useReview.ts:31`: when the snapshot of the running review fails, its event stream and Cancel are lost | Held |
+| `Overview.tsx:29`: the average centipawn loss row does not show how many moves it covers | Held |
