@@ -96,6 +96,8 @@ with tempfile.TemporaryDirectory() as temp:
         ok(reply["status"] == "completed", f"{q['kind']} {q['language']}: {reply['validation']} in {time.time() - begin:.0f} s"
            + (f" ({', '.join(sorted({p['code'] for p in reply['problems']}))})" if reply["problems"] else ""))
         report["answers"].append(dict(question=q, validation=reply["validation"], problems=reply["problems"], seconds=reply["seconds"], answer=reply["answer"]))
+    REPORT.parent.mkdir(parents=True, exist_ok=True)
+    REPORT.write_text(json.dumps(report, ensure_ascii=False, indent=1))  # kept also when a check below fails
     by = lambda lang: [a for a in report["answers"] if a["question"]["language"] == lang]
     good = lambda rows: sum(a["validation"] in ("valid", "repaired") for a in rows)
     ok(good(by("vi")) >= 1 and good(by("en")) >= 1, f"model answers passed validation: {good(by('vi'))}/{len(by('vi'))} in Vietnamese, {good(by('en'))}/{len(by('en'))} in English")
@@ -113,6 +115,13 @@ with tempfile.TemporaryDirectory() as temp:
     report["validRate"] = dict(vi=f"{good(by('vi'))}/{len(by('vi'))}", en=f"{good(by('en'))}/{len(by('en'))}")
     REPORT.parent.mkdir(parents=True, exist_ok=True)
     REPORT.write_text(json.dumps(report, ensure_ascii=False, indent=1))
+    kept = app.call("GET", "/coach/export")
     app.stop()
     ok(app.engines() == [], "no engine process left behind")
+    app = Server(Path(temp) / "lab.sqlite")  # the same database after a restart
+    again = app.call("GET", "/coach/export")
+    ok(len(again["messages"]) == len(kept["messages"]) >= len(report["answers"]) and len(again["attempts"]) == len(kept["attempts"]) >= 1,
+       f"after a restart: {len(again['messages'])} answers and {len(again['attempts'])} practice attempts kept")
+    app.stop()
+    ok(app.engines() == [], "no engine process left behind after the restart")
 print(f"{passed} live coach checks passed; report in {REPORT}")

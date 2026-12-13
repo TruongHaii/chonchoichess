@@ -115,3 +115,41 @@ def test_rounded_and_vietnamese_numbers_match_their_record(packets):
         answer = good(packet)
         answer["claims"][0]["text"] = f"Cơ hội thắng giảm {written}%."
         assert codes(packet, answer) == set(), written
+
+
+def test_the_best_line_can_be_replayed_also_when_it_was_played(packets):
+    packet = copy.deepcopy(packets["move_vi"])
+    packet.facts["ply7:best"]["samePlayed"] = True
+    draft, problems = validate.check(template.answer(packet, "best"), packet)
+    assert problems == [] and [r.pvId for r in draft.recommendations] == ["pv:ply7:best"]
+
+
+def test_the_vietnamese_template_says_which_way_the_chance_went(packets):
+    packet = packets["move_vi"]
+    played = packet.facts["ply7:played"]
+    text = template.answer(packet, "move")["claims"][0]["text"]
+    assert ("xuống" if played["winChanceAfter"] < played["winChanceBefore"] else "lên") in text and " còn " not in text
+
+
+def test_an_arrow_named_only_by_its_evidence_is_drawn_from_that_record(packets):
+    packet = packets["move_vi"]
+    answer = good(packet)
+    answer["boardAnnotations"] = [{"evidenceId": "ply7:best"}, {"evidenceId": "ply7:played"}]
+    draft, problems = validate.check(json.dumps(answer, ensure_ascii=False), packet)
+    assert problems == []
+    assert [(a.from_, a.to) for a in draft.boardAnnotations] == [("f3", "d4"), (packet.facts["ply7:played"]["uci"][:2], packet.facts["ply7:played"]["uci"][2:4])]
+    answer["boardAnnotations"] = [{"evidenceId": "game:white"}]
+    assert codes(packet, answer) == {"ANNOTATION"}
+
+
+@pytest.mark.parametrize("termination, problems", [("checkmated", set()), ("resigned", {"UNSUPPORTED_MATE"})])
+def test_a_game_that_ended_in_mate_may_be_called_so(packets, termination, problems):
+    packet = copy.deepcopy(packets["game_en"])
+    packet.facts["game:info"]["termination"] = termination
+    packet.sans = [s.replace("#", "+") for s in packet.sans]
+    for fact in packet.facts.values():
+        if isinstance(fact, dict):
+            fact.pop("mate", None)
+    answer = dict(summary="A short game.", claims=[dict(text="The game ended in checkmate.", evidenceIds=["game:info"])],
+                  recommendations=[], boardAnnotations=[], uncertainties=[])
+    assert codes(packet, answer) == problems

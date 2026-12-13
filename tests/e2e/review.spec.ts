@@ -292,6 +292,36 @@ test('the whole path works with the keyboard alone', async ({ page }) => {
   await expect(menu).toBeFocused();
 });
 
+test('the AI guide explains a reviewed move, replays its line, keeps its answer and leads to practice', async ({ page }) => {
+  await enter(page);
+  await openGame(page, 'Duke_and_Count');
+  await analyze(page);
+  await finished(page);
+  await page.getByRole('tab', { name: 'Các nước' }).click();
+  await page.locator('.moves tbody tr', { hasText: 'Nxb5' }).first().click();
+  const at = ply(page);
+  await page.getByRole('tab', { name: 'Trợ lý AI' }).click();
+  await expect(page.getByText(/Chế độ mẫu cố định, không phải AI/)).toBeVisible();
+  await page.getByRole('button', { name: 'Giải thích nước tốt nhất' }).click();
+  const answer = page.getByRole('article', { name: 'Nước tốt nhất' });
+  await expect(answer).toBeVisible({ timeout: 30_000 });
+  await expect(answer.locator('.badge')).toContainText('Mẫu cố định');
+  await expect(answer).toContainText('không phải AI');
+  await answer.getByRole('button', { name: 'Xem biến trên bàn cờ' }).click();
+  expect(ply(page)).toBe(at - 1);
+  await shot(page, '7-guide');
+
+  await page.goto(page.url().replace(/ply=\d+/, `ply=${at}`));
+  await page.getByRole('tab', { name: 'Trợ lý AI' }).click();
+  await expect(page.getByRole('article', { name: 'Nước tốt nhất' })).toBeVisible();  // kept after a reload
+  await page.getByRole('link', { name: 'Kế hoạch và bài luyện tập' }).click();
+  await expect(page.getByRole('region', { name: 'Kế hoạch 7 ngày' })).toContainText('Cần ít nhất 5 ván đã phân tích');
+  await page.getByRole('button', { name: 'Tạo bài từ các ván đã phân tích' }).click();
+  await expect(page.getByText(/Thêm \d+ bài\./)).toBeVisible();
+  await shot(page, '8-practice');
+  expect(await overflow(page)).toBeLessThanOrEqual(0);
+});
+
 test.describe('refused input', () => {
   test.use({ allowed: [/status of (404|422|400)/] });
   test('is explained, and a correct game still opens', async ({ page }) => {

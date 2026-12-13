@@ -278,14 +278,15 @@ class Coach:
                 user = dict(task=TASKS[row.kind], level=LEVEL[row.level], language="Vietnamese" if row.language == "vi" else "English",
                             question=row.question or None, records=packet.view())
                 messages = [dict(role="user", content=_json(user))]
+                schema = validate.schema_for(packet)
                 try:
-                    raw = self.provider.complete(SYSTEM, messages, validate.SCHEMA, self.budget, flag.is_set)
+                    raw = self.provider.complete(SYSTEM, messages, schema, self.budget, flag.is_set)
                     draft, problems = validate.check(raw, packet)
                     validation = "valid"
                     if problems:
                         messages += [dict(role="assistant", content=raw[:6000]),
                                      dict(role="user", content="Your answer failed these checks: " + _json(problems[:8]) + ". Return the corrected JSON, using only the records.")]
-                        raw = self.provider.complete(SYSTEM, messages, validate.SCHEMA, self.budget, flag.is_set)
+                        raw = self.provider.complete(SYSTEM, messages, schema, self.budget, flag.is_set)
                         draft, again = validate.check(raw, packet)
                         validation = "repaired"
                         if again:

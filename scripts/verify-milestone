@@ -2,8 +2,8 @@
 # Every check of one milestone, on this Mac. Needs the internet, Stockfish and the test browser.
 . "$(dirname "$0")/common.sh"
 case "${1:-}" in
-  1|2|3) ;;  # each milestone includes every check of the ones before
-  *) echo 'Only milestones 1 to 3 have product checks. ./lab verify 0 checks the coordinator.' >&2; exit 2 ;;
+  1|2|3|4) ;;  # each milestone includes every check of the ones before
+  *) echo 'Only milestones 1 to 4 have product checks. ./lab verify 0 checks the coordinator.' >&2; exit 2 ;;
 esac
 # The checks run with another home folder. The browser stays where Playwright installed it.
 real=$("$PY" -c 'import os, pwd; print(pwd.getpwuid(os.getuid()).pw_dir)')
@@ -30,5 +30,9 @@ if [ "$1" -ge 3 ]; then
   "$PY" tests/live/tools.py
   say 'Optional engines, models and tables found on this Mac (missing ones are reported, not faked)'
   sh scripts/doctor | sed -n '/^Optional/,/^$/p'
+fi
+if [ "$1" -ge 4 ]; then
+  say 'The AI guide with the real local model, in Vietnamese and English, and practice on real games'
+  "$PY" tests/live/coach.py
 fi
 say "Milestone $1: every check passed"

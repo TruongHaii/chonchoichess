@@ -51,7 +51,8 @@ def _move(packet, key: str, lang: str, claims: list, recs: list, marks: list, le
     vi = lang == "vi"
     summary = (f"{label}{san} của {who} là {kind}." if vi else f"{who}'s {label}{san} is {kind}.") if kind else (f"{who} đi {label}{san}." if vi else f"{who} played {label}{san}.")
     if f.get("winChanceBefore") is not None and f.get("winChanceAfter") is not None:
-        claims.append(dict(text=(f"Cơ hội thắng của {who} từ {_pct(f['winChanceBefore'])} còn {_pct(f['winChanceAfter'])} sau {san}." if vi else
+        way = "lên" if f["winChanceAfter"] > f["winChanceBefore"] else "xuống" if f["winChanceAfter"] < f["winChanceBefore"] else "vẫn là"
+        claims.append(dict(text=(f"Cơ hội thắng của {who} từ {_pct(f['winChanceBefore'])} {way} {_pct(f['winChanceAfter'])} sau {san}." if vi else
                                  f"{who}'s winning chance went from {_pct(f['winChanceBefore'])} to {_pct(f['winChanceAfter'])} after {san}."), evidenceIds=[f"{key}:played"]))
     if best and not best.get("samePlayed") and best.get("san"):
         line = f"pv:{key}:best"
@@ -92,6 +93,10 @@ def answer(packet, kind: str, question: str = "") -> dict:
                     claims.append(dict(text=(f"Phương án khác: {f['san']} ({f.get('eval')})." if vi else f"Another option: {f['san']} ({f.get('eval')})."), evidenceIds=[k]))
             if best.get("samePlayed"):
                 summary += " Nước đã đi cũng là nước tốt nhất." if vi else " The move played was also the best one."
+                line = f"pv:{key}:best"
+                if line in packet.lines and not recs:  # the best line can be replayed also when it was played
+                    why = (f"Biến Stockfish đã kiểm tra: {' '.join(packet.lines[line]['san'][:4])}." if vi else f"The line Stockfish checked: {' '.join(packet.lines[line]['san'][:4])}.")
+                    recs.append(dict(san=packet.lines[line]["san"][0], pvId=line, why=why))
         tries = [k for k in packet.facts if k.startswith(f"{key}:try")]
         for k in tries:
             f = packet.facts[k]

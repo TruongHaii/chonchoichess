@@ -6,6 +6,7 @@ prompt and sampled by people (docs/analysis/coach.md).
 """
 from __future__ import annotations
 
+import copy
 import json
 import re
 from typing import Any, Literal
@@ -45,7 +46,7 @@ class Recommendation(Strict):
 
 
 class Annotation(Strict):
-    from_: str = Field(alias="from", pattern=f"^{SQUARE}$")
+    from_: str | None = Field(default=None, alias="from", pattern=f"^{SQUARE}$")  # empty: drawn from the record
     to: str | None = Field(default=None, pattern=f"^{SQUARE}$")
     evidenceId: str = Field(max_length=60)
 
@@ -70,6 +71,26 @@ SCHEMA: dict = {  # given to the model as its output format; the same shape as D
         "boardAnnotations": {"type": "array", "maxItems": 6, "items": {"type": "object", "additionalProperties": False, "required": ["from", "to", "evidenceId"],
                              "properties": {"from": {"type": "string"}, "to": {"type": "string"}, "evidenceId": {"type": "string"}}}},
         "uncertainties": {"type": "array", "maxItems": 5, "items": {"type": "string"}}}}
+
+
+def schema_for(packet) -> dict:
+    """The output format of one question: SCHEMA with this packet's evidence ids and verified lines as the only choices,
+    and board arrows named by their record only. The model then cannot write an id of another game or guess a square;
+    every answer is still checked by check()."""
+    out = copy.deepcopy(SCHEMA)
+    props = out["properties"]
+    facts = sorted(packet.facts)
+    props["claims"]["items"]["properties"]["evidenceIds"]["items"]["enum"] = facts
+    recs = props["recommendations"]
+    if packet.lines:
+        recs["items"]["properties"]["pvId"]["enum"] = sorted(packet.lines)
+    else:
+        recs["maxItems"] = 0
+    # The model names the record of a move; the server draws that move's squares, so no square is ever guessed.
+    moving = sorted(k for k, v in packet.facts.items() if isinstance(v, dict) and v.get("uci")) + sorted(packet.lines)
+    props["boardAnnotations"] = {"type": "array", "maxItems": 6 if moving else 0, "items": {
+        "type": "object", "additionalProperties": False, "required": ["evidenceId"], "properties": {"evidenceId": {"type": "string", "enum": moving or ["-"]}}}}
+    return out
 
 
 def _bare(san: str) -> str:
@@ -170,6 +191,13 @@ def check(raw: str | dict, packet) -> tuple[Draft | None, list[dict]]:
         if packet.fen and line["fen"] != packet.fen:
             add("WRONG_POSITION", r.pvId)
     for a in draft.boardAnnotations:
+        if a.from_ is None:  # named only by its record: draw the move of that record
+            fact = facts.get(a.evidenceId) or {}
+            move = fact.get("uci") or ((lines.get(a.evidenceId) or lines.get(fact.get("pvId", "")) or {}).get("uci") or [""])[0]
+            if len(move) < 4:
+                add("ANNOTATION", f"{a.evidenceId} holds no move")
+                continue
+            a.from_, a.to = move[:2], move[2:4]
         if a.to is None:
             continue
         uci = a.from_ + a.to
@@ -189,11 +217,12 @@ def check(raw: str | dict, packet) -> tuple[Draft | None, list[dict]]:
             if not _matches(n, everywhere):
                 add("NUMBER_MISMATCH", f"{n} in: {text[:80]}")
     # Mate only when a record holds one.
-    mate_known = any(f.get("mate") for f in facts.values()) or any("#" in s for s in packet.sans)
+    ended = lambda f: "checkmate" in str(f.get("termination", "")).lower()  # the game itself ended in mate
+    mate_known = any(isinstance(f, dict) and (f.get("mate") or ended(f)) for f in facts.values()) or any("#" in s for s in packet.sans)
     for claim in draft.claims:
         if MATE.search(claim.text):
             cited = [facts.get(ref, {}) for ref in claim.evidenceIds]
-            if not any(f.get("mate") or "#" in str(f.get("san", "")) or "#" in str(f.get("opponentBestReply", "")) for f in cited) and \
+            if not any(f.get("mate") or ended(f) or "#" in str(f.get("san", "")) or "#" in str(f.get("opponentBestReply", "")) for f in cited) and \
                     not any("#" in s for ref in claim.evidenceIds for s in (lines.get(ref) or {}).get("san", [])):
                 add("UNSUPPORTED_MATE", claim.text[:80])
     for text in [draft.summary, *(r.why for r in draft.recommendations)]:

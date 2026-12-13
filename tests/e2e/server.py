@@ -37,5 +37,6 @@ def chesscom(request: httpx.Request) -> httpx.Response:
 
 
 with tempfile.TemporaryDirectory() as temp:
-    config = dataclasses.replace(settings(), database=Path(temp) / "lab.sqlite", port=int(sys.argv[1]), web_dist=ROOT / "apps/web/dist")
+    # The guide answers from its templates here, so the tests repeat; tests/live/coach.py uses the real local model.
+    config = dataclasses.replace(settings(), database=Path(temp) / "lab.sqlite", port=int(sys.argv[1]), web_dist=ROOT / "apps/web/dist", coach_model=None)
     uvicorn.run(create(config, transport=httpx.MockTransport(chesscom)), host="127.0.0.1", port=config.port, access_log=False, log_level="warning", timeout_graceful_shutdown=3)

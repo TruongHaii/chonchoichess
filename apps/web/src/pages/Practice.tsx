@@ -105,7 +105,7 @@ function Drill({ name }: { name: string }) {
       <h2>{t('practice.positions')}</h2>
       <p className="muted">{t('practice.counts', { open: open.length, all: items.length, solved: items.filter((i) => i.state === 'solved').length })}</p>
       <button type="button" className="button" disabled={build.isPending} onClick={() => build.mutate()}>{t('practice.build')}</button>
-      {build.data && <span className="muted small-text"> {t('practice.added', { n: build.data.added })}</span>}
+      {build.data && <p className="muted small-text">{t('practice.added', { n: build.data.added })}{items.length === 0 ? ` ${t('practice.none')}` : ''}</p>}
       {list.error && <Failure error={list.error} />}
       {build.error && <Failure error={build.error} />}
       {items.length > 0 && (

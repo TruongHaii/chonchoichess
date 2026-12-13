@@ -273,3 +273,4 @@ table.compact tr.changed th, table.compact tr.changed td { font-weight: 600; }
 .verdict.correct { color: #2f9e44; } .verdict.wrong { color: #c92a2a; }
 .weaknesses, .week, .hints { padding-left: 20px; display: grid; gap: 4px; }
 .notice { border-left: 3px solid #e67700; padding-left: 8px; }
+.practice-page .dash-card > .button, .coach-actions .button { justify-self: start; width: auto; }
