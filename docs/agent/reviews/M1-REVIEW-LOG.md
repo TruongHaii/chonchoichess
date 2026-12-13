@@ -81,3 +81,15 @@ Checks passed. Claude: PASS without findings. Codex: FAIL with five points. All 
 | Many health requests at once could start several engines | One start at a time, and a failure is kept for a minute |
 | The benchmark could read the memory of a process that took the number of a finished engine | Only engines that still hold their lock after the reading count |
 
+## Round 6, `2c155f4`
+
+Checks passed. Claude: PASS. Codex: FAIL with five points:
+
+| Point | Decision |
+|---|---|
+| A PGN escape line starting with `%` ended the header scan, so a second Result tag went unseen | Fixed with a test. Escape lines belong to the header |
+| A move word that python-chess reads only in part, such as `e4z`, passed when the word count fit | Fixed with a test. Every word has to be a whole move. All 314 games in the owner's data still pass |
+| A game deleted while its review was asked for gave a 500 | Fixed with a test. It is reported as `GAME_NOT_FOUND` |
+| The sandbox test listed the shared `/private/tmp` | Fixed on `m0/hardening`. It lists only a folder of the test |
+| The benchmark may read the memory size of a process that took a finished engine's number | **Kept.** `ps -o rss` gives one number and nothing else about that process, and the reading is dropped when the lock shows the engine had ended. The owner runs the benchmark by hand, it is not part of the gate |
+

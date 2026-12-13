@@ -117,10 +117,10 @@ def mainline(text: str) -> str:
 
 
 def header_results(text: str) -> list[str]:
-    """Every Result tag of the header, which ends at the first line that is no tag."""
+    """Every Result tag of the header, which ends at the first line that is neither a tag nor a % escape line."""
     found = []
     for line in text.split("\n"):
-        if not re.fullmatch(r"\s*(\[.*\])?\s*", line):
+        if not re.fullmatch(r"\s*(\[.*\])?\s*|%.*", line):
             break
         if tag := re.fullmatch(r'\s*\[Result\s+"([^"]*)"\]\s*', line):
             found.append(tag[1].strip())
@@ -132,12 +132,18 @@ def results(text: str) -> list[str]:
     return [word for word in mainline(text).split() if word in (*RESULTS, "*")]
 
 
+SAN = re.compile(r"([KQRBN][a-h]?[1-8]?x?[a-h][1-8]|([a-h]x)?[a-h][1-8](=?[QRBN])?|[O0]-[O0](-[O0])?)[+#]?")
+
+
 def unread(text: str, plies: int) -> str:
     """The parser skips words it does not know. A game with such words may have lost moves, so it is refused."""
     body = mainline(text)
     words = re.sub(r"\$\d+|\d+\.+|\b(1-0|0-1|1/2-1/2)(?=\s|$)|\*|e\.p\.|[!?]+", " ", body).split()
     words = [w for w in words if w not in ("+", "#", "+-", "-+", "=", "+/-", "-/+", "…", "..", "...", ".")]
-    return "" if len(words) == plies else next((w for w in words if not re.fullmatch(r"[KQRBNPa-h0-9xO=+#-]{2,10}", w)), words[-1] if words else "?")
+    strange = next((w for w in words if not SAN.fullmatch(w)), None)
+    if strange or len(words) != plies:  # a known word count can still hide a move the parser read only in part
+        return strange or (words[-1] if words else "?")
+    return ""
 
 
 def termination(board: chess.Board, result: str, note: str) -> str:
