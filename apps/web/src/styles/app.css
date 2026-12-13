@@ -205,3 +205,21 @@ table { border-collapse: collapse; width: 100%; } .scores { table-layout: fixed;
 .good { color: var(--best); font-weight: 600; } .error-text { color: var(--blunder); }
 .compare { width: 100%; border-collapse: collapse; font-size: .82rem; } .compare th, .compare td { border-bottom: 1px solid var(--line); padding: 4px; text-align: left; }
 .compare caption { text-align: left; font-weight: 700; padding: 4px 0; }
+
+/* Player overview */
+.dashboard { min-height: 100dvh; display: grid; grid-template-rows: auto 1fr; grid-template-areas: "top" "main"; }
+.dashboard .dash-main { grid-area: main; } .dashboard .top { position: sticky; top: 0; z-index: 5; }
+.dash-main { max-width: 1180px; width: 100%; margin: 0 auto; padding: 16px; display: grid; gap: 12px; align-content: start; }
+.dash-main h1 { margin: 0; font-size: 1.4rem; }
+.dash-filters { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
+.dash-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr)); gap: 12px; }
+.dashboard .top { flex-wrap: wrap; } .dashboard .who { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dash-card { border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); padding: 12px 14px; display: grid; gap: 8px; align-content: start; }
+.dash-card.wide { grid-column: 1 / -1; }
+.dash-card h2 { margin: 0; font-size: 1rem; }
+.stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(150px, 100%), 1fr)); gap: 8px 14px; margin: 0; }
+.stat { display: grid; } .stat dt { font-size: .76rem; color: var(--soft); } .stat dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; } .stat dd.muted { font-weight: 400; }
+.chart { margin: 0; } .chart svg { width: 100%; height: auto; display: block; }
+.chart .grid { stroke: var(--line); stroke-width: 1; } .chart .axis { fill: var(--soft); font-size: 9px; }
+.chart .series { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; }
+.chart .dot { fill: var(--accent); stroke: var(--surface); stroke-width: 2; } .chart .dot.loss { fill: var(--surface); stroke: var(--accent); }

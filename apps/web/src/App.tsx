@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useParams } from 'react-router';
 import { ApiError } from './api/client';
 import { SettingsProvider } from './i18n';
+import { Dashboard } from './pages/Dashboard';
 import { Entry } from './pages/Entry';
 import { Workspace } from './pages/Workspace';
 
@@ -24,6 +25,7 @@ export function Screens() {
     <Routes>
       <Route path="/" element={<Entry />} />
       <Route path="/players/:username" element={<Player />} />
+      <Route path="/players/:username/dashboard" element={<Dashboard />} />
       <Route path="/study" element={<Workspace key="study" username={null} />} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
