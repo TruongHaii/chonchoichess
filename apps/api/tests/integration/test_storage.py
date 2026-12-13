@@ -115,6 +115,22 @@ def test_bookmarks_notes_and_automatic_moves(client, reviewed, imported):
     assert client.delete(f"/api/v1/saved-moves/{first.json()['id']}").status_code == 404
 
 
+def test_a_bookmark_made_during_the_review_keeps_the_review_complete(client, imported, scripted):
+    """The review saves Great and Brilliant moves itself. A bookmark of the same move with the same run comes first."""
+    import threading
+    scripted.hold = threading.Event()
+    game = imported()
+    begun = client.post(f"/api/v1/games/{game}/analyses", json={}).json()
+    mine = client.post("/api/v1/saved-moves", json=dict(gameId=game, ply=7, runId=begun["id"], note="mine"))
+    assert mine.status_code == 201
+    scripted.hold.set()
+    client.app.state.jobs.wait(begun["id"])
+    run = client.get(f"/api/v1/analyses/{begun['id']}").json()
+    assert run["status"] == "completed" and run["moves"][6]["classification"] == "great"
+    items = client.get(f"/api/v1/saved-moves?gameId={game}").json()["items"]
+    assert [(i["ply"], i["kind"], i["note"]) for i in items] == [(7, "manual", "mine")]  # kept as written, not duplicated
+
+
 def test_export_and_deletion(client, provider, reviewed):
     provider.add("2026-01", provider_game(1), provider_game(2, golden.CASTLING, "Beta", "Alpha", ("agreed", "agreed")))
     client.post("/api/v1/players/import", json=dict(username="alpha"))

@@ -59,7 +59,8 @@ with tempfile.TemporaryDirectory() as temp:
     ok(bool(long), f"{PLAYER} has a game with at least 20 half-moves")
     detail = min(long, key=lambda d: len(d["moves"]))
     game, plies = detail["game"]["id"], len(detail["moves"])
-    ok(True, f"{len(page['items'])} completed games listed, one with {plies} half-moves opened")
+    ok(game in {g["id"] for g in page["items"]} and detail["game"].get("plyCount") == plies,
+       f"{len(page['items'])} completed games listed, one with {plies} half-moves opened")
 
     begin = time.time()
     first, run = app.review(game, "quick")

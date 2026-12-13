@@ -276,7 +276,8 @@ def import_pgn(factory, text: str) -> tuple[str, bool]:
     head = parsed.headers
     identity = json.dumps([parsed.initial_fen, [m.uci() for m in parsed.moves], parsed.result, *(head.get(k, "") for k in ("White", "Black", "Date", "Round"))])
     key = "pgn:" + hashlib.sha256(identity.encode()).hexdigest()
-    rating = lambda name: int(head[name]) if head.get(name, "").isdigit() and 0 < int(head[name]) < 4000 else None
+    # Only ASCII digits: isdigit() alone also accepts characters such as "²" that int() refuses.
+    rating = lambda name: int(v) if (v := head.get(name, "")).isascii() and v.isdigit() and 0 < int(v) < 4000 else None
     shown = lambda name: head.get(name, "") if head.get(name, "?") not in ("", "?") else "?"
     with factory.begin() as db:
         known = db.scalar(select(Game.id).where(Game.source_game_key == key))
