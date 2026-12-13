@@ -112,8 +112,19 @@ def main():
             print('Installed', LABEL, 'and confirmed one service tick')
             return
         time.sleep(.5)
+    if not mine(path, run):  # the owner removed this job and installed another one meanwhile
+        sys.exit('The service did not answer, and another installation replaced it. Nothing was removed')
     uninstall(path, domain)
     sys.exit(f'The service did not run, so it was removed. See {state() / "service.log"}')
+
+
+def mine(path, run):
+    """Whether the installed file is still the one this run wrote."""
+    try:
+        with path.open('rb') as file:
+            return plistlib.load(file).get('EnvironmentVariables', {}).get('LAB_SERVICE_RUN') == run
+    except (OSError, plistlib.InvalidFileException, AttributeError):
+        return False
 
 
 if __name__ == '__main__':
