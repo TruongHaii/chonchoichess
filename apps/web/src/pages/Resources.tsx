@@ -56,6 +56,13 @@ export function Resources() {
               <dl>{data.optional.map((o) => <div key={o.name}><dt>{label(o.name)}</dt><dd>{t(o.installed ? 'res.installed' : 'res.notInstalled')} <code className="muted small-text">{o.env}</code></dd></div>)}</dl>
               <p className="muted small-text">docs/analysis/optional-engines.md</p>
             </section>
+            {data.coach && (
+              <section className="dash-card" aria-label={t('res.coach')}>
+                <h2>{t('res.coach')}</h2>
+                <p>{data.coach.mode === 'model' ? t('coach.model', { model: String(data.coach.model) }) : t('coach.template', { reason: t(`coach.reason.${String(data.coach.reason)}` as Key) || String(data.coach.reason) })}</p>
+                <p className="muted small-text"><code>CHESS_LAB_COACH_MODEL</code> · <code>CHESS_LAB_COACH_URL</code> · docs/analysis/coach.md</p>
+              </section>
+            )}
           </>
         )}
       </main>

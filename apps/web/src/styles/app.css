@@ -241,3 +241,35 @@ table.compact { width: 100%; border-collapse: collapse; font-size: .9em; } table
 table.compact tr.changed th, table.compact tr.changed td { font-weight: 600; }
 .counter-box { margin-top: 4px; }
 @media (max-width: 400px) { .top { gap: 2px; padding-inline: 6px; } .top .button { padding-inline: 8px; } .top .dash-link { padding-inline: 0; } }
+/* Milestone 4: AI guide and practice */
+.coach { display: grid; gap: 10px; }
+.coach-mode { font-size: .85em; padding: 6px 8px; border-radius: var(--radius); border: 1px solid var(--line); margin: 0; }
+.coach-mode.template { background: color-mix(in srgb, var(--surface) 80%, #f0ad4e 20%); }
+.coach-controls { display: grid; gap: 8px; }
+.coach-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.coach-ask { display: grid; grid-template-columns: 1fr auto; gap: 6px; align-items: end; }
+.coach-ask textarea { width: 100%; resize: vertical; font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: inherit; }
+.coach-busy { display: flex; align-items: center; gap: 8px; font-size: .9em; }
+.spinner { width: 14px; height: 14px; border: 2px solid var(--line); border-top-color: currentColor; border-radius: 50%; animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spinner { animation: none; } }
+.coach-answer { border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px; display: grid; gap: 6px; background: var(--surface); }
+.coach-answer.stale { opacity: .85; }
+.coach-answer header { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; }
+.coach-answer p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.coach-q { font-style: italic; }
+.coach-claims, .coach-unsure { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
+.coach-rec { display: grid; gap: 4px; border-left: 3px solid var(--line); padding-left: 8px; }
+.badge { font-size: .75em; border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; }
+.badge.valid, .badge.repaired { border-color: #2f9e44; }
+.badge.fallback { border-color: #e67700; }
+.chip { font-size: .8em; border: 1px solid var(--line); border-radius: 999px; padding: 0 6px; background: none; color: inherit; cursor: pointer; }
+.chip.quiet { cursor: default; opacity: .7; }
+.coach-older summary { cursor: pointer; font-size: .9em; }
+.coach-older .coach-answer { margin-top: 8px; }
+.practice-page .dash-card { margin-bottom: 14px; }
+.practice-board { --size: min(100%, 420px); max-width: 420px; }
+.exercise { display: grid; gap: 8px; margin-top: 10px; }
+.verdict.correct { color: #2f9e44; } .verdict.wrong { color: #c92a2a; }
+.weaknesses, .week, .hints { padding-left: 20px; display: grid; gap: 4px; }
+.notice { border-left: 3px solid #e67700; padding-left: 8px; }

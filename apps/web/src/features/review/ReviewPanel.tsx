@@ -9,8 +9,9 @@ import { MoveTable } from './MoveTable';
 import { Overview } from './Overview';
 import { Saved } from './Saved';
 import { ToolsTab } from '@/features/tools/ToolsTab';
+import { CoachTab } from '@/features/coach/CoachTab';
 
-const TABS = ['overview', 'moves', 'tools', 'saved'] as const;
+const TABS = ['overview', 'moves', 'tools', 'coach', 'saved'] as const;
 
 interface Props {
   detail: GameDetail;
@@ -59,6 +60,7 @@ export function ReviewPanel({ detail, review, ply, onPly, onLine }: Props) {
         {tab === 'overview' && (run ? <Overview run={run} detail={detail} ply={ply} onPly={onPly} onCategory={choose} /> : <p className="muted">{t('analysis.empty')}</p>)}
         {tab === 'moves' && <MoveTable moves={detail.moves} run={run} ply={ply} total={total} onPly={onPly} filter={filter} onFilter={setFilter} />}
         {tab === 'tools' && <ToolsTab detail={detail} ply={ply} onPly={onPly} onLine={onLine} />}
+        {tab === 'coach' && <CoachTab detail={detail} runId={run?.status === 'completed' && !run.summary?.provisional ? run.id : null} ply={ply} onPly={onPly} onLine={onLine} />}
         {tab === 'saved' && <Saved gameId={detail.game.id} onPly={onPly} />}
       </div>
     </div>

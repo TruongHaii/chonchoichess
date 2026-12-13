@@ -14,7 +14,7 @@ CLASS = {
 }
 SIDE = {"vi": {"white": "Trắng", "black": "Đen"}, "en": {"white": "White", "black": "Black"}}
 MOTIF = {
-    "vi": {"checkmate": "chiếu hết", "fork": "đòn chĩa đôi", "double-attack": "tấn công kép", "pin": "đòn ghim", "skewer": "đòn xiên", "discovered-attack": "tấn công mở",
+    "vi": {"checkmate": "chiếu hết", "fork": "đòn đôi", "double-attack": "tấn công kép", "pin": "đòn ghim", "skewer": "đòn xiên", "discovered-attack": "tấn công mở",
            "hanging-piece": "ăn quân không được bảo vệ", "back-rank": "đòn hàng cuối", "sacrifice": "thí quân"},
     "en": {"checkmate": "checkmate", "fork": "a fork", "double-attack": "a double attack", "pin": "a pin", "skewer": "a skewer", "discovered-attack": "a discovered attack",
            "hanging-piece": "taking an undefended piece", "back-rank": "a back-rank threat", "sacrifice": "a sacrifice"},
