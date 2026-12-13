@@ -264,10 +264,11 @@ def summarize(rows: list[dict], plies: int, opening: dict, phases: dict) -> dict
         mine = [r for r in rows if r["side"] == name]
         score = lambda chosen: scoring.aggregate([r["accuracy"] for r in chosen], [weight[r["ply"] - 1] for r in chosen])
         losses = [r["lossCp"] for r in mine]
-        return dict(moves=len(mine), accuracy=score(mine), acpl=scoring.mean(losses), acplMoves=sum(v is not None for v in losses),
-                    counts={c: sum(r["classification"] == c for r in mine) for c in classification.CATEGORIES},
-                    pending=sum(r["classification"] is None for r in mine), forced=sum("forced" in r["flags"] for r in mine),
-                    phases={p: score([r for r in mine if r["phase"] == p]) for p in phase.PHASES}, performance=estimate(dict(side=name)))
+        found = dict(moves=len(mine), accuracy=score(mine), acpl=scoring.mean(losses), acplMoves=sum(v is not None for v in losses),
+                     counts={c: sum(r["classification"] == c for r in mine) for c in classification.CATEGORIES},
+                     pending=sum(r["classification"] is None for r in mine), forced=sum("forced" in r["flags"] for r in mine),
+                     phases={p: score([r for r in mine if r["phase"] == p]) for p in phase.PHASES})
+        return dict(found, performance=estimate(found))
     scored = sum(r["accuracy"] is not None for r in rows)
     graded = sum(r["classification"] is not None for r in rows)
     return dict(provisional=min(scored, graded) < plies, coverage=dict(analyzed=len(rows), scored=scored, total=plies), white=side("white"), black=side("black"),

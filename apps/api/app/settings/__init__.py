@@ -56,6 +56,8 @@ class Settings:
     chesscom: str = field(default_factory=lambda: os.environ.get("CHESS_LAB_CHESSCOM_URL", "https://api.chess.com"))
     lichess: str = field(default_factory=lambda: os.environ.get("CHESS_LAB_LICHESS_URL", "https://lichess.org"))
     web_dist: Path = field(default_factory=lambda: Path(os.environ.get("CHESS_LAB_WEB_DIST", ROOT / "apps/web/dist")))
+    # A validated model card from app.analysis.calibration, see docs/analysis/calibration.md
+    calibration: Path | None = field(default_factory=lambda: _path("CHESS_LAB_CALIBRATION"))
     # Optional engines and tables, see docs/analysis/optional-engines.md
     lc0: str | None = field(default_factory=find_lc0)
     lc0_weights: Path | None = field(default_factory=lambda: _path("CHESS_LAB_LC0_WEIGHTS"))
