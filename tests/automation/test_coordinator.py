@@ -853,6 +853,17 @@ class GateTest(Project):
             self.assertIn(f'{name} is at its limit', self.lab('review', '0', '--by', name, ok=False).stderr)
         self.assertEqual(self.calls(), [])
 
+    def test_live_checks_that_answer_clear_the_strikes(self):
+        self.make(approve=False)
+        (self.root / 'lab').write_text('#!/bin/sh\n')  # the stub below would break the copied tests
+        (self.root / 'automation/live_smoke.py').write_text(
+            "import json, sys\nnames = 'live_codex_implements live_claude_implements live_codex_reviews live_claude_reviews'.split()\n"
+            "open(sys.argv[1], 'w').write(json.dumps(dict.fromkeys(names, dict(result='pass'))))\n")
+        self.commit('stub')
+        self.sql('UPDATE providers SET strikes=2')
+        self.lab('verify', '0')
+        self.assertEqual(self.sql('SELECT name, strikes FROM providers ORDER BY name'), [('claude', 0), ('codex', 0)])
+
     def test_restored_evidence_does_not_undo_a_failed_review(self):
         self.make(approve=False, behave="reply = fail('defect')")
         self.evidence(0)

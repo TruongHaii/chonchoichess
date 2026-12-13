@@ -399,6 +399,8 @@ def collect(db, n, state, head, registry):
         with db:
             for provider in waits.keys() - set(away):
                 provider_limited(db, Quota(provider, waits[provider]))
+            if not code:  # a provider that answered its live checks ends its series of limits
+                answered(db, *{name.split('_')[1] for name, row in found.items() if row.get('result') == 'pass'})
         # A crashed or incomplete run fails every check it did not report.
         # Output is not kept. Provider diagnostics can quote prompts and do not belong in Git.
         missing = dict(result='fail')
