@@ -350,9 +350,9 @@ test('the analysis tools answer on a real review, replay a line and the overview
   await openGame(page, 'Duke_and_Count');
   // An earlier test may have reviewed this game already; the tools reuse that review.
   await page.getByLabel('Mức phân tích').selectOption('quick');
-  const done = page.getByRole('row', { name: /^Độ chính xác/ });
-  await expect(done.or(page.getByRole('button', { name: 'Phân tích ván đấu' }))).toBeVisible();
-  if (!(await done.isVisible())) await analyze(page);
+  // The start button shows for a moment while a stored review loads, so wait for the review before deciding.
+  const stored = await page.getByRole('row', { name: /^Độ chính xác/ }).waitFor({ timeout: 5_000 }).then(() => true, () => false);
+  if (!stored) await analyze(page);
   await finished(page);
   await page.getByRole('tab', { name: 'Công cụ' }).click();
   const moments = page.getByRole('article', { name: 'Thời điểm then chốt' });
