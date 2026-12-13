@@ -31,6 +31,6 @@ in `STATUS.md`.
 | LCZero and a network | Not installed | Stand-in tests pass; `test_real_lczero_searches_a_position` skipped by name |
 | Maia networks | Not installed | Stand-in tests pass; `test_real_maia_gives_a_policy` skipped by name |
 | Syzygy tables | Not installed | Stand-in tests pass; `test_real_tables_know_a_basic_win` skipped by name |
-| Performance model | None: 14 rated examples in the owner's data, 250 needed | `test_calibration.py` on synthetic examples only |
+| Performance model | None: 14 rated examples in the owner’s data, at least 250 needed | `test_calibration.py` on synthetic examples only |
 
 Stored reviews made before `pipeline_v4` have no WDL. Expected points says so (`NO_WDL`) until the game is reviewed again.
