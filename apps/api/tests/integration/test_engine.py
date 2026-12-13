@@ -429,3 +429,31 @@ def test_a_game_deleted_while_its_review_is_asked_for_is_reported(client, import
     with pytest.raises(AppError) as error:
         client.app.state.jobs.submit(row, "quick", False)
     assert error.value.code == "GAME_NOT_FOUND"
+
+
+def test_events_survive_requests_from_other_threads(client, scripted):
+    """The worker and the requests both write events. Without one lock, a loop over them breaks while the other adds one."""
+    jobs = client.app.state.jobs
+    run = type("Run", (), dict(id="r0", game_id="g0"))()
+    errors, stop = [], threading.Event()
+
+    def worker():
+        while not stop.is_set():
+            try:
+                jobs._emit(run, "progress", {})
+                jobs.events("r0", 0)
+            except RuntimeError as error:
+                errors.append(error)
+    threads = [threading.Thread(target=worker) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    for n in range(20000):
+        other = type("Run", (), dict(id=f"x{n % 60}", game_id="g"))()
+        try:
+            jobs._emit(other, "completed" if n % 2 else "queued", {})
+        except RuntimeError as error:
+            errors.append(error)
+    stop.set()
+    for thread in threads:
+        thread.join()
+    assert errors == []
