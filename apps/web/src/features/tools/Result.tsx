@@ -48,7 +48,8 @@ function Replay({ ply, moves, jump }: { ply: number; moves: string[]; jump: Jump
 interface Moment { ply: number; san: string; best: string | null; drop: number | null; mate: string | null; kind: string; plies: number[] }
 interface Tactic { ply: number; side: string; kind: string; san: string; motifs: { motif: string }[]; verified: boolean; gain: number; mate: boolean; proof: string[] }
 interface Candidate { rank: number | null; san: string; pvSan: string[]; gap: number | null; played: boolean }
-interface Compared { ply: number; played: string; stockfish: string | null; agree: boolean; lc0: { san: string | null; pv: string[]; cp: number | null } }
+interface Compared { ply: number; played: string; stockfish: string | null; agree: boolean; stockfishRank: number | null; lc0: { san: string | null; pv: string[]; cp: number | null } }
+interface Clock { average: number | null; pressureMoves: number; importantMoves: number; thinkImportant: number | null; thinkOther: number | null; shareImportant: number | null }
 interface Verdict { ply: number; san: string; result: string; played: string | null; practical: string; changed: boolean; best: string[]; dtz: number }
 interface Human { ply: number; san: string; played: number; best: string | null; bestProbability: number | null; difficulty: number | null; level: number; human: { san: string; probability: number }[] }
 
@@ -68,12 +69,23 @@ function Specific({ run, data, jump }: { run: ToolRun; data: Record<string, unkn
     case 'candidate-lines':
       if (!data.lines) return null;
       return <ol className="tool-list">{(data.lines as Candidate[]).map((c) => <li key={c.san}><strong>{c.san}</strong>{c.played && <span className="tag">{t('tools.played')}</span>} <span className="muted">{c.pvSan.slice(1, 6).join(' ')}</span> {c.gap !== null && <span className="muted">−{value(c.gap)}%</span>} <Replay ply={Number(data.ply)} moves={c.pvSan} jump={jump} /></li>)}</ol>;
-    case 'lczero':
-      return <ul className="tool-list">{(data.positions as Compared[]).map((p) => <li key={p.ply}>{ply(p.ply, p.played)} Stockfish <strong>{p.stockfish ?? '—'}</strong> · LCZero <strong>{p.lc0.san ?? '—'}</strong> <span className={p.agree ? 'good' : 'muted'}>{t(p.agree ? 'tools.agree' : 'tools.differ')}</span> <Replay ply={p.ply} moves={p.lc0.pv} jump={jump} /></li>)}</ul>;
+    case 'engine-comparison':
+      return <ul className="tool-list">{(data.positions as Compared[]).map((p) => <li key={p.ply}>{ply(p.ply, p.played)} Stockfish <strong>{p.stockfish ?? '—'}</strong> · LCZero <strong>{p.lc0.san ?? '—'}</strong> <span className={p.agree ? 'good' : 'muted'}>{t(p.agree ? 'tools.agree' : 'tools.differ')}</span> {!p.agree && <span className="muted">{p.stockfishRank ? t('tools.rank', { rank: p.stockfishRank }) : t('tools.outside')}</span>} <Replay ply={p.ply} moves={p.lc0.pv} jump={jump} /></li>)}</ul>;
     case 'tablebase':
       return <ul className="tool-list">{(data.positions as Verdict[]).map((v) => <li key={v.ply}>{ply(v.ply, v.san)} {t(`tb.${v.result}` as Key)} → {v.played ? t(`tb.${v.played}` as Key) : '—'} {v.changed && <span className="tag bad">{t('tools.changed')}</span>} {v.best.length > 0 && <span className="muted">{t('tools.best', { san: v.best.join(', ') })}</span>}</li>)}</ul>;
     case 'human-difficulty':
       return <ul className="tool-list">{(data.moves as Human[]).filter((m) => m.difficulty !== null && m.difficulty >= 0.8).slice(0, 12).map((m) => <li key={m.ply}>{ply(m.ply, m.san)} <span className="muted">{t('tools.humanBest', { san: m.best ?? '—', share: value(m.bestProbability, 'share'), level: m.level })}</span></li>)}</ul>;
+    case 'time-management': {
+      const sides = data.sides as Record<'white' | 'black', Clock>;
+      return (
+        <table className="compare">
+          <thead><tr><th scope="col" />{(['white', 'black'] as const).map((side) => <th key={side} scope="col">{t(`side.${side}`)}</th>)}</tr></thead>
+          <tbody>{(['average', 'thinkImportant', 'thinkOther', 'shareImportant', 'importantMoves', 'pressureMoves'] as const).map((key) => (
+            <tr key={key}><th scope="row">{t(`clock.${key}`)}</th>{(['white', 'black'] as const).map((side) => <td key={side}>{value(sides[side][key], key === 'shareImportant' ? 'share' : null)}{['average', 'thinkImportant', 'thinkOther'].includes(key) && sides[side][key] !== null ? ' s' : ''}</td>)}</tr>
+          ))}</tbody>
+        </table>
+      );
+    }
     case 'opening': {
       const exit = data.exitMove as { san: string } | null;
       return <p>{data.name ? <><strong>{String(data.eco ?? '')} {String(data.name)}</strong>. </> : `${t('tools.noName')}. `}{exit && Number(data.exitPly) > 0 ? <>{t('tools.leftBook')} {ply(Number(data.exitPly), exit.san)}</> : t('tools.inBook')}</p>;

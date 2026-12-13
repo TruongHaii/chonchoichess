@@ -139,6 +139,8 @@ class ToolRuns:
                 found["reviews"] = [r for (r,) in done]
                 ids = db.scalars(select(PlayerGame.game_id).where(PlayerGame.player_id == player.id).order_by(PlayerGame.game_id))
                 found["games"] = hashlib.sha256(",".join(ids).encode()).hexdigest()  # stored games count too, reviewed or not
+                found["tactics"] = list(db.scalars(select(ToolRun.id).where(ToolRun.tool_id == "tactics", ToolRun.status == "completed",
+                                                                            ToolRun.game_id.in_(select(PlayerGame.game_id).where(PlayerGame.player_id == player.id))).order_by(ToolRun.id)))
         if request.ply is not None and request.game_id:
             with self._factory() as db:
                 if not 1 <= request.ply <= games.game(db, request.game_id).ply_count:
@@ -210,6 +212,10 @@ class ToolRuns:
             found = db.execute(select(Game, PlayerGame, AnalysisRun).join(PlayerGame, PlayerGame.game_id == Game.id)
                                .join(AnalysisRun, AnalysisRun.game_id == Game.id).where(PlayerGame.player_id == row.player_id, AnalysisRun.status == "completed")
                                .order_by(Game.end_time_utc.desc(), AnalysisRun.finished_at.desc()))
+            tactics = {}
+            for stored in db.scalars(select(ToolRun).where(ToolRun.tool_id == "tactics", ToolRun.status == "completed",
+                                                           ToolRun.game_id.in_(select(PlayerGame.game_id).where(PlayerGame.player_id == row.player_id))).order_by(ToolRun.created_at)):
+                tactics[stored.review_id] = stored.result_json["data"]  # the latest run for each review
             seen, out = set(), []
             for game, link, run in found:
                 if game.id in seen or run.summary_json["provisional"]:
@@ -217,7 +223,7 @@ class ToolRuns:
                 seen.add(game.id)
                 out.append(dict(gameId=game.id, color=link.player_color, outcome=link.derived_outcome, endTime=game.end_time_utc, timeClass=game.time_class, plies=game.ply_count,
                                 timeControl=game.time_control, rated=game.rated, ratings=dict(white=game.white_rating, black=game.black_rating),
-                                reviewId=run.id, preset=run.preset, versions=run.versions_json, summary=run.summary_json))
+                                reviewId=run.id, preset=run.preset, versions=run.versions_json, summary=run.summary_json, tactics=tactics.get(run.id)))
             return tuple(out)
 
     def _execute(self, run_id: str) -> ToolRun:

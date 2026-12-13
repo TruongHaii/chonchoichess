@@ -87,10 +87,11 @@ def _practical(wdl: int, dtz: int, clock: int) -> str:
     return {2: "win", 1: "draw", 0: "draw", -1: "draw", -2: "loss"}[wdl]
 
 
-class Lczero:
-    metadata = ToolMetadata(id="lczero", version="1", priority="P1", scope=("move", "game"), cost="heavy", settings=dict(nodes=800, limit=20),
+class EngineComparison:
+    metadata = ToolMetadata(id="engine-comparison", version="1", priority="P1", scope=("move", "game"), cost="heavy", settings=dict(nodes=800, limit=20),
                             algorithm="LCZero with the configured network searches the same positions as the review, with a node budget. For a game: "
-                                      "the positions where the review saw the largest drop. Reports its move, evaluation and WDL beside Stockfish's.")
+                                      "the positions where the review saw the largest drop. Each engine keeps its own scale: moves, PVs and WDL are shown "
+                                      "side by side with the rank of LCZero's move among Stockfish's lines, never averaged, and neither is taken as the truth.")
 
     def __init__(self, engine=optional.Lc0):
         self._engine = engine
@@ -118,11 +119,15 @@ class Lczero:
                 context.check()
                 lc0 = engine.search(chess.Board(row["fenBefore"]), int(context.settings["nodes"]))
                 stockfish = row["best"]["uci"] if row.get("best") else None
+                rank = next((c["rank"] for c in row.get("candidates") or [] if c["uci"] == lc0["best"]), None)
                 found.append(dict(ply=row["ply"], side=row["side"], played=row["san"], stockfish=row["best"] and row["best"]["san"],
-                                  stockfishCp=row["positionBefore"].get("whiteCp"), lc0=lc0, agree=lc0["best"] == stockfish, playedIsLc0=lc0["best"] == row["uci"]))
+                                  stockfishPv=(row.get("best") or {}).get("pvSan", [])[:8], stockfishCp=row["positionBefore"].get("whiteCp"),
+                                  stockfishWdl=row["positionBefore"].get("wdl"), lc0=lc0, agree=lc0["best"] == stockfish, stockfishRank=rank,
+                                  playedIsLc0=lc0["best"] == row["uci"]))
         agreement = round(sum(f["agree"] for f in found) / len(found), 3) if found else None
         return ToolResult(status="completed", coverage=dict(positions=len(found), moves=len(rows)),
-                          metrics=(Metric(name="agreement", value=agreement, unit="share"), Metric(name="positions", value=len(found), unit="count")),
+                          metrics=(Metric(name="agreement", value=agreement, unit="share"), Metric(name="positions", value=len(found), unit="count"),
+                                   Metric(name="outsideLines", value=sum(f["stockfishRank"] is None for f in found), unit="count")),
                           data=dict(positions=found, engine=name, network=weights.name, sha256=optional.digest(weights), nodes=int(context.settings["nodes"])),
                           evidence=tuple(Evidence(ply=f["ply"], pv=tuple(f["lc0"]["pv"])) for f in found))
 
@@ -186,4 +191,4 @@ class HumanDifficulty:
                           data=dict(moves=found, sides=sides, networks=nets_used, supported=[low, high]))
 
 
-TOOLS = (Tablebase, Lczero, HumanDifficulty)
+TOOLS = (Tablebase, EngineComparison, HumanDifficulty)

@@ -10,7 +10,7 @@ import re
 from statistics import fmean, median
 
 from .base import Availability, Evidence, Metric, ToolMetadata, ToolResult
-from .metrics import SIDES
+from .metrics import SIDES, mover_chance
 
 ERRORS = ("inaccuracy", "mistake", "miss", "blunder")
 
@@ -27,11 +27,12 @@ def control(text: str | None) -> dict | None:
 
 
 class TimeManagement:
-    metadata = ToolMetadata(id="time-management", version="1", priority="P0", scope=("game",), needs_review=False, uses_review=True,
-                            settings=dict(pressureShare=0.1, pressureSeconds=10),
+    metadata = ToolMetadata(id="time-management", version="2", priority="P0", scope=("game",), needs_review=False, uses_review=True,
+                            settings=dict(pressureShare=0.1, pressureSeconds=10, important=10.0),
                             algorithm="Think time = own clock before the move + increment - clock after it, from the %clk comments, which include the "
                                       "increment. Time pressure: before the move, less than 10 % of the base time or 10 s, whichever is larger. Error rates "
-                                      "under pressure compare counts, a correlation and not a cause.")
+                                      "under pressure compare counts, a correlation and not a cause. Important position (needs a review): the engine's best "
+                                      "move is at least 10 points of winning chance better than its second line, so the choice mattered.")
 
     def availability(self, runtime: dict) -> Availability:
         return Availability(available=True)
@@ -62,7 +63,7 @@ class TimeManagement:
             review = rows.get(move["ply"])
             moves.append(dict(ply=move["ply"], side=move["side"], san=move["san"], think=round(think / 1000, 1), left=round(after / 1000, 1),
                               pressure=before < limit, error=review["classification"] in ERRORS if review and review["classification"] else None,
-                              drop=review["lossWinPct"] if review else None))
+                              drop=review["lossWinPct"] if review else None, important=_important(review, context.settings["important"])))
         sides = {}
         for side in SIDES:
             mine = [m for m in moves if m["side"] == side]
@@ -71,12 +72,46 @@ class TimeManagement:
             sides[side] = dict(moves=len(mine), used=round(sum(m["think"] for m in mine), 1), average=round(fmean([m["think"] for m in mine]), 1) if mine else None,
                                median=round(median([m["think"] for m in mine]), 1) if mine else None, pressureMoves=len(under),
                                errorRatePressure=rate(under), errorRateCalm=rate([m for m in mine if not m["pressure"]]),
+                               **_spent(mine),
                                longest=sorted(mine, key=lambda m: -m["think"])[:3])
         status = "completed" if not missing else "partial"
         warnings = ("CORRELATION_NOT_CAUSE",) + (() if context.review else ("NO_REVIEW_FOR_ERRORS",))
         return ToolResult(status=status, coverage=dict(moves=len(context.moves), withClock=len(moves)), warnings=warnings,
                           metrics=tuple(Metric(name=f"pressureMoves.{side}", value=sides[side]["pressureMoves"], unit="count") for side in SIDES),
                           data=dict(control=tc, pressureBelow=round(limit / 1000, 1), sides=sides, moves=moves))
+
+
+def _important(review: dict | None, gap: float) -> bool | None:
+    """The best line is clearly better than the second one, so this was a position to think about. None without two lines."""
+    lines = (review or {}).get("candidates") or []
+    if len(lines) < 2:
+        return None
+    first, second = (mover_chance(c["eval"], review["side"]) for c in lines[:2])
+    return None if first is None or second is None else first - second >= gap
+
+
+def _spent(mine: list[dict]) -> dict:
+    """Average think time on important positions and on the others, and the share of time spent on the important ones."""
+    known = [m for m in mine if m["important"] is not None]
+    key, rest = [m["think"] for m in known if m["important"]], [m["think"] for m in known if not m["important"]]
+    total = sum(m["think"] for m in known)
+    return dict(importantMoves=len(key), thinkImportant=round(fmean(key), 1) if key else None, thinkOther=round(fmean(rest), 1) if rest else None,
+                shareImportant=round(sum(key) / total, 3) if total and known else None)
+
+
+def _motifs(games: list[dict]) -> dict:
+    """Verified tactics the player played and missed, by motif, over the games that have a stored tactics result."""
+    played: dict[str, int] = {}
+    missed: dict[str, int] = {}
+    covered = [g for g in games if g.get("tactics")]
+    for g in covered:
+        for event in g["tactics"]["events"]:
+            if event["side"] != g["color"] or not event["verified"] or event["kind"] not in ("played", "missed"):
+                continue
+            target = played if event["kind"] == "played" else missed
+            for motif in {m["motif"] for m in event["motifs"]}:
+                target[motif] = target.get(motif, 0) + 1
+    return dict(games=len(covered), played=played, missed=missed)
 
 
 def _compatible(history: tuple[dict, ...]) -> tuple[list[dict], int, dict]:
@@ -104,9 +139,10 @@ def interval(values: list[float]) -> dict | None:
 
 class PerformanceTrends:
     metadata = ToolMetadata(id="performance-trends", version="1", priority="P0", scope=("player",), needs_review=False,
-                            settings=dict(timeClass="all", since=0, last=0),
+                            settings=dict(timeClass="all", since=0, last=0, ratingFrom=0, ratingTo=0),
                             algorithm="The player's own side of every completely reviewed game, one review per game, newest first. Only reviews with the same "
-                                      "scoring, accuracy and classifier versions are compared. Means come with a 95 % interval and the number of games.")
+                                      "scoring, accuracy and classifier versions are compared. Means come with a 95 % interval and the number of games. "
+                                      "Motif counts come from tactics results already stored for those reviews; games without one are counted apart.")
 
     def availability(self, runtime: dict) -> Availability:
         return Availability(available=True)
@@ -117,7 +153,9 @@ class PerformanceTrends:
 
     def run(self, request, context):
         s = context.settings
-        games = [g for g in context.history if (s["timeClass"] == "all" or g["timeClass"] == s["timeClass"]) and (g["endTime"] or 0) >= s["since"]]
+        mine = lambda g: (g.get("ratings") or {}).get(g["color"])
+        band = lambda g: (not s["ratingFrom"] or (mine(g) or 0) >= s["ratingFrom"]) and (not s["ratingTo"] or (mine(g) or 10_000) <= s["ratingTo"])
+        games = [g for g in context.history if (s["timeClass"] == "all" or g["timeClass"] == s["timeClass"]) and (g["endTime"] or 0) >= s["since"] and band(g)]
         if s["last"]:
             games = games[:int(s["last"])]
         games, excluded, versions = _compatible(tuple(games))
@@ -148,7 +186,8 @@ class PerformanceTrends:
                                     openings=sorted(({"family": name, "games": len(group), "score": score(group),
                                                       "accuracy": (interval([r["accuracy"] for r in group if r["accuracy"] is not None]) or {}).get("mean")}
                                                      for name, group in families.items()), key=lambda f: -f["games"]),
-                                    selection=dict(reviewed=reviewed_outcomes, all=population.get("outcomes"), stored=population.get("games"))),
+                                    selection=dict(reviewed=reviewed_outcomes, all=population.get("outcomes"), stored=population.get("games")),
+                                    motifs=_motifs(games)),
                           evidence=tuple(Evidence(run_id=g["reviewId"]) for g in games[:20]))
 
 

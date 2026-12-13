@@ -271,3 +271,16 @@ def test_the_review_tools_are_installed_and_say_when_wdl_is_missing(config, prov
         clock = run(client, "time-management", gameId=timed).json()
         assert clock["status"] == "partial" and clock["result"]["coverage"] == dict(moves=6, withClock=3)  # only three moves carry a clock
         assert clock["result"]["data"]["moves"][0]["think"] == 0.0 and clock["result"]["data"]["moves"][1]["think"] == 1.5
+
+
+def test_one_new_tool_joins_the_installed_ones_without_changing_them(config, provider, scripted):
+    """A plug-in is one class handed to the registry. The installed tools and their answers stay as they were."""
+    from app.tools import default_tools
+    installed = default_tools()
+    with TestClient(create(config, transport=httpx.MockTransport(provider), make_engine=lambda: scripted, tools=[*installed, Counter()]), base_url=ORIGIN) as client:
+        ids = [t["id"] for t in client.get(f"{API}/tools").json()["tools"]]
+        assert ids == [t.metadata.id for t in installed] + ["counter"]
+        game = client.post(f"{API}/games/import-pgn", json=dict(pgn=golden.MATE)).json()["id"]
+        client.app.state.jobs.wait(client.post(f"{API}/games/{game}/analyses", json={}).json()["id"])
+        assert run(client, "counter", gameId=game).json()["result"]["metrics"][0]["value"] == 7
+        assert run(client, "critical-moments", gameId=game).json()["status"] == "completed"

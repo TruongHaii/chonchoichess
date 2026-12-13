@@ -58,17 +58,17 @@ def test_missing_engines_and_tables_say_why_and_where_to_start(config, provider,
     bare = dataclasses.replace(config, lc0=None, lc0_weights=None, maia=None, syzygy=())
     with TestClient(create(bare, transport=httpx.MockTransport(provider), make_engine=lambda: scripted), base_url=ORIGIN) as client:
         cards = {t["id"]: t for t in client.get(f"{API}/tools").json()["tools"]}
-        assert {k: (cards[k]["available"], cards[k]["reason"]) for k in ("lczero", "human-difficulty", "tablebase")} == dict(
-            lczero=(False, "NO_LC0"), **{"human-difficulty": (False, "NO_LC0")}, tablebase=(False, "NO_TABLES"))
+        assert {k: (cards[k]["available"], cards[k]["reason"]) for k in ("engine-comparison", "human-difficulty", "tablebase")} == dict(
+            **{"engine-comparison": (False, "NO_LC0"), "human-difficulty": (False, "NO_LC0")}, tablebase=(False, "NO_TABLES"))
         assert cards["tablebase"]["setup"] == "docs/analysis/optional-engines.md"
         game = reviewed(client)
-        refused = client.post(f"{API}/tools/lczero/runs", json=dict(gameId=game)).json()
+        refused = client.post(f"{API}/tools/engine-comparison/runs", json=dict(gameId=game)).json()
         assert refused["status"] == "unavailable" and refused["errorCode"] == "NO_LC0"
 
 
 def test_a_network_is_needed_too(config, lc0):
     runtime = dict(settings=dataclasses.replace(config, lc0=lc0["lc0"], lc0_weights=None, maia=None))
-    assert adapters.Lczero().availability(runtime).reason == "NO_LC0_NETWORK"
+    assert adapters.EngineComparison().availability(runtime).reason == "NO_LC0_NETWORK"
     assert adapters.HumanDifficulty().availability(runtime).reason == "NO_MAIA"
 
 
@@ -84,16 +84,18 @@ def test_the_lc0_wrapper_reads_search_and_policy(lc0):
     assert set(policy) == {m.uci() for m in castle.legal_moves} and abs(sum(policy.values()) - 1) < 1e-9
 
 
-def test_lczero_compares_with_the_review(config, provider, scripted, lc0):
+def test_engine_comparison_keeps_both_engines_apart(config, provider, scripted, lc0):
     with TestClient(create(dataclasses.replace(config, **lc0), transport=httpx.MockTransport(provider), make_engine=lambda: scripted), base_url=ORIGIN) as client:
         game = reviewed(client)
-        run = wait(client, client.post(f"{API}/tools/lczero/runs", json=dict(gameId=game, settings=dict(nodes=10, limit=3))))
+        run = wait(client, client.post(f"{API}/tools/engine-comparison/runs", json=dict(gameId=game, settings=dict(nodes=10, limit=3))))
         assert run["status"] == "completed", run
         data = run["result"]["data"]
         assert len(data["positions"]) == 3 and data["engine"].startswith("Lc0") and data["network"] == "net-791556.pb.gz" and len(data["sha256"]) == 64
         assert [p["ply"] for p in data["positions"]] == sorted(p["ply"] for p in data["positions"])
-        assert {m["name"] for m in run["result"]["metrics"]} == {"agreement", "positions"}
-        assert client.post(f"{API}/tools/lczero/runs", json=dict(gameId=game, settings=dict(nodes=0))).status_code == 422
+        assert {m["name"] for m in run["result"]["metrics"]} == {"agreement", "positions", "outsideLines"}
+        first = data["positions"][0]
+        assert first["stockfishRank"] in (None, 1, 2, 3) and (first["stockfishRank"] == 1) == first["agree"] and "stockfishWdl" in first
+        assert client.post(f"{API}/tools/engine-comparison/runs", json=dict(gameId=game, settings=dict(nodes=0))).status_code == 422
 
 
 def test_maia_predicts_moves_at_the_nearest_level(config, provider, scripted, lc0):

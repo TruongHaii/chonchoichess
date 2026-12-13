@@ -78,3 +78,29 @@ def test_trends_filter_and_say_when_nothing_is_left():
     assert trends(games, last=2).coverage["games"] == 2
     assert trends(games, timeClass="bullet").reason == "NO_REVIEWED_GAMES"
     assert history.interval([1.0, 2.0]) == dict(mean=1.5, low=None, high=None, n=2)
+
+
+def candidates(*cps):
+    return [dict(rank=n, uci="", san="", eval=dict(kind="cp", whiteCp=cp, mateWhite=None, terminal=None)) for n, cp in enumerate(cps, 1)]
+
+
+def test_time_on_important_positions_is_compared_with_the_rest():
+    # White: move 1 only one good move (300 vs -300 cp), moves 3 and 5 quiet. Thinks: 10 s, 2 s, 4 s.
+    rows = tuple(dict(ply=n, side="white" if n % 2 else "black", classification="best", lossWinPct=0.0,
+                      candidates=candidates(300, -300) if n == 1 else candidates(20, 15)) for n in range(1, 7))
+    result = clocked("60", [50_000, 59_000, 48_000, 58_000, 44_000, 57_000], review=dict(rows=rows))
+    white = result.data["sides"]["white"]
+    assert (white["importantMoves"], white["thinkImportant"], white["thinkOther"]) == (1, 10.0, 3.0) and white["shareImportant"] == round(10 / 16, 3)
+    assert clocked("60", [50_000, 59_000]).data["sides"]["white"]["shareImportant"] is None  # no review: not known
+
+
+def test_trends_filter_by_the_players_rating_and_count_stored_motifs():
+    games = [dict(played(n), ratings=dict(white=1200 + 100 * n, black=1500)) for n in range(6)]
+    games[0]["tactics"] = dict(events=[dict(side="white", kind="missed", verified=True, motifs=[dict(motif="fork"), dict(motif="fork")]),
+                                       dict(side="white", kind="played", verified=True, motifs=[dict(motif="pin")]),
+                                       dict(side="black", kind="played", verified=True, motifs=[dict(motif="skewer")]),
+                                       dict(side="white", kind="played", verified=False, motifs=[dict(motif="skewer")])])
+    result = trends(games, ratingFrom=1300, ratingTo=1600)
+    assert result.coverage["games"] == 4  # 1300, 1400, 1500 and 1600
+    every = trends(games)
+    assert every.data["motifs"] == dict(games=1, played=dict(pin=1), missed=dict(fork=1))

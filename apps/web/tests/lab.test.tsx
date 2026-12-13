@@ -10,7 +10,7 @@ const card = (changes: Partial<ToolCard>): ToolCard => ({
 const CATALOG = [
   card({}),
   card({ id: 'candidate-lines', scope: ['move', 'game'], settings: {} }),
-  card({ id: 'lczero', priority: 'P1', cost: 'heavy', settings: { nodes: 800, limit: 20 }, available: false, reason: 'NO_LC0', setup: 'docs/analysis/optional-engines.md' }),
+  card({ id: 'engine-comparison', priority: 'P1', cost: 'heavy', settings: { nodes: 800, limit: 20 }, available: false, reason: 'NO_LC0', setup: 'docs/analysis/optional-engines.md' }),
   card({ id: 'tablebase', priority: 'P1', settings: { limit: 300 }, needsReview: false }),
 ];
 const toolRun = (changes: Partial<ToolRun>): ToolRun => ({
@@ -66,12 +66,12 @@ describe('analysis tools', () => {
 
   it('follows a queued tool until it ends and can cancel it', async () => {
     let polls = 0;
-    const catalog = CATALOG.map((c) => (c.id === 'lczero' ? { ...c, available: true, reason: null } : c));
-    const done = toolRun({ id: 'tr-2', toolId: 'lczero', status: 'completed', result: { metrics: [{ name: 'agreement', value: 0.5, unit: 'share' }], data: { positions: [{ ply: 2, played: 'e5', stockfish: 'e5', agree: true, lc0: { san: 'e5', pv: ['e5', 'Nf3'], cp: 20 } }] }, coverage: {}, warnings: [], reason: null } as unknown as ToolRun['result'] });
+    const catalog = CATALOG.map((c) => (c.id === 'engine-comparison' ? { ...c, available: true, reason: null } : c));
+    const done = toolRun({ id: 'tr-2', toolId: 'engine-comparison', status: 'completed', result: { metrics: [{ name: 'agreement', value: 0.5, unit: 'share' }], data: { positions: [{ ply: 2, played: 'e5', stockfish: 'e5', agree: true, lc0: { san: 'e5', pv: ['e5', 'Nf3'], cp: 20 } }] }, coverage: {}, warnings: [], reason: null } as unknown as ToolRun['result'] });
     const server = serve(routes({
-      'POST /tools/lczero/runs': () => ({ status: 202, body: toolRun({ id: 'tr-2', toolId: 'lczero', status: 'queued', result: null }) }),
-      'GET /tool-runs/tr-2': () => ({ body: ++polls < 2 ? toolRun({ id: 'tr-2', toolId: 'lczero', status: 'running', result: null }) : done }),
-      'POST /tool-runs/tr-2/cancel': () => ({ body: toolRun({ id: 'tr-2', toolId: 'lczero', status: 'running', result: null }) }),
+      'POST /tools/engine-comparison/runs': () => ({ status: 202, body: toolRun({ id: 'tr-2', toolId: 'engine-comparison', status: 'queued', result: null }) }),
+      'GET /tool-runs/tr-2': () => ({ body: ++polls < 2 ? toolRun({ id: 'tr-2', toolId: 'engine-comparison', status: 'running', result: null }) : done }),
+      'POST /tool-runs/tr-2/cancel': () => ({ body: toolRun({ id: 'tr-2', toolId: 'engine-comparison', status: 'running', result: null }) }),
     }, catalog));
     const { user, place } = await tools();
     const lc0 = screen.getByRole('article', { name: 'So sánh với LCZero' });

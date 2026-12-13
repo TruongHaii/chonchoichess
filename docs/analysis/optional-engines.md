@@ -5,7 +5,7 @@ Three tools of milestone 3 use programs or data that the lab does not install. W
 
 | Tool | Needs | Reason codes when missing |
 |---|---|---|
-| `lczero`: a second engine beside Stockfish | LCZero and one network | `NO_LC0`, `NO_LC0_NETWORK` |
+| `engine-comparison`: a second engine beside Stockfish | LCZero and one network | `NO_LC0`, `NO_LC0_NETWORK` |
 | `human-difficulty`: how likely a player of a level finds a move | LCZero and the Maia networks | `NO_LC0`, `NO_MAIA`; per game `NO_RATING`, `OUT_OF_RANGE` |
 | `tablebase`: the exact result of an endgame | Syzygy tables | `NO_TABLES`; per game `NOT_COVERED` |
 
