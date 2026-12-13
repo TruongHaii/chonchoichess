@@ -1,0 +1,18 @@
+# Milestone 2 review log
+
+## Official round on `2c228ac`, 2026-12-14
+
+`./lab verify 2` passed: `sh scripts/verify-milestone 2` (261 API, 11 browser, 19 live checks) and `./lab test` (163,
+2 skipped: the real login service and launch services, which need the owner's session). Evidence: `e72428a` on
+`m2/integration`. An earlier attempt on 2026-12-13 stopped at a network-only lock test that could not resolve pypi.org;
+it is kept on the local branch `round2-dns` of the run copy and was not a code finding.
+
+Both reviews failed. Held for the owner, not repaired, as the owner asked:
+
+| Point | By | State |
+|---|---|---|
+| `games.py:111-127`, `history.py:105-109, 165-172`: the Lichess month list is computed locally and kept fresh for an hour, so a month that begins inside that hour is treated as empty; 1 January can show a certain zero though games were played | Claude and Codex | Held |
+| `history.py:97-103, 115-126`, `lichess.py:58-64`: a Lichess correspondence game started on 29 November and finished on 2 December is missed on 2 December when November was never downloaded | Codex | Held |
+| `routes/__init__.py:65-67`, `history.py:78-81`: the history cursor is signed with filters and sort but not the player, so a cursor of Chess.com `gamma` is accepted for `lichess:gamma` | Codex | Held |
+| `Workspace.tsx:34-35`, `useCover.ts:9-15`: a deep link to an older game not yet downloaded stays in an error state after coverage imports it, because only `['games', …]` is refreshed | Codex | Held |
+| `history.py:166-169`, `games.py:104-127, 415-425`: a Lichess calendar request waiting on the profile can recreate a profile the user deleted meanwhile | Codex | Held |

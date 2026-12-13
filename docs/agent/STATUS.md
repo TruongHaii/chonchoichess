@@ -6,7 +6,7 @@ Updated 2026-12-14.
 |---|---|
 | Milestone 0 | Built. The last official round (27) passed its checks; Codex failed the review with one point, held for the owner (`reviews/M0-REVIEW-LOG.md`). Not approved |
 | Milestone 1 | Built and checked on `m1/integration`. The last official round (8) passed its checks; Codex failed the review with six points, held for the owner (`reviews/M1-REVIEW-LOG.md`). Not approved |
-| Milestone 2 | Built and checked on `m2/integration`: calendar, periods, filters, time class beside the refresh button, Lichess. Waits for the official round and the owner's acceptance |
+| Milestone 2 | Built and checked on `m2/integration`: calendar, periods, filters, time class beside the refresh button, Lichess. The official round on 2026-12-14 passed its checks; Claude and Codex failed the review, five points held for the owner (`reviews/M2-REVIEW-LOG.md`). Not approved |
 | Milestone 3 | Built on `m3/integration`, started on the owner's word of 2026-12-13 before milestones 1 and 2 were accepted. Evidence in `M3-REQUIREMENTS.md`. Waits for its official checks, both reviews and the owner's approval |
 | Milestone 4 | Built on `m4/integration`, started on the owner's word of 2026-12-13 with a local model through Ollama. Evidence in `M4-REQUIREMENTS.md`, rubric in `docs/analysis/coach-rubric.md` (filled in by Claude, waits for the owner's reading). Waits for its official checks, both reviews and the owner's approval |
 | Contract version | v1, `contracts/openapi.json` |
