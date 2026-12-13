@@ -243,6 +243,9 @@ class Jobs:
             if not kept:
                 status, code = "cancelled", "DELETED"
             if status == "completed":
+                # A bookmark of the same move and run may already exist. It stays as written and the review adds nothing for it.
+                # The run row was written first in this transaction, so no other writer can add one before these.
+                taken = set(db.scalars(select(SavedMove.ply).where(SavedMove.run_id == run.id)))
                 db.add_all(SavedMove(profile="local", game_id=run.game_id, ply=r["ply"], run_id=run.id, kind="auto", category=r["classification"], note="", created_at=int(time.time()))
-                           for r in rows if r["classification"] in ("brilliant", "great"))
+                           for r in rows if r["classification"] in ("brilliant", "great") and r["ply"] not in taken)
         self._emit(run, status, dict(errorCode=code, done=len(rows), total=run.total))

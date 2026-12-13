@@ -29,7 +29,7 @@ The migration to `0002` was also run on a copy of the owner's data: all eight ta
 
 | Check | Result |
 |---|---|
-| API, engine, scoring, storage | 198 passed, 0 skipped |
+| API, engine, scoring, storage | 200 passed, 0 skipped |
 | Website | 98 passed |
 | Browser, with the real Stockfish | 8 passed |
 | Real Chess.com and Stockfish, restart and killed app | 15 passed |
