@@ -16,7 +16,7 @@ export function Calendar({ username, filters, zone, days, today, onDays }: { use
   const [active, setActive] = useState(days?.to ?? today);  // the one day that Tab reaches
   const grid = useRef<HTMLTableElement>(null);
   const move = useRef(false);
-  const asked = query(filters, zone, null);
+  const asked = query({ ...filters, sort: undefined }, zone, null);  // the order of the list means nothing here, and the server refuses it
   const found = useQuery({ queryKey: ['games', username, 'calendar', month, asked], queryFn: ({ signal }) => api.calendar(username, month, asked, signal) });
   const last = addDays(addMonths(month, 1) + '-01', -1);
   const cover = useCover(username, { from: month + '-01', to: last }, zone, found.data && !found.data.coverage.complete);
@@ -27,10 +27,14 @@ export function Calendar({ username, filters, zone, days, today, onDays }: { use
     grid.current?.querySelector<HTMLButtonElement>(`[data-day="${active}"]`)?.focus();
   }, [active, month]);
   const first = days?.from, end = days?.to;
+  const shown = useRef(month);
+  shown.current = month;
   useEffect(() => {  // a period that was chosen elsewhere is shown, unless part of it already is
     if (!first || !end) return;
-    setMonth((now) => (now >= first.slice(0, 7) && now <= end.slice(0, 7) ? now : end.slice(0, 7)));
-    setActive((now) => (now >= first && now <= end ? now : end));
+    const next = shown.current >= first.slice(0, 7) && shown.current <= end.slice(0, 7) ? shown.current : end.slice(0, 7);
+    setMonth(next);
+    // The one day that Tab reaches stays in the shown month: the chosen day, else the part of the period shown here.
+    setActive((now) => (now >= first && now <= end && now.startsWith(next) ? now : end.startsWith(next) ? end : first.startsWith(next) ? first : next + '-01'));
   }, [first, end]);
   const show = (next: string) => { setMonth(next); if (!active.startsWith(next)) setActive(next + '-01'); };
   const onKey = (event: KeyboardEvent) => {

@@ -132,6 +132,13 @@ def certain(states: dict[str, str]) -> dict:
     return dict(complete=missing + failed + stale == 0, not_loaded=missing, failed=failed, stale=stale)
 
 
+def local_month(archive: str | None, place) -> str | None:
+    """The local month of the first moment of a UTC archive month. West of UTC it is the month before."""
+    if archive is None:
+        return None
+    return datetime(int(archive[:4]), int(archive[5:]), 1, tzinfo=ZoneInfo("UTC")).astimezone(place).strftime("%Y-%m")
+
+
 def month_days(db: Session, row: Player, wanted, month: str) -> dict:
     """Games on each day of a local month. A day without games is only called empty when its months are certain."""
     year, number = int(month[:4]), int(month[5:])
@@ -143,7 +150,7 @@ def month_days(db: Session, row: Player, wanted, month: str) -> dict:
         counts[bisect_right(edges, moment) - 1] += 1
     known = Known.load(db, row)
     days = [dict(date=f"{month}-{n + 1:02}", count=counts[n], known=certain(known.months((edges[n], edges[n + 1])))["complete"], future=edges[n] > known.now) for n in range(size)]
-    return dict(month=month, days=days, coverage=certain(known.months((edges[0], edges[-1]))), oldest_month=min(known.archives, default=None))
+    return dict(month=month, days=days, coverage=certain(known.months((edges[0], edges[-1]))), oldest_month=local_month(min(known.archives, default=None), place))
 
 
 def cover(factory, client: dict, name: str, span: tuple[int, int]) -> dict:
