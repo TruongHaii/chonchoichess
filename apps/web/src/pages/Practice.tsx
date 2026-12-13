@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router';
+import { useEffect, useRef, useState } from 'react';
+import { Link, useParams, useSearchParams } from 'react-router';
 import { api, type CoachReply, type PracticeItem, type PracticeVerdict } from '@/api/client';
 import { Failure, Preferences, SITE } from '@/components/ui';
 import { Board } from '@/features/board/Board';
@@ -99,6 +99,16 @@ function Drill({ name }: { name: string }) {
   const items = list.data?.items ?? [];
   const open = items.filter((i) => i.state === 'new' || i.state === 'tried');
   const [chosen, setChosen] = useState<string | null>(null);
+  // A position chosen in the guide: select it, making the positions once if it is not there yet.
+  const [params] = useSearchParams();
+  const wanted = params.get('game') && params.get('ply') ? { game: params.get('game')!, ply: Number(params.get('ply')) } : null;
+  const asked = useRef(false);
+  const target = wanted ? items.find((i) => i.gameId === wanted.game && i.ply === wanted.ply) : undefined;
+  useEffect(() => {
+    if (!wanted || !list.data) return;
+    if (target) setChosen((old) => old ?? target.id);
+    else if (!asked.current) { asked.current = true; build.mutate(); }
+  }, [wanted?.game, wanted?.ply, list.data, target?.id]);  // build is stable enough: it runs at most once
   const item = items.find((i) => i.id === chosen) ?? open[0] ?? items[0] ?? null;
   return (
     <section className="dash-card drill" aria-label={t('practice.positions')}>
@@ -106,6 +116,7 @@ function Drill({ name }: { name: string }) {
       <p className="muted">{t('practice.counts', { open: open.length, all: items.length, solved: items.filter((i) => i.state === 'solved').length })}</p>
       <button type="button" className="button" disabled={build.isPending} onClick={() => build.mutate()}>{t('practice.build')}</button>
       {build.data && <p className="muted small-text">{t('practice.added', { n: build.data.added })}{items.length === 0 ? ` ${t('practice.none')}` : ''}</p>}
+      {wanted && !target && build.isSuccess && <p className="notice">{t('practice.notThis')}</p>}
       {list.error && <Failure error={list.error} />}
       {build.error && <Failure error={build.error} />}
       {items.length > 0 && (

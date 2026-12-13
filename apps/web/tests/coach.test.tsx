@@ -156,6 +156,34 @@ describe('plan and practice', () => {
     expect(within(drill).getByRole('link', { name: 'Mở ván ở nước này' }).getAttribute('href')).toBe(`/players/alpha?game=${id}&ply=5`);
   });
 
+  it('opens the position chosen in the guide, making the positions first when needed', async () => {
+    let built = false;
+    serve({
+      'GET /players/alpha/plan': () => ({ body: PLAN }),
+      'GET /players/alpha/practice': () => ({ body: { items: built ? [item({}), item({ id: 'p2', ply: 7 })] : [], added: 0 } }),
+      'POST /players/alpha/practice': () => { built = true; return { body: { items: [item({}), item({ id: 'p2', ply: 7 })], added: 2 } }; },
+    });
+    open(`/players/alpha/practice?game=${id}&ply=7`);
+    const drill = await screen.findByRole('region', { name: 'Bài luyện từ ván của bạn' });
+    await waitFor(() => expect((within(drill).getByRole('combobox', { name: 'Chọn bài' }) as HTMLSelectElement).value).toBe('p2'));
+  });
+
+  it('says why a move chosen in the guide is not a practice position', async () => {
+    serve({
+      'GET /players/alpha/plan': () => ({ body: PLAN }), 'GET /players/alpha/practice': () => ({ body: { items: [item({})], added: 0 } }),
+      'POST /players/alpha/practice': () => ({ body: { items: [item({})], added: 0 } }),
+    });
+    open(`/players/alpha/practice?game=${id}&ply=4`);
+    expect(await screen.findByText(/Nước này không thành bài luyện/)).toBeTruthy();
+  });
+
+  it('links the selected move of the guide to its practice position', async () => {
+    serve(routes());
+    const { user } = open(`/players/alpha?game=${id}&ply=3`);
+    await user.click(await screen.findByRole('tab', { name: 'Trợ lý AI' }));
+    expect((await screen.findByRole('link', { name: 'Luyện thế cờ này' })).getAttribute('href')).toBe(`/players/alpha/practice?game=${id}&ply=3`);
+  });
+
   it('reveals only after a confirmation and exports what is stored', async () => {
     const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
     const server = serve({

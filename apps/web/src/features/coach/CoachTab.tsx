@@ -87,7 +87,12 @@ export function CoachTab({ detail, runId, ply, onPly, onLine }: Props) {
           <textarea id="coach-question" rows={2} maxLength={500} value={question} placeholder={t('coach.placeholder')} onChange={(event) => setQuestion(event.target.value)} disabled={!move} />
           <button type="submit" className="button primary" disabled={!move || !question.trim() || !!busy || ask.isPending}>{t('coach.ask')}</button>
         </form>
-        {username && <Link className="link small-text" to={`/players/${encodeURIComponent(username)}/practice`}>{t('coach.practiceLink')}</Link>}
+        {username && (
+          <p className="coach-actions small-text">
+            {ply > 0 && <Link className="link" to={`/players/${encodeURIComponent(username)}/practice?game=${encodeURIComponent(gameId)}&ply=${ply}`}>{t('coach.practiceThis')}</Link>}
+            <Link className="link" to={`/players/${encodeURIComponent(username)}/practice`}>{t('coach.practiceLink')}</Link>
+          </p>
+        )}
       </div>
       {ask.error && <Failure error={ask.error} />}
       {(busy || ask.isPending) && (
