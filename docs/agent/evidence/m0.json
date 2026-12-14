@@ -5,7 +5,7 @@
       "exit": 0,
       "output": "",
       "result": "pass",
-      "revision": "4c6041c05a2c5a1056bf4f6adb4e8203503ae6fc",
+      "revision": "876d9515308be3af1a0dee581f8220209a2386bb",
       "skipped": []
     },
     "live_claude_reviews": {
@@ -13,7 +13,7 @@
       "exit": 0,
       "output": "",
       "result": "pass",
-      "revision": "4c6041c05a2c5a1056bf4f6adb4e8203503ae6fc",
+      "revision": "876d9515308be3af1a0dee581f8220209a2386bb",
       "skipped": []
     },
     "live_codex_implements": {
@@ -21,7 +21,7 @@
       "exit": 0,
       "output": "",
       "result": "pass",
-      "revision": "4c6041c05a2c5a1056bf4f6adb4e8203503ae6fc",
+      "revision": "876d9515308be3af1a0dee581f8220209a2386bb",
       "skipped": []
     },
     "live_codex_reviews": {
@@ -29,33 +29,22 @@
       "exit": 0,
       "output": "",
       "result": "pass",
-      "revision": "4c6041c05a2c5a1056bf4f6adb4e8203503ae6fc",
+      "revision": "876d9515308be3af1a0dee581f8220209a2386bb",
       "skipped": []
     },
     "tests": {
       "command": "./lab test",
       "exit": 0,
-      "output": "The decoys of these tests lie in shared temporary folders, which are closed anyway. Without that rule the others still have to hold. ... ok\ntest_launch_services_cannot_start_anything_outside (test_units.SandboxTest.test_launch_services_cannot_start_anything_outside) ... skipped 'uses the login session: LAB_TEST_LAUNCHD=1'\ntest_local_sockets_are_denied_with_and_without_internet (test_units.SandboxTest.test_local_sockets_are_denied_with_and_without_internet) ... ok\ntest_network_is_loopback_only (test_units.SandboxTest.test_network_is_loopback_only) ... ok\ntest_process_escape (test_units.SandboxTest.test_process_escape) ... ok\ntest_session_services_are_denied_by_the_profile (test_units.SandboxTest.test_session_services_are_denied_by_the_profile)\nStatic on purpose: a probe would touch the owner's session if confinement ever broke. ... ok\ntest_shared_temporary_folders_are_out_of_reach (test_units.SandboxTest.test_shared_temporary_folders_are_out_of_reach)\nOther programs of the owner leave files there. Only the folder of this run is readable. ... ok\ntest_terminals_outside_are_out_of_reach (test_units.SandboxTest.test_terminals_outside_are_out_of_reach) ... ok\ntest_skips_are_named_by_their_test_also_with_a_docstring (test_units.SkipTest.test_skips_are_named_by_their_test_also_with_a_docstring) ... ok\n\n----------------------------------------------------------------------\nRan 163 tests in 558.482s\n\nOK (skipped=2)",
+      "output": "The decoys of these tests lie in shared temporary folders, which are closed anyway. Without that rule the others still have to hold. ... ok\ntest_launch_services_cannot_start_anything_outside (test_units.SandboxTest.test_launch_services_cannot_start_anything_outside) ... skipped 'uses the login session: LAB_TEST_LAUNCHD=1'\ntest_local_sockets_are_denied_with_and_without_internet (test_units.SandboxTest.test_local_sockets_are_denied_with_and_without_internet) ... ok\ntest_network_is_loopback_only (test_units.SandboxTest.test_network_is_loopback_only) ... ok\ntest_process_escape (test_units.SandboxTest.test_process_escape) ... ok\ntest_session_services_are_denied_by_the_profile (test_units.SandboxTest.test_session_services_are_denied_by_the_profile)\nStatic on purpose: a probe would touch the owner's session if confinement ever broke. ... ok\ntest_shared_temporary_folders_are_out_of_reach (test_units.SandboxTest.test_shared_temporary_folders_are_out_of_reach)\nOther programs of the owner leave files there. Only the folder of this run is readable. ... ok\ntest_terminals_outside_are_out_of_reach (test_units.SandboxTest.test_terminals_outside_are_out_of_reach) ... ok\ntest_skips_are_named_by_their_test_also_with_a_docstring (test_units.SkipTest.test_skips_are_named_by_their_test_also_with_a_docstring) ... ok\n\n----------------------------------------------------------------------\nRan 166 tests in 557.481s\n\nOK (skipped=2)",
       "result": "pass",
-      "revision": "4c6041c05a2c5a1056bf4f6adb4e8203503ae6fc",
-      "seconds": 559,
+      "revision": "876d9515308be3af1a0dee581f8220209a2386bb",
+      "seconds": 558,
       "skipped": [
         "test_real_service_completes_a_task_and_uninstalls (test_service.ServiceTest.test_real_service_completes_a_task_and_uninstalls)",
         "test_launch_services_cannot_start_anything_outside (test_units.SandboxTest.test_launch_services_cannot_start_anything_outside)"
       ]
     }
   },
-  "digest": "aef6aba5842272b23a06bee49d1f2b00deff285732a2462d15b3555aee02f4af",
-  "reviews": {
-    "codex": {
-      "checks": "0d0d962d8dd38ff186346c63c10caeae397ca87841eda484a44cca028f9eac57",
-      "findings": [
-        "tests/automation/test_units.py:84 \u2014 The symlink test points into the real shared `/tmp`. Validation resolves `src/link/x` through that link before rejecting it, so the test probes `/tmp/x`, a path it does not own. A test-owned temporary directory would exercise the same rejection.",
-        "automation/control.py:404 \u2014 The live smoke collector resets quota strikes only for passing checks. A provider can return a valid but incorrect review verdict, which `automation/live_smoke.py:88\u201391` records as a failed check. If that provider had 11 prior strikes, its next quota response blocks the scheduler even though it answered in between.",
-        "tests/automation/test_units.py:256 \u2014 The default executable-denial check derives its expectations from `sandbox.BLOCKED`, the same list that generates the sandbox rule. Removing a required executable such as `/usr/bin/security` from that list also removes the assertion for it, so the test passes despite losing the restriction."
-      ],
-      "revision": "72dbaa7e006eeb36412fc4ed723fc5c5a6eeff6c",
-      "verdict": "FAIL"
-    }
-  }
+  "digest": "43f4e42450d7e28afe71d72f7bffc72a7f696df8786dbf77d8fad40982883333",
+  "reviews": {}
 }
