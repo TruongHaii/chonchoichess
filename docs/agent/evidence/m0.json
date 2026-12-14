@@ -46,5 +46,14 @@
     }
   },
   "digest": "43f4e42450d7e28afe71d72f7bffc72a7f696df8786dbf77d8fad40982883333",
-  "reviews": {}
+  "reviews": {
+    "claude": {
+      "checks": "ac029f59cb43374d1e1e26b141849773bf74dc1c19510a7fdb5198905901b6a6",
+      "findings": [
+        "automation/live_smoke.py:70-78 and :106: a provider that never answers is recorded as having answered, so its limit strikes are cleared. This breaks the round 27 rule (docs/agent/reviews/M0-REVIEW-LOG.md:123-126): 'A failure without an answer (a broken fixture, a crash) still keeps them.' `implement()` catches every `RuntimeError` at line 70 and counts it as a used attempt. That includes `providers.ProviderError`, raised when the CLI 'did not complete the request (exit N)' or 'answered outside the required schema' (providers.py:175,179). It also includes the fixture and sandbox `RuntimeError`s that worker.execute does not turn into `Candidate`. When the three attempts run out, `implement()` returns False and `main()` writes `dict(result='fail', answered=True)` at line 106 without asking why. Then `control.collect` (control.py:404) calls `answered(db, provider)` and resets that provider's strikes to 0. Scenario: the Claude CLI exits 1 with a limit message the pattern does not recognise, or is logged out, on all three attempts. live_claude_implements is recorded as answered, Claude's run of limits is erased, its back-off restarts at the shortest wait and the MAX_LIMITS block moves further away, although Claude never answered. The same happens when the failing call is the other provider's review: its ProviderError is charged to the implementing provider's check. worker.execute already tracks who actually answered (`spoke`, exposed as `Candidate.answered`, worker.py:198,231), but implement() ignores it. The regression tests cannot catch this. tests/automation/test_live_smoke.py:27-34 replaces `implement` with `return_value=False`, and test_coordinator.py:872-895 replaces live_smoke.py with a stub that writes the rows directly. No test sends ProviderError through the real implement(). Fix: set answered only when a `Candidate` with a non-empty `answered` (or a returned point) was seen for that provider. Treat ProviderError and other non-Candidate RuntimeErrors as failures without an answer. Add a test that runs implement()/main() with `worker.execute` raising `ProviderError` three times and expects `dict(result='fail')` with no `answered`."
+      ],
+      "revision": "2bdf04747b5c9aec6acb9af4c57d54960e0b1a06",
+      "verdict": "FAIL"
+    }
+  }
 }
