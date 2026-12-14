@@ -24,6 +24,15 @@ class LiveSmokeTest(unittest.TestCase):
         self.assertTrue(self.reviews(*['PASS'] * 5, 'FAIL'))
         self.assertFalse(self.reviews(*['PASS'] * 6))
 
+    def test_a_wrong_answer_is_recorded_as_answered(self):
+        with tempfile.TemporaryDirectory() as temp, mock.patch.object(live_smoke, 'implement', return_value=False), \
+                mock.patch.object(live_smoke, 'review', side_effect=RuntimeError('broken fixture')), \
+                mock.patch.object(sys, 'argv', ['live_smoke.py', str(Path(temp) / 'r.json')]), mock.patch('builtins.print'):
+            live_smoke.main()
+            rows = json.loads((Path(temp) / 'r.json').read_text())
+        self.assertEqual(rows['live_codex_implements'], dict(result='fail', answered=True))
+        self.assertEqual(rows['live_codex_reviews'], dict(result='fail'))  # no answer was seen
+
     def test_limit_does_not_hide_a_wrong_verdict(self):
         self.assertFalse(self.reviews('FAIL', providers.Quota('claude', 60)))
         with self.assertRaises(providers.Quota):

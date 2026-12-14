@@ -101,7 +101,9 @@ def main():
             try:
                 if provider in limited:
                     raise limited[provider]
-                row = dict(result='pass' if check(provider, limited) else 'fail')
+                passed = check(provider, limited)
+                # The provider answered, rightly or not: a wrong verdict ends a series of limits as much as a right one.
+                row = dict(result='pass') if passed else dict(result='fail', answered=True)
             except providers.Quota as error:
                 limited[error.provider] = error
                 row = dict(result='unavailable', provider=error.provider, retry_after=error.retry_after)
