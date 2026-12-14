@@ -119,3 +119,17 @@ with the old rules are not reused.
 | Brilliant applied the 95% cutoff to the best move's estimate, not to the position before the move | Fixed. The position before the move must be below 95%, and an unknown value refuses the label |
 | When the snapshot of a running review could not be read, the review disappeared with its Cancel control | Fixed. The panel shows the error with Try again and keeps Cancel; Analyze is not offered |
 | The average loss did not say how many moves it rests on (section 5.3) | Fixed. A row under it shows the moves counted out of the side's moves |
+
+## Round 9, `32542f1`, 2026-12-14
+
+All checks passed (`./lab test`: 166, 2 skipped; `sh scripts/verify-milestone 1`). Both reviews failed. This was the
+one repair round the owner allowed, so the points are held for the owner and not repaired again:
+
+| Point | By | State |
+|---|---|---|
+| `schemas/__init__.py:240`, `routes/__init__.py:115, 162`: `acplMoves` is required, so a review stored before it would answer 500 | Claude | Held. Not reproduced on the owner's data: all 11 completed reviews (pipeline v1 to v3) already hold `acplMoves`, and all 13 stored runs open with 200 |
+| `engine.py:122-126`: the cancel watcher starts only after `analysis()` returns, so an engine that stalls on `isready` still holds the queue until the handshake times out | Codex | Held |
+| `pipeline.py:181-189`: Great and Brilliant count as confirmed even when the time-limited confirmation did not reach a greater depth | Codex | Held |
+| `pipeline.py:226-232`: Brilliant can rest on a bounded (upper-bound) score of the acceptance line | Codex | Held |
+| `games.py:162-175, 194-207`: deleting a player while an archive download is in flight gives a 500 | Codex | Held |
+| `BoardPanel.tsx:33-38, 102-111`: on a shown variation, captured pieces and material still follow the main line | Codex | Held |
