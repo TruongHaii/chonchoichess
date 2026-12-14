@@ -105,3 +105,26 @@ All checks passed, the four live checks included, and Claude's review passed. Co
 
 The sandbox test that listed `/private/tmp`, found in the milestone 1 round, now lists only a folder of the test.
 
+## Round 26, on `3316f0f`
+
+All checks passed, the four live checks included. Both reviews failed. All points confirmed with a failing test and fixed on 2026-12-13:
+
+1. Claude: since the shared temporary folders are closed, the decoys of the tests for the home folder and the coordinator state were closed by that rule alone. Removing the home or hidden rule would have gone unnoticed. A new test closes them with the shared rule switched off, and it fails when the home and hidden entries are removed.
+2. Codex: the installer checked its own file only before removing the job. It now checks right before and after, and keeps a file that another installation wrote. launchd knows jobs by label only, so a replacement in the moment between the check and the removal remains possible.
+3. Codex: live checks that answered did not clear the count of limits. They do now.
+
+
+## Round 27, on `4c6041c`
+
+All checks passed, the live provider checks included. Codex failed the review with three points; Claude's review
+stopped at its usage limit. Held for the owner on 2026-12-13, then fixed on 2026-12-14 at the owner's word, each with a
+failing test first:
+
+1. `automation/control.py:404`: live checks cleared a provider's limit strikes only when they passed. A provider that
+   answered with a wrong verdict kept its strikes, so its next limit could block the scheduler. The live check now
+   records `answered` on a failed check that got an answer, and the gate clears strikes on it. A failure without an
+   answer (a broken fixture, a crash) still keeps them.
+2. `tests/automation/test_units.py:84`: the symlink test pointed into the shared `/tmp`. It now points into a folder
+   the test owns and checks that nothing was written there.
+3. `tests/automation/test_units.py:256`: the denied-programs test took its list from `sandbox.BLOCKED`, the same list
+   that writes the rule. The list is now written out in the test, so dropping a program from the rule fails it.
