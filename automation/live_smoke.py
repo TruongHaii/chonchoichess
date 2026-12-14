@@ -64,6 +64,8 @@ def implement(provider, limited=None):
                 if error.provider == provider:
                     raise
                 online, away = (provider,), error  # the same provider reviews in a fresh session
+                if limited is not None:
+                    limited[error.provider] = error  # reported and not called again, whatever the repairs give
                 continue
             except RuntimeError as error:
                 print(f'{provider} attempt {attempt}: {str(error)[:400]}', flush=True)
@@ -93,12 +95,15 @@ def review(provider, limited=None):
 def main():
     os.environ.update(OWN_GIT)
     results, limited = {}, {name: providers.Quota(name) for name in sys.argv[2:]}
+    known = set(limited)
     for provider in providers.PROVIDERS:
         for name, check in ((f'live_{provider}_implements', implement), (f'live_{provider}_reviews', review)):
             try:
                 if provider in limited:
                     raise limited[provider]
-                row = dict(result='pass' if check(provider, limited) else 'fail')
+                passed = check(provider, limited)
+                # The provider answered, rightly or not: a wrong verdict ends a series of limits as much as a right one.
+                row = dict(result='pass') if passed else dict(result='fail', answered=True)
             except providers.Quota as error:
                 limited[error.provider] = error
                 row = dict(result='unavailable', provider=error.provider, retry_after=error.retry_after)
@@ -108,8 +113,11 @@ def main():
                 print(f'{provider}: {error}')
             print(f"RESULT {name} {row['result']}", flush=True)
             results[name] = row
+            # A limit met while covering for the other provider has no check of its own, so it gets a row here.
+            met = {f'limit_{p}': dict(result='unavailable', provider=p, retry_after=e.retry_after)
+                   for p, e in limited.items() if p not in known and all(r.get('provider') != p for r in results.values())}
             if len(sys.argv) > 1:  # a separate file, because printed diagnostics could imitate a result
-                Path(sys.argv[1]).write_text(json.dumps(results))
+                Path(sys.argv[1]).write_text(json.dumps({**results, **met}))
 
 
 if __name__ == '__main__':

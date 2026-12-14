@@ -4,7 +4,7 @@ These are the app's own public rules. They are not the formulas of Chess.com or 
 
 | Version | Covers |
 |---|---|
-| `pipeline_v3` | Which positions are searched, and how |
+| `pipeline_v5` | Which positions are searched, and how. v4 keeps Stockfish's WDL of every evaluation; v5 compares the played move with every candidate at one budget and checks a sacrifice over four plies |
 | `scoring_v1`, `public_formula_v1` | Winning chance, loss, accuracy |
 | `classifier_v1` | The ten move labels |
 | `phase_v1` | Opening, middlegame, endgame |

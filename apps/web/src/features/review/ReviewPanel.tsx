@@ -8,8 +8,9 @@ import { Detail } from './Detail';
 import { MoveTable } from './MoveTable';
 import { Overview } from './Overview';
 import { Saved } from './Saved';
+import { ToolsTab } from '@/features/tools/ToolsTab';
 
-const TABS = ['overview', 'moves', 'saved'] as const;
+const TABS = ['overview', 'moves', 'tools', 'saved'] as const;
 
 interface Props {
   detail: GameDetail;
@@ -57,6 +58,7 @@ export function ReviewPanel({ detail, review, ply, onPly, onLine }: Props) {
       <div role="tabpanel" id="tab-panel" aria-labelledby={`tab-${tab}`}>
         {tab === 'overview' && (run ? <Overview run={run} detail={detail} ply={ply} onPly={onPly} onCategory={choose} /> : <p className="muted">{t('analysis.empty')}</p>)}
         {tab === 'moves' && <MoveTable moves={detail.moves} run={run} ply={ply} total={total} onPly={onPly} filter={filter} onFilter={setFilter} />}
+        {tab === 'tools' && <ToolsTab detail={detail} ply={ply} onPly={onPly} onLine={onLine} />}
         {tab === 'saved' && <Saved gameId={detail.game.id} onPly={onPly} />}
       </div>
     </div>
@@ -66,8 +68,20 @@ export function ReviewPanel({ detail, review, ply, onPly, onLine }: Props) {
 function Start({ detail, review }: Pick<Props, 'detail' | 'review'>) {
   const { t } = useSettings();
   const [preset, setPreset] = useStored<Preset>('preset', 'standard');
-  const { run, running, start, cancel } = review;
+  const [deep, setDeep] = useState(false);  // a deep review of the whole game is asked for each time, never remembered
+  const { run, running, lost, start, cancel } = review;
   const finished = run?.status === 'completed' && run.preset === preset;
+  if (lost && !running) {
+    return (
+      <section className="start">
+        <Failure error={lost.error} retry={lost.retry} />
+        <div className="row">
+          <button type="button" className="button small" onClick={() => cancel.mutate(lost.id)} disabled={cancel.isPending}>{t('analysis.cancel')}</button>
+        </div>
+        {cancel.error && <Failure error={cancel.error} />}
+      </section>
+    );
+  }
   if (running) {
     return (
       <section className="start">
@@ -86,11 +100,19 @@ function Start({ detail, review }: Pick<Props, 'detail' | 'review'>) {
         <select aria-label={t('analysis.preset')} value={preset} onChange={(event) => setPreset(event.target.value as Preset)}>
           <option value="quick">{t('analysis.quick')}</option>
           <option value="standard">{t('analysis.standard')}</option>
+          <option value="deep">{t('analysis.deep')}</option>
         </select>
-        <button type="button" className={`button ${finished ? '' : 'primary'}`} disabled={start.isPending || !detail.moves.length} onClick={() => start.mutate({ id: detail.game.id, preset, force: finished })}>
+        <button type="button" className={`button ${finished ? '' : 'primary'}`} disabled={start.isPending || !detail.moves.length || (preset === 'deep' && !deep)}
+          onClick={() => { start.mutate({ id: detail.game.id, preset, force: finished }); setDeep(false); }}>
           {t(finished ? 'analysis.again' : 'analysis.start')}
         </button>
       </div>
+      {preset === 'deep' && (
+        <div className="deep-choice">
+          <label className="check"><input type="checkbox" checked={deep} onChange={(event) => setDeep(event.target.checked)} /> {t('analysis.deepConfirm')}</label>
+          <p className="muted small-text">{t('analysis.deepHint')}</p>
+        </div>
+      )}
       {start.error && <Failure error={start.error} retry={() => start.variables && start.mutate(start.variables)} />}
     </section>
   );

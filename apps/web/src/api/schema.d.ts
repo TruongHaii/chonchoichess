@@ -21,6 +21,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/resources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Resources
+         * @description The engine, its budgets, the queues, the disk and the optional parts, for the resource panel.
+         */
+        get: operations["resources_api_v1_resources_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/players/import": {
         parameters: {
             query?: never;
@@ -340,6 +360,100 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tools": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Tool Catalog
+         * @description Every installed tool, with what it needs and whether it can run on this computer now.
+         */
+        get: operations["tool_catalog_api_v1_tools_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tools/{tool_id}/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run Tool
+         * @description Instant tools answer with their result. Engine tools are queued, and the reply says how to follow them.
+         */
+        post: operations["run_tool_api_v1_tools__tool_id__runs_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tool-runs/{run_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Tool Run */
+        get: operations["tool_run_api_v1_tool_runs__run_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tool-runs/{run_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cancel Tool Run */
+        post: operations["cancel_tool_run_api_v1_tool_runs__run_id__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/games/{game_id}/tool-runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Game Tool Runs
+         * @description Every run of every tool on this game, newest first, so that runs can be compared side by side.
+         */
+        get: operations["game_tool_runs_api_v1_games__game_id__tool_runs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -397,7 +511,7 @@ export interface components {
              * @default standard
              * @enum {string}
              */
-            preset: "quick" | "standard";
+            preset: "quick" | "standard" | "deep";
             /**
              * Force
              * @default false
@@ -587,6 +701,8 @@ export interface components {
             source: string;
             /** Reason */
             reason: string | null;
+            /** Wdl */
+            wdl?: number[] | null;
         };
         /**
          * FailedRun
@@ -808,6 +924,18 @@ export interface components {
             /** Source */
             source: string;
         };
+        /** OptionalPart */
+        OptionalPart: {
+            /**
+             * Name
+             * @enum {string}
+             */
+            name: "lc0" | "lc0Weights" | "maia" | "syzygy" | "calibration";
+            /** Installed */
+            installed: boolean;
+            /** Env */
+            env: string;
+        };
         /** Performance */
         Performance: {
             /** Available */
@@ -888,6 +1016,43 @@ export interface components {
             coverage: components["schemas"]["Coverage"];
             /** Offline */
             offline: boolean;
+        };
+        /** PresetInfo */
+        PresetInfo: {
+            /**
+             * Name
+             * @enum {string}
+             */
+            name: "quick" | "standard" | "deep";
+            /** Depth */
+            depth: number;
+            /** Seconds */
+            seconds: number;
+            /** Multipv */
+            multipv: number;
+        };
+        /**
+         * Resources
+         * @description What this Mac gives the analysis, read-only. Values change through the environment and a restart, within the server's caps.
+         */
+        Resources: {
+            engine: components["schemas"]["EngineHealth"];
+            /** Enginepath */
+            enginePath: string | null;
+            /** Settings */
+            settings: components["schemas"]["Setting"][];
+            /** Presets */
+            presets: components["schemas"]["PresetInfo"][];
+            /** Jobs */
+            jobs: {
+                [key: string]: number;
+            };
+            /** Storage */
+            storage: {
+                [key: string]: number;
+            };
+            /** Optional */
+            optional: components["schemas"]["OptionalPart"][];
         };
         /** RootMove */
         RootMove: {
@@ -1000,6 +1165,20 @@ export interface components {
             /** Items */
             items: components["schemas"]["SavedMove"][];
         };
+        /**
+         * Setting
+         * @description One value of the resource panel, with the environment variable that changes it at the next start.
+         */
+        Setting: {
+            /** Name */
+            name: string;
+            /** Value */
+            value: number | string | boolean | null;
+            /** Unit */
+            unit?: string | null;
+            /** Env */
+            env?: string | null;
+        };
         /** Side */
         Side: {
             /** Name */
@@ -1063,6 +1242,119 @@ export interface components {
              */
             older: number;
         };
+        /** ToolCard */
+        ToolCard: {
+            /** Id */
+            id: string;
+            /** Version */
+            version: string;
+            /**
+             * Priority
+             * @enum {string}
+             */
+            priority: "P0" | "P1";
+            /** Scope */
+            scope: ("move" | "game" | "player")[];
+            /** Requires */
+            requires: string[];
+            /** Needsreview */
+            needsReview: boolean;
+            /** Usesreview */
+            usesReview: boolean;
+            /** Needsgames */
+            needsGames: boolean;
+            /** Needsengine */
+            needsEngine: boolean;
+            /** Algorithm */
+            algorithm: string;
+            /**
+             * Cost
+             * @enum {string}
+             */
+            cost: "instant" | "engine" | "heavy";
+            /** Settings */
+            settings: {
+                [key: string]: unknown;
+            };
+            /** Available */
+            available: boolean;
+            /** Reason */
+            reason: string | null;
+            /** Setup */
+            setup: string | null;
+        };
+        /** ToolCatalog */
+        ToolCatalog: {
+            /** Tools */
+            tools: components["schemas"]["ToolCard"][];
+        };
+        /** ToolRunReply */
+        ToolRunReply: {
+            /** Id */
+            id: string;
+            /** Toolid */
+            toolId: string;
+            /** Toolversion */
+            toolVersion: string;
+            /** Gameid */
+            gameId: string | null;
+            /** Reviewid */
+            reviewId: string | null;
+            /** Ply */
+            ply: number | null;
+            /** Settings */
+            settings: {
+                [key: string]: unknown;
+            };
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "running" | "completed" | "partial" | "unavailable" | "failed" | "cancelled";
+            /** Errorcode */
+            errorCode: string | null;
+            /**
+             * Createdat
+             * Format: date-time
+             */
+            createdAt: string;
+            /** Finishedat */
+            finishedAt: string | null;
+            /** Seconds */
+            seconds: number | null;
+            /**
+             * Cachehit
+             * @default false
+             */
+            cacheHit: boolean;
+            /** Result */
+            result: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /** ToolRunRequest */
+        ToolRunRequest: {
+            /** Gameid */
+            gameId?: string | null;
+            /** Player */
+            player?: string | null;
+            /** Ply */
+            ply?: number | null;
+            /** Runid */
+            runId?: string | null;
+            /**
+             * Settings
+             * @default {}
+             */
+            settings: {
+                [key: string]: unknown;
+            };
+        };
+        /** ToolRuns */
+        ToolRuns: {
+            /** Items */
+            items: components["schemas"]["ToolRunReply"][];
+        };
         /**
          * Totals
          * @description All stored games that fit the filters, not only those of this page.
@@ -1102,6 +1394,62 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Health"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorReply"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorReply"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorReply"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorReply"];
+                };
+            };
+        };
+    };
+    resources_api_v1_resources_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Resources"];
                 };
             };
             /** @description Not Found */
@@ -2327,6 +2675,307 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorReply"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorReply"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorReply"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorReply"];
+                };
+            };
+        };
+    };
+    tool_catalog_api_v1_tools_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ToolCatalog"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorReply"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorReply"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorReply"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorReply"];
+                };
+            };
+        };
+    };
+    run_tool_api_v1_tools__tool_id__runs_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tool_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ToolRunRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ToolRunReply"];
+                };
+            };
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ToolRunReply"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorReply"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorReply"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorReply"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorReply"];
+                };
+            };
+        };
+    };
+    tool_run_api_v1_tool_runs__run_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ToolRunReply"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorReply"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorReply"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorReply"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorReply"];
+                };
+            };
+        };
+    };
+    cancel_tool_run_api_v1_tool_runs__run_id__cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ToolRunReply"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorReply"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorReply"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorReply"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorReply"];
+                };
+            };
+        };
+    };
+    game_tool_runs_api_v1_games__game_id__tool_runs_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                game_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ToolRuns"];
                 };
             };
             /** @description Not Found */

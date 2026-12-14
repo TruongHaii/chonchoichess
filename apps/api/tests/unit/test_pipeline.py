@@ -90,8 +90,9 @@ def test_stronger_restricted_result_is_compared_again_not_trusted():
     for verdict, top in ((45, True), (10, False)):
         engine = Noisy(scores, {(first.epd(), "a2a3"): verdict})
         rows, _ = review(golden.game("1. a3 a6", "1-0"), engine)
-        again = [c for c in engine.calls if c[0] == 0 and c[3] and len(c[3]) == 2]
-        assert again == [(0, Budget(20, 20.0), 2, [again[0][3][0], "a2a3"])]
+        again = [c for c in engine.calls if c[0] == 0 and c[3] and len(c[3]) >= 2]
+        # the three candidates of the wide search and the played move, all at one budget
+        assert len(again) == 1 and again[0][:3] == (0, Budget(20, 20.0), 4) and again[0][3][1] == "a2a3"
         assert (rows[0]["best"]["uci"] == "a2a3") is top
         assert rows[0]["played"]["eval"]["whiteCp"] == verdict
         assert [s["kind"] for s in rows[0]["evidence"]["searches"]] == ["root", "played", "comparison"]
@@ -107,7 +108,7 @@ class Slow(Table):
     def search(self, board, budget, multipv=1, root=None, cancelled=None):
         found = super().search(board, budget, multipv, root, cancelled)
         depth = min(budget.depth, self.wide if not root else self.narrow if len(root) == 1 else self.pair)
-        late = lambda n: depth - 1 if root and len(root) == 2 and n and depth < budget.depth else depth  # the limit came between two lines
+        late = lambda n: depth - 1 if root and len(root) >= 2 and n and depth < budget.depth else depth  # the limit came between two lines
         lines = tuple(dataclasses.replace(line, eval=dataclasses.replace(line.eval, depth=late(n))) for n, line in enumerate(found.lines))
         return Search(lines, depth, 1, 1, budget.depth)
 
@@ -258,7 +259,8 @@ def test_illegal_engine_lines_are_cut():
 
 
 def test_a_comparison_of_two_moves_does_not_hide_the_third():
-    """d4 +60 and e4 +55 in the wide search. Alone, a3 shows +90 and then beats d4 by far, but e4 is still close to it."""
+    """d4 +60 and e4 +55 in the wide search. Alone, a3 shows +90 and then beats d4 by far, but e4 is still close to it.
+    e4 is part of the comparison, so it is judged at the same depth and its small gap gives no Great."""
     first = chess.Board()
     scores = {(first.epd(), m.uci()): {"d2d4": 60, "e2e4": 55, "g1f3": 20, "a2a3": 0}.get(m.uci(), 10) for m in first.legal_moves}
 
@@ -269,8 +271,8 @@ def test_a_comparison_of_two_moves_does_not_hide_the_third():
             return super().search(board, budget, multipv, root, cancelled)
     rows, _ = review(golden.game("1. a3 a6", "1-0"), Noisy(scores, {(first.epd(), "a2a3"): 70, (first.epd(), "d2d4"): -300}))
     assert rows[0]["best"]["uci"] == "a2a3"
-    # e4 is close, but it was searched less deep than the comparison. Such a gap proves nothing, so no Great either way.
-    assert rows[0]["evidence"]["secondGap"] is None and rows[0]["classification"] != "great"
+    assert [c["uci"] for c in rows[0]["candidates"]][:2] == ["a2a3", "e2e4"]
+    assert 0 < rows[0]["evidence"]["secondGap"] < 15 and rows[0]["classification"] != "great"
 
 
 def test_great_needs_an_exact_second_move():
@@ -298,3 +300,19 @@ def test_a_game_that_went_on_after_an_automatic_draw_is_reviewed_to_its_end():
     rows, summary = review(text, ScriptedEngine())
     assert [r["positionAfter"]["kind"] for r in rows] == ["cp", "cp", "cp", "terminal"]
     assert all(r["classification"] for r in rows) and not summary["provisional"]
+
+
+def test_a_played_move_that_beats_the_best_is_compared_with_every_candidate():
+    """d4 +60, e4 +55 in the wide search; a3 alone +90. At the common budget a3 beats d4, but e4 beats a3."""
+    first = chess.Board()
+    scores = {(first.epd(), m.uci()): {"d2d4": 60, "e2e4": 55, "g1f3": 20, "a2a3": 0}.get(m.uci(), 10) for m in first.legal_moves}
+
+    class Noisy(Table):
+        def search(self, board, budget, multipv=1, root=None, cancelled=None):
+            if board.ply() == 0 and root and len(root) == 1:
+                return Search((Line(root[0], Eval("cp", whiteCp=90), tuple(root)),), 18, 1, 1, 18)
+            return super().search(board, budget, multipv, root, cancelled)
+    rows, _ = review(golden.game("1. a3 a6", "1-0"), Noisy(scores, {(first.epd(), "a2a3"): 70, (first.epd(), "d2d4"): -300, (first.epd(), "e2e4"): 200}))
+    move = rows[0]
+    assert move["best"]["uci"] == "e2e4" and move["played"]["uci"] == "a2a3"
+    assert move["lossWinPct"] > 0 and move["classification"] not in ("best", "great", "brilliant")

@@ -68,7 +68,8 @@ def evaluation(info: dict) -> Eval:
     bound = "lower" if info.get("lowerbound") else "upper" if info.get("upperbound") else "exact-or-unspecified"
     if not score.turn:  # UCI speaks for the side to move. Seen from White, at least +1 for Black is at most -1
         bound = {"lower": "upper", "upper": "lower"}.get(bound, bound)
-    white, common = score.white(), dict(depth=info.get("depth"), nodes=info.get("nodes"), bound=bound)
+    wdl = info.get("wdl")  # per mille, only when the engine reports it
+    white, common = score.white(), dict(depth=info.get("depth"), nodes=info.get("nodes"), bound=bound, wdl=[(w := wdl.white()).wins, w.draws, w.losses] if wdl else None)
     if white.is_mate():
         return Eval("mate", mateWhite=white.mate(), **common)
     return Eval("cp", whiteCp=white.score(), **common)
@@ -87,7 +88,7 @@ def legal(board: chess.Board, moves, size: int = 16) -> tuple[chess.Move, ...]:
 
 class Engine:
     def __init__(self, path: str, threads: int, hash_mb: int):
-        self.path, self._options, self._process, self._game = path, {"Threads": threads, "Hash": hash_mb}, None, None
+        self.path, self._options, self._process, self._game = path, {"Threads": threads, "Hash": hash_mb, "UCI_ShowWDL": True}, None, None
         self.name = ""
 
     def __enter__(self) -> "Engine":
@@ -117,20 +118,40 @@ class Engine:
         stuck = threading.Timer(budget.seconds + 5, self._kill)
         stuck.daemon = True
         stuck.start()
+        done, watch = threading.Event(), None
         try:
             with process.analysis(board, chess.engine.Limit(depth=budget.depth, time=budget.seconds), multipv=count, game=self._game, root_moves=root) as running:
+                # A cancel or the job's deadline is noticed while the engine is silent too: it is asked to stop,
+                # and killed if it does not, instead of holding the worker until the watchdog above.
+                watch = threading.Thread(target=self._watch, args=(running, cancelled, done), daemon=True)
+                watch.start()
                 for _ in running:
                     if cancelled():
                         raise Cancelled
                 infos = [info for info in running.multipv if info.get("pv")]
         except (chess.engine.EngineError, TimeoutError, OSError) as error:
+            if cancelled():
+                raise Cancelled from error
             raise EngineFailed(str(error) or type(error).__name__) from error
         finally:
+            done.set()
             stuck.cancel()
+            if watch is not None:
+                watch.join()
+        if cancelled():
+            raise Cancelled
         lines = tuple(Line(pv[0], evaluation(info), pv) for info in infos if (pv := legal(board, info["pv"])))
         if not lines:
             raise EngineFailed("no legal line")
         return Search(lines, infos[0].get("depth"), infos[0].get("nodes"), round((time.monotonic() - begin) * 1000), budget.depth)
+
+    def _watch(self, running, cancelled: Callable[[], bool], done: threading.Event) -> None:
+        while not done.wait(.1):
+            if cancelled():
+                running.stop()
+                if not done.wait(2):
+                    self._kill()
+                return
 
     def _kill(self) -> None:
         process = self._process

@@ -119,7 +119,7 @@ def test_a_game_that_began_the_day_before_is_found_for_its_day(client, site):
     day = dict(tz="UTC")
     december = client.get(f"{API}/players/lichess:gamma/calendar", params=dict(month="2026-12", **day)).json()
     assert december["days"][0] == dict(date="2026-12-01", count=0, known=False, future=False)  # November is not loaded yet
-    assert client.post(f"{API}/players/lichess:gamma/cover", json={"from": "2026-12-01", "to": "2026-12-01", **day}).json() == dict(loaded=1, remaining=0)
+    assert client.post(f"{API}/players/lichess:gamma/cover", json={"from": "2026-12-01", "to": "2026-12-01", **day}).json() == dict(loaded=2, remaining=0)  # November, and October once
     december = client.get(f"{API}/players/lichess:gamma/calendar", params=dict(month="2026-12", **day)).json()
     assert december["days"][0] == dict(date="2026-12-01", count=1, known=True, future=False)
     assert december["days"][2]["count"] == 1
@@ -144,3 +144,53 @@ def test_lichess_names_are_checked(client, name):
 def test_month_bounds_cover_the_whole_utc_month():
     assert lichess.bounds("2026-12") == (utc(2026, 12, 1) * 1000, utc(2027, 1, 1) * 1000)
     assert lichess.bounds("2024-02") == (utc(2024, 2, 1) * 1000, utc(2024, 3, 1) * 1000)
+
+
+def test_a_month_that_begins_while_the_month_list_is_fresh_is_still_asked_for(client, site, monkeypatch):
+    """Lichess lists no months: the list is made here, so a month missing from it says nothing about that month."""
+    clock = [utc(2026, 12, 31, 23, 30)]
+    monkeypatch.setattr("app.services.games.now", lambda: clock[0])
+    add(client)
+    clock[0] = utc(2027, 1, 1, 0, 20)
+    site.games.append(lichess_game(9, created=utc(2027, 1, 1, 0, 5)))
+    client.post(f"{API}/players/lichess:gamma/cover", json={"from": "2027-01-01", "to": "2027-01-01", "tz": "UTC"})
+    found = cards(client, "?from=2027-01-01&to=2027-01-01&tz=UTC")
+    assert [c["url"].rsplit("/", 1)[-1] for c in found["items"]] == ["Game0009"] and found["period"]["complete"]
+
+
+def test_a_correspondence_game_from_a_month_never_downloaded_is_found_for_its_last_day(client, site, monkeypatch):
+    monkeypatch.setitem(globals(), "JOINED", utc(2026, 6, 1))
+    site.games.append(lichess_game(7, created=utc(2026, 7, 29), lastMoveAt=utc(2026, 8, 2) * 1000, speed="correspondence", perf="correspondence"))
+    add(client)  # the newest months only, not July
+    day = "?from=2026-08-02&to=2026-08-02&tz=UTC"
+    assert not cards(client, day)["period"]["complete"]  # never a certain zero while July is unknown
+    for _ in range(3):
+        client.post(f"{API}/players/lichess:gamma/cover", json={"from": "2026-08-02", "to": "2026-08-02", "tz": "UTC"})
+    found = cards(client, day)
+    assert [c["url"].rsplit("/", 1)[-1] for c in found["items"]] == ["Game0007"] and found["period"]["complete"]
+
+
+def test_a_cursor_belongs_to_one_player(client, site):
+    site.games += [lichess_game(1), lichess_game(2, created=utc(2026, 11, 6))]
+    add(client), add(client, "gamma", "chesscom")
+    client.post(f"{API}/players/gamma/cover", json={"from": "2026-11-01", "to": "2026-11-30", "tz": "UTC"})
+    cursor = cards(client, "?limit=1")["nextCursor"]
+    assert cursor
+    other = client.get(f"{API}/players/gamma/games", params=dict(limit=1, cursor=cursor)).json()
+    assert other["error"]["code"] == "INVALID_CURSOR"
+
+
+def test_a_slow_month_list_does_not_bring_back_a_deleted_player(client, site):
+    from app.services import games
+    from app.db.models import Player
+    from sqlalchemy import select
+    add(client)
+    factory = client.app.state.factory
+    with factory() as db:
+        row = games.player(db, "lichess:gamma")
+    assert client.delete(f"{API}/players/lichess:gamma").status_code == 200  # while the profile request was on its way
+    with pytest.raises(Exception) as raised:
+        games._index(factory, client.app.state.providers, "lichess:gamma", row)
+    assert getattr(raised.value, "code", None) == "PLAYER_NOT_IMPORTED"
+    with factory() as db:
+        assert db.scalar(select(Player).where(Player.normalized_username == "lichess:gamma")) is None

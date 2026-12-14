@@ -204,6 +204,14 @@ def test_stockfish_reviews_a_game(config, provider, tmp_path):
                     copy.push_uci(uci)
         assert "Stockfish" in data["engine"]["name"] and len(data["engine"]["fingerprint"]) == 64
         assert begin(client, game, preset="quick").json()["cacheHit"] is True
+        assert all(len(m["positionAfter"]["wdl"]) == 3 for m in data["moves"][:-1])  # Stockfish reports WDL for every searched position
+        # Every review tool gives a real result on this review, and none of them changes it.
+        for tool in ("centipawn-loss", "win-chance", "accuracy", "candidate-lines", "critical-moments", "expected-points"):
+            done = client.post(f"{API}/tools/{tool}/runs", json=dict(gameId=game)).json()
+            assert done["status"] == "completed" and done["reviewId"] == run and done["result"]["metrics"], (tool, done)
+        lines = client.post(f"{API}/tools/candidate-lines/runs", json=dict(gameId=game, ply=5)).json()["result"]["data"]
+        assert lines["lines"] and lines["played"]["san"] == data["moves"][4]["san"] and lines["depth"]
+        assert client.get(f"{API}/analyses/{run}").json() == data
     assert started(notes) and not running(notes)
 
 
@@ -251,6 +259,21 @@ def test_hanging_engine_is_killed(tmp_path):
     with pytest.raises(EngineFailed):
         engine.search(chess.Board(), Budget(5, .1))
     assert time.monotonic() - begun < 12
+    engine.close()
+
+
+def test_a_stalled_engine_gives_way_to_a_cancel_or_deadline_at_once(tmp_path):
+    """The deadline of a job is checked while the engine is silent, not only when it speaks."""
+    script = tmp_path / "stuck"
+    script.write_text("#!/bin/sh\nwhile read line; do case $line in uci) echo uciok;; isready) echo readyok;; quit) exit;; esac; done\n")
+    script.chmod(0o755)
+    engine = Engine(str(script), 1, 16)
+    engine.start()
+    begun, flag = time.monotonic(), threading.Event()
+    threading.Timer(.3, flag.set).start()
+    with pytest.raises(Cancelled):
+        engine.search(chess.Board(), Budget(60, 60), cancelled=flag.is_set)
+    assert time.monotonic() - begun < 5  # not the 65 seconds of the watchdog
     engine.close()
 
 
@@ -429,3 +452,31 @@ def test_a_game_deleted_while_its_review_is_asked_for_is_reported(client, import
     with pytest.raises(AppError) as error:
         client.app.state.jobs.submit(row, "quick", False)
     assert error.value.code == "GAME_NOT_FOUND"
+
+
+def test_events_survive_requests_from_other_threads(client, scripted):
+    """The worker and the requests both write events. Without one lock, a loop over them breaks while the other adds one."""
+    jobs = client.app.state.jobs
+    run = type("Run", (), dict(id="r0", game_id="g0"))()
+    errors, stop = [], threading.Event()
+
+    def worker():
+        while not stop.is_set():
+            try:
+                jobs._emit(run, "progress", {})
+                jobs.events("r0", 0)
+            except RuntimeError as error:
+                errors.append(error)
+    threads = [threading.Thread(target=worker) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    for n in range(20000):
+        other = type("Run", (), dict(id=f"x{n % 60}", game_id="g"))()
+        try:
+            jobs._emit(other, "completed" if n % 2 else "queued", {})
+        except RuntimeError as error:
+            errors.append(error)
+    stop.set()
+    for thread in threads:
+        thread.join()
+    assert errors == []

@@ -27,6 +27,7 @@ export function Overview({ run, detail, ply, onPly, onCategory }: { run: Analysi
         <tbody>
           <tr className="hero"><th scope="row">{t('score.accuracy')}</th>{SIDES.map((side) => <td key={side}>{show(summary[side].accuracy)}</td>)}</tr>
           <tr title={t('score.acplHint')}><th scope="row">{t('score.acpl')}</th>{SIDES.map((side) => <td key={side}>{show(summary[side].acpl, 0)}</td>)}</tr>
+          <tr className="foot" title={t('score.acplMovesHint')}><th scope="row">{t('score.acplMoves')}</th>{SIDES.map((side) => <td key={side} className="number">{`${summary[side].acplMoves}/${summary[side].moves}`}</td>)}</tr>
           <tr><th scope="row">{t('score.performance')}</th>{SIDES.map((side) => { const p = summary[side].performance; return <td key={side}>{p.available ? `${p.low}–${p.high}` : '—'}</td>; })}</tr>
           {!summary.white.performance.available && <tr className="foot"><td colSpan={3}>{t('score.noModel')}</td></tr>}
         </tbody>

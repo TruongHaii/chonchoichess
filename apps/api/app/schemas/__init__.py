@@ -35,6 +35,38 @@ class EngineHealth(Model):
     reason: str | None
 
 
+class Setting(Model):
+    """One value of the resource panel, with the environment variable that changes it at the next start."""
+    name: str
+    value: int | float | str | bool | None
+    unit: str | None = None
+    env: str | None = None
+
+
+class PresetInfo(Model):
+    name: Literal["quick", "standard", "deep"]
+    depth: int
+    seconds: float
+    multipv: int
+
+
+class OptionalPart(Model):
+    name: Literal["lc0", "lc0Weights", "maia", "syzygy", "calibration"]
+    installed: bool
+    env: str
+
+
+class Resources(Model):
+    """What this Mac gives the analysis, read-only. Values change through the environment and a restart, within the server's caps."""
+    engine: EngineHealth
+    engine_path: str | None
+    settings: list[Setting]
+    presets: list[PresetInfo]
+    jobs: dict[str, int]
+    storage: dict[str, int]
+    optional: list[OptionalPart]
+
+
 class Health(Model):
     status: Literal["ok", "degraded"]
     version: str
@@ -244,6 +276,7 @@ class Evaluation(Model):
     bound: Literal["exact-or-unspecified", "lower", "upper"]
     source: str
     reason: str | None
+    wdl: list[int] | None = None  # wins, draws, losses per mille for White, when the engine reports them
 
 
 class RootMove(Model):
@@ -378,7 +411,7 @@ class Analysis(Model):
 
 
 class AnalysisRequest(Model):
-    preset: Literal["quick", "standard"] = "standard"
+    preset: Literal["quick", "standard", "deep"] = "standard"
     force: bool = False
 
 
@@ -433,3 +466,59 @@ class SavedMoves(Model):
 
 class Deleted(Model):
     deleted: int
+
+
+# --- milestone 3: analysis tools ---
+
+ToolStatus = Literal["queued", "running", "completed", "partial", "unavailable", "failed", "cancelled"]
+
+
+class ToolCard(Model):
+    id: str
+    version: str
+    priority: Literal["P0", "P1"]
+    scope: list[Literal["move", "game", "player"]]
+    requires: list[str]
+    needs_review: bool
+    uses_review: bool
+    needs_games: bool
+    needs_engine: bool
+    algorithm: str
+    cost: Literal["instant", "engine", "heavy"]
+    settings: dict[str, Any]
+    available: bool
+    reason: str | None
+    setup: str | None
+
+
+class ToolCatalog(Model):
+    tools: list[ToolCard]
+
+
+class ToolRunRequest(Model):
+    game_id: str | None = Field(default=None, max_length=40)
+    player: str | None = Field(default=None, max_length=60)
+    ply: int | None = Field(default=None, ge=1, le=2000)
+    run_id: str | None = Field(default=None, max_length=40)
+    settings: dict[str, Any] = {}
+
+
+class ToolRunReply(Model):
+    id: str
+    tool_id: str
+    tool_version: str
+    game_id: str | None
+    review_id: str | None
+    ply: int | None
+    settings: dict[str, Any]
+    status: ToolStatus
+    error_code: str | None
+    created_at: datetime
+    finished_at: datetime | None
+    seconds: float | None
+    cache_hit: bool = False
+    result: dict[str, Any] | None   # a ToolResult: status, metrics, data, evidence, coverage, warnings, reason
+
+
+class ToolRuns(Model):
+    items: list[ToolRunReply]

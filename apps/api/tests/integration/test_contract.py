@@ -46,5 +46,6 @@ def test_planned_paths_exist(built):
     assert paths >= {("GET", "/health"), ("POST", "/players/import"), ("GET", "/players/{username}/games"), ("POST", "/players/{username}/sync"), ("POST", "/games/import-pgn"),
                      ("GET", "/games/{game_id}"), ("POST", "/games/{game_id}/analyses"), ("GET", "/analyses/{run_id}"), ("GET", "/analyses/{run_id}/events"),
                      ("POST", "/analyses/{run_id}/cancel"), ("GET", "/saved-moves"), ("POST", "/saved-moves"), ("DELETE", "/saved-moves/{saved_id}"),
-                     ("GET", "/players/{username}/calendar"), ("POST", "/players/{username}/cover"), ("GET", "/players/{username}/games/{game_id}/match")}
-    assert not [p for _, p in paths if any(word in p for word in ("tools", "coach", "training"))]  # later milestones
+                     ("GET", "/players/{username}/calendar"), ("POST", "/players/{username}/cover"), ("GET", "/players/{username}/games/{game_id}/match"),
+                     ("GET", "/tools"), ("POST", "/tools/{tool_id}/runs"), ("GET", "/tool-runs/{run_id}"), ("POST", "/tool-runs/{run_id}/cancel"), ("GET", "/games/{game_id}/tool-runs")}
+    assert not [p for _, p in paths if any(word in p for word in ("coach", "training"))]  # milestone 4
