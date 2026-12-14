@@ -15,10 +15,16 @@ from fastapi.responses import FileResponse, JSONResponse
 from starlette.exceptions import HTTPException
 
 from . import db as database
+from .analysis import calibration, performance
 from .analysis.engine import Engine, EngineFailed, fingerprint
 from .errors import AppError
 from .routes import router
 from .services import chesscom, lichess
+from .tools import default_tools
+from .tools.registry import Registry
+from .tools.runner import ToolRuns
+from .coach.provider import Budget as CoachBudget, Ollama
+from .coach.service import Coach
 from .services.jobs import Jobs
 from .settings import VERSION, Settings, settings
 
@@ -49,21 +55,45 @@ def engine_probe(config: Settings):
     return probe
 
 
-def create(config: Settings | None = None, *, transport=None, make_engine=None, sleep=time.sleep) -> FastAPI:
+def calibrated(config: Settings):
+    """The validated performance model, if one is configured. A broken or unvalidated file shows no number and is logged."""
+    if not config.calibration:
+        return None
+    try:
+        return calibration.Model.load(config.calibration)
+    except (OSError, ValueError, KeyError) as error:
+        log.warning("the performance model was not loaded: %s", type(error).__name__)
+        return None
+
+
+def create(config: Settings | None = None, *, transport=None, make_engine=None, sleep=time.sleep, tools=None, coach=None) -> FastAPI:
     config = config or settings()
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
+        app.state.config = config
         app.state.database = database.connect(config.database)
         database.migrate(app.state.database)
         app.state.factory = database.sessions(app.state.database)
+        performance.install(calibrated(config))
         app.state.providers = dict(chesscom=chesscom.Client(transport, sleep), lichess=lichess.Client(transport, sleep))
         app.state.jobs = Jobs(app.state.factory, config, make_engine)
         app.state.engine_version = (lambda: ("scripted", None)) if make_engine else engine_probe(config)
+        runtime = lambda: dict(engine=app.state.engine_version()[0], settings=config)
+        lend = make_engine or (lambda: Engine(config.engine, config.threads, config.hash_mb))  # for tools that search themselves
+        app.state.tools = ToolRuns(app.state.factory, Registry(default_tools() if tools is None else tools), runtime, config.job_seconds, lend, config.queue)
+        model = coach if coach is not None else (Ollama(config.coach_url, config.coach_model) if config.coach_model else None)
+        app.state.coach = Coach(app.state.factory, model, lend if config.engine or make_engine else None,
+                                CoachBudget(seconds=config.coach_seconds, tokens=config.coach_tokens, context=config.coach_context), config.queue)
+        app.state.lend = lend if config.engine or make_engine else None
         app.state.jobs.start()
+        app.state.tools.start()
+        app.state.coach.start()
         try:
             yield
         finally:
+            app.state.coach.stop()
+            app.state.tools.stop()
             app.state.jobs.stop()
             for provider in app.state.providers.values():
                 provider.close()

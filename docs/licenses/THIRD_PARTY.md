@@ -20,6 +20,8 @@ The Opera Game (Morphy, 1858) in the browser tests is in the public domain.
 |---|---|---|---|
 | [Stockfish](https://stockfishchess.org) | 19, installed by the user with Homebrew | GPL-3.0 | Separate process. Not part of this repository |
 | Chromium for Playwright | 159 | BSD-3-Clause and others | Only for the browser tests, downloaded by Playwright |
+| [Ollama](https://ollama.com) | 0.40.21, installed by the user with Homebrew | MIT | Optional. Runs the AI guide's model as a separate local server. Not part of this repository |
+| Gemma 4 E4B (`gemma4:e4b`), Qwen 3.5 4B (`qwen3.5:4b`), Qwen3 4B (`qwen3:4b`) | as published in the Ollama library, downloaded by the user with `ollama pull` | Apache-2.0 | Optional. The model of the AI guide. Not part of this repository |
 
 ## Python packages
 

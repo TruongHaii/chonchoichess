@@ -7,15 +7,17 @@ from typing import Annotated
 
 from fastapi import APIRouter, Header, Query, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
-from sqlalchemy import delete, select, text
+from sqlalchemy import delete, func, select, text
 from sqlalchemy.exc import SQLAlchemyError
 
 from .. import db as database
 from .. import schemas as s
-from ..db.models import AnalysisRun, Game, PlayerGame, SavedMove
+from ..analysis import performance, pipeline
+from ..db.models import AnalysisRun, Game, PlayerGame, SavedMove, ToolRun
 from ..errors import AppError
 from ..services import games, history, jobs, pgn
 from ..settings import VERSION
+from ..tools import base as tools
 
 router = APIRouter(prefix="/api/v1", responses={code: {"model": s.ErrorReply} for code in (404, 422, 429, 503)})
 Limit = Annotated[int, Query(ge=1, le=100)]
@@ -33,6 +35,31 @@ def health(request: Request) -> s.Health:
     version, reason = state.engine_version()
     return s.Health(status="ok" if healthy and version else "degraded", version=VERSION, database="ok" if healthy else "error", migration=migration,
                     engine=s.EngineHealth(available=version is not None, version=version, reason=reason))
+
+
+@router.get("/resources")
+def resources(request: Request) -> s.Resources:
+    """The engine, its budgets, the queues, the disk and the optional parts, for the resource panel."""
+    state, config = request.app.state, request.app.state.config
+    version, reason = state.engine_version()
+    with state.factory() as session:
+        count = lambda model, *where: session.scalar(select(func.count()).select_from(model).where(*where))
+        jobs = dict(reviewsQueued=count(AnalysisRun, AnalysisRun.status == "queued"), reviewsRunning=count(AnalysisRun, AnalysisRun.status == "running"),
+                    toolsQueued=count(ToolRun, ToolRun.status == "queued"), toolsRunning=count(ToolRun, ToolRun.status == "running"))
+        storage = dict(games=count(Game), reviews=count(AnalysisRun), toolRuns=count(ToolRun))
+    files = [config.database, config.database.with_name(config.database.name + "-wal")]
+    storage["databaseBytes"] = sum(f.stat().st_size for f in files if f.exists())
+    settings = [s.Setting(name="threads", value=config.threads, env="CHESS_LAB_THREADS"), s.Setting(name="hash", value=config.hash_mb, unit="MB", env="CHESS_LAB_HASH_MB"),
+                s.Setting(name="jobSeconds", value=config.job_seconds, unit="s", env="CHESS_LAB_JOB_SECONDS"), s.Setting(name="queue", value=config.queue, env="CHESS_LAB_QUEUE"),
+                s.Setting(name="maxPlies", value=config.max_plies, env="CHESS_LAB_MAX_PLIES")]
+    optional = [s.OptionalPart(name="lc0", installed=bool(config.lc0), env="CHESS_LAB_LC0"),
+                s.OptionalPart(name="lc0Weights", installed=bool(config.lc0_weights and config.lc0_weights.exists()), env="CHESS_LAB_LC0_WEIGHTS"),
+                s.OptionalPart(name="maia", installed=bool(config.maia and config.maia.exists()), env="CHESS_LAB_MAIA"),
+                s.OptionalPart(name="syzygy", installed=any(p.is_dir() for p in config.syzygy), env="CHESS_LAB_SYZYGY"),
+                s.OptionalPart(name="calibration", installed=performance.installed() is not None, env="CHESS_LAB_CALIBRATION")]
+    return s.Resources(engine=s.EngineHealth(available=version is not None, version=version, reason=reason), engine_path=config.engine, settings=settings,
+                       presets=[s.PresetInfo(name=p.name, depth=p.depth, seconds=p.seconds, multipv=p.multipv) for p in pipeline.PRESETS.values()],
+                       jobs=jobs, storage=storage, optional=optional, coach=state.coach.status())
 
 
 def _player(row) -> s.Player:
@@ -64,7 +91,7 @@ def list_games(username: str, request: Request, wanted: Annotated[s.GameQuery, Q
     with request.app.state.factory() as session:
         player, span, rules = _rules(session, username, wanted)
         rows = select(Game, PlayerGame).join(PlayerGame).where(*rules)
-        found, more = games.page(session, rows, wanted.cursor, wanted.limit, Game.end_time_utc, history.signature(wanted), wanted.sort == "oldest")
+        found, more = games.page(session, rows, wanted.cursor, wanted.limit, Game.end_time_utc, history.signature(wanted, player.normalized_username), wanted.sort == "oldest")
         review = games.review_status(session, [g.id for g, _ in found])
         return s.GamePage(items=[_card(g, review.get(g.id, "none"), link) for g, link in found], next_cursor=more, coverage=s.Coverage(**games.coverage(session, player)),
                           totals=s.Totals(**history.totals(session, rules)), period=s.PeriodCoverage(**history.certain(history.Known.load(session, player).months(span))))
@@ -295,3 +322,175 @@ def export(request: Request) -> JSONResponse:
     """All local data in one JSON file."""
     with request.app.state.factory() as session:
         return JSONResponse(games.export(session), headers={"Content-Disposition": 'attachment; filename="chon-choi-chess.json"'})
+
+
+# --- milestone 3: analysis tools ---
+
+def _tool_run(row, reused: bool = False) -> s.ToolRunReply:
+    return s.ToolRunReply(id=row.id, tool_id=row.tool_id, tool_version=row.tool_version, game_id=row.game_id, review_id=row.review_id, ply=row.ply,
+                          settings=row.settings_json, status=row.status, error_code=row.error_code, created_at=row.created_at, finished_at=row.finished_at,
+                          seconds=row.seconds, cache_hit=reused, result=row.result_json)
+
+
+@router.get("/tools")
+def tool_catalog(request: Request) -> s.ToolCatalog:
+    """Every installed tool, with what it needs and whether it can run on this computer now."""
+    return s.ToolCatalog(tools=[s.ToolCard(**meta.model_dump(), available=ready.available, reason=ready.reason, setup=ready.setup)
+                                for meta, ready in request.app.state.tools.catalog()])
+
+
+@router.post("/tools/{tool_id}/runs", status_code=202, responses={200: {"model": s.ToolRunReply}})
+def run_tool(tool_id: str, body: s.ToolRunRequest, request: Request, response: Response) -> s.ToolRunReply:
+    """Instant tools answer with their result. Engine tools are queued, and the reply says how to follow them."""
+    if (body.game_id is None) == (body.player is None):
+        raise AppError("TOOL_SELECTION", 422, "Choose either a game or a player")
+    if body.player and body.ply is not None:
+        raise AppError("TOOL_SELECTION", 422, "A move belongs to a game, not to a player")
+    run, reused = request.app.state.tools.submit(tool_id, tools.Request(game_id=body.game_id, player=body.player, ply=body.ply, run_id=body.run_id, settings=body.settings))
+    response.status_code = 202 if run.status in ("queued", "running") else 200
+    return _tool_run(run, reused)
+
+
+@router.get("/tool-runs/{run_id}")
+def tool_run(run_id: str, request: Request) -> s.ToolRunReply:
+    return _tool_run(request.app.state.tools.get(run_id))
+
+
+@router.post("/tool-runs/{run_id}/cancel")
+def cancel_tool_run(run_id: str, request: Request) -> s.ToolRunReply:
+    return _tool_run(request.app.state.tools.cancel(run_id))
+
+
+@router.get("/games/{game_id}/tool-runs")
+def game_tool_runs(game_id: str, request: Request) -> s.ToolRuns:
+    """Every run of every tool on this game, newest first, so that runs can be compared side by side."""
+    with request.app.state.factory() as session:
+        games.game(session, game_id)
+    return s.ToolRuns(items=[_tool_run(row) for row in request.app.state.tools.runs(game_id)])
+
+
+# --- Milestone 4: the coach and practice ---
+
+def _coach(request: Request, rows) -> list[s.CoachReply]:
+    """Replies with the game of each question's thread."""
+    from ..db.models import CoachThread
+    with request.app.state.factory() as session:
+        game_of = dict(session.execute(select(CoachThread.id, CoachThread.game_id).where(CoachThread.id.in_({r.thread_id for r in rows}))).all()) if rows else {}
+    return [s.CoachReply(id=r.id, kind=r.kind, game_id=game_of.get(r.thread_id), run_id=r.run_id, ply=r.ply, language=r.language, level=r.level,
+                         question=r.question, status=r.status, answer=r.answer_json, validation=r.validation, problems=r.problems_json or [],
+                         provider=r.provider, model=r.model, error_code=r.error_code, created_at=r.created_at, finished_at=r.finished_at, seconds=r.seconds)
+            for r in rows]
+
+
+@router.get("/coach")
+def coach_status(request: Request) -> s.CoachStatus:
+    """Which coach answers now. A model only when it runs on this Mac and is installed; otherwise templates."""
+    return s.CoachStatus(**request.app.state.coach.status())
+
+
+@router.post("/coach/questions", status_code=202)
+def coach_ask(body: s.CoachAsk, request: Request) -> s.CoachReply:
+    row = request.app.state.coach.ask(body.kind, body.game_id, body.player, body.ply, body.run_id, body.question, body.language, body.level)
+    return _coach(request, [row])[0]
+
+
+@router.get("/coach/questions/{message_id}")
+def coach_answer(message_id: str, request: Request) -> s.CoachReply:
+    return _coach(request, [request.app.state.coach.get(message_id)])[0]
+
+
+@router.post("/coach/questions/{message_id}/cancel")
+def coach_cancel(message_id: str, request: Request) -> s.CoachReply:
+    return _coach(request, [request.app.state.coach.cancel(message_id)])[0]
+
+
+@router.get("/coach/history")
+def coach_history(request: Request, game_id: Annotated[str | None, Query(alias="gameId")] = None, player: str | None = None) -> s.CoachHistory:
+    return s.CoachHistory(items=_coach(request, request.app.state.coach.history(game_id, player)))
+
+
+@router.delete("/coach/history")
+def coach_clear(request: Request, game_id: Annotated[str | None, Query(alias="gameId")] = None, player: str | None = None) -> s.Deleted:
+    """Without gameId and player, every coach answer is deleted. With them, only that game's or player's."""
+    return s.Deleted(deleted=request.app.state.coach.clear(game_id, player))
+
+
+@router.get("/coach/export")
+def coach_export(request: Request) -> s.CoachExport:
+    return s.CoachExport(**request.app.state.coach.export())
+
+
+@router.get("/players/{username}/plan")
+def study_plan(username: str, request: Request) -> s.StudyPlan:
+    from ..coach.plan import ensure_moves, study
+    factory = request.app.state.factory
+    with factory() as session:
+        player = games.player(session, username).id
+    ensure_moves(factory, player)
+    with factory() as session:
+        return s.StudyPlan(**study(session, player))
+
+
+def _practice(item, attempts=()) -> s.PracticeItem:
+    from ..coach import training
+    return s.PracticeItem(**training.view(item, list(attempts)))
+
+
+@router.get("/players/{username}/practice")
+def practice_list(username: str, request: Request) -> s.PracticeList:
+    from ..coach import training
+    from ..db.models import TrainingItem
+    with request.app.state.factory() as session:
+        player = games.player(session, username)
+        rows = list(session.scalars(select(TrainingItem).where(TrainingItem.player_id == player.id).order_by(TrainingItem.due_at, TrainingItem.created_at)))
+        return s.PracticeList(items=[_practice(r, training.attempts(session, r.id)) for r in rows])
+
+
+@router.post("/players/{username}/practice")
+def practice_build(username: str, request: Request) -> s.PracticeList:
+    """Adds practice positions from the player's reviewed games that do not have one yet."""
+    from ..coach import training
+    from ..coach.plan import ensure_moves
+    factory = request.app.state.factory
+    with factory() as session:
+        player = games.player(session, username).id
+    ensure_moves(factory, player)
+    with factory.begin() as session:
+        added = training.build(session, player)
+    reply = practice_list(username, request)
+    reply.added = added
+    return reply
+
+
+@router.delete("/players/{username}/practice")
+def practice_clear(username: str, request: Request) -> s.Deleted:
+    from ..coach import training
+    with request.app.state.factory.begin() as session:
+        return s.Deleted(deleted=training.clear(session, games.player(session, username).id))
+
+
+@router.post("/practice/{item_id}/attempts")
+def practice_attempt(item_id: str, body: s.PracticeMove, request: Request) -> s.PracticeVerdict:
+    from ..coach import training
+    with request.app.state.factory.begin() as session:
+        row, item = training.attempt(session, item_id, body.move.strip(), request.app.state.lend)
+        session.flush()
+        return s.PracticeVerdict(verdict=row.verdict, verified_by=row.verified_by, san=row.san, win_chance=row.win_chance,
+                                 item=_practice(item, training.attempts(session, item.id)))
+
+
+@router.post("/practice/{item_id}/hint")
+def practice_hint(item_id: str, request: Request) -> s.PracticeHint:
+    from ..coach import training
+    with request.app.state.factory.begin() as session:
+        found = training.hint(session, item_id)
+        return s.PracticeHint(level=found["level"], hints=found.get("hints") or [])
+
+
+@router.post("/practice/{item_id}/reveal")
+def practice_reveal(item_id: str, request: Request) -> s.PracticeItem:
+    from ..coach import training
+    with request.app.state.factory.begin() as session:
+        item = training.reveal(session, item_id)
+        session.flush()
+        return _practice(item, training.attempts(session, item.id))

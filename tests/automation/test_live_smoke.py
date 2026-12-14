@@ -24,6 +24,15 @@ class LiveSmokeTest(unittest.TestCase):
         self.assertTrue(self.reviews(*['PASS'] * 5, 'FAIL'))
         self.assertFalse(self.reviews(*['PASS'] * 6))
 
+    def test_a_wrong_answer_is_recorded_as_answered(self):
+        with tempfile.TemporaryDirectory() as temp, mock.patch.object(live_smoke, 'implement', return_value=False), \
+                mock.patch.object(live_smoke, 'review', side_effect=RuntimeError('broken fixture')), \
+                mock.patch.object(sys, 'argv', ['live_smoke.py', str(Path(temp) / 'r.json')]), mock.patch('builtins.print'):
+            live_smoke.main()
+            rows = json.loads((Path(temp) / 'r.json').read_text())
+        self.assertEqual(rows['live_codex_implements'], dict(result='fail', answered=True))
+        self.assertEqual(rows['live_codex_reviews'], dict(result='fail'))  # no answer was seen
+
     def test_limit_does_not_hide_a_wrong_verdict(self):
         self.assertFalse(self.reviews('FAIL', providers.Quota('claude', 60)))
         with self.assertRaises(providers.Quota):
@@ -76,6 +85,18 @@ class LiveSmokeTest(unittest.TestCase):
                 self.assertEqual({k: v['result'] for k, v in rows.items()}, dict(live_codex_implements='unavailable', live_codex_reviews='unavailable',
                                                                                  live_claude_implements='unavailable', live_claude_reviews='pass'))
                 self.assertEqual({v['provider'] for v in rows.values() if 'provider' in v}, {'codex'})
+
+    def test_a_limit_met_by_the_counterpart_is_reported_even_when_the_repairs_run_out(self):
+        good = [dict(verdict='PASS', findings=[])] * 5 + [dict(verdict='FAIL', findings=['x'])]
+        executes = [dict(candidate='a' * 40, reviewer='claude'), providers.Quota('codex', 600), *[worker.Candidate('finding')] * 3]
+        with tempfile.TemporaryDirectory() as temp:
+            report = Path(temp) / 'report'
+            with mock.patch.object(worker, 'execute', side_effect=executes), mock.patch.object(worker, 'review', side_effect=good * 2), \
+                    mock.patch.object(sys, 'argv', ['live', str(report)]), mock.patch('builtins.print'), mock.patch.dict(os.environ):
+                live_smoke.main()
+            rows = json.loads(report.read_text())
+        self.assertEqual(rows['live_claude_implements']['result'], 'fail')
+        self.assertEqual({v['provider']: v['retry_after'] for v in rows.values() if 'provider' in v}, {'codex': 600})
 
     def test_repairs_are_bounded(self):
         self.assertFalse(self.implements(*[worker.Candidate('finding')] * 3)[0])

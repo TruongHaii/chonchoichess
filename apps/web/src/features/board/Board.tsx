@@ -13,11 +13,12 @@ interface Props {
   bottom: Color;
   last?: { from: string; to: string } | null;
   grade?: Category | null;
+  marked?: string[];
   onMove: (uci: string) => void;
 }
 
 /** Click a piece, then a target. Keyboard users type the move below the board instead. */
-export function Board({ fen, bottom, last, grade, onMove }: Props) {
+export function Board({ fen, bottom, last, grade, marked = [], onMove }: Props) {
   const { t } = useSettings();
   const [from, setFrom] = useState<string | null>(null);
   const [promotion, setPromotion] = useState<Move[] | null>(null);
@@ -42,9 +43,9 @@ export function Board({ fen, bottom, last, grade, onMove }: Props) {
         const [file, rank] = [square[0]!, square[1]!];
         const dark = (file.charCodeAt(0) + Number(rank)) % 2 === 0;
         const marks = [dark ? 'dark' : 'light', square === last?.from || square === last?.to ? 'last' : '', square === from ? 'from' : '', square === check ? 'check' : '',
-          open.some((move) => move.to === square) ? (piece ? 'take' : 'open') : ''].join(' ');
+          open.some((move) => move.to === square) ? (piece ? 'take' : 'open') : '', marked.includes(square) ? 'marked' : ''].join(' ');
         return (
-          <button type="button" key={square} tabIndex={-1} data-square={square} data-piece={piece ?? ''} aria-label={piece ? `${square} ${piece}` : square} className={`square ${marks}`} onClick={() => click(square)}>
+          <button type="button" key={square} tabIndex={-1} data-square={square} data-piece={piece ?? ''} aria-label={[piece ? `${square} ${piece}` : square, marked.includes(square) ? t('marks.marked') : ''].filter(Boolean).join(', ')} className={`square ${marks}`} onClick={() => click(square)}>
             {piece && <Piece name={piece} className="piece" />}
             {index % 8 === 0 && <span className="rank" aria-hidden="true">{rank}</span>}
             {index >= 56 && <span className="file" aria-hidden="true">{file}</span>}

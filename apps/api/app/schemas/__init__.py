@@ -35,6 +35,39 @@ class EngineHealth(Model):
     reason: str | None
 
 
+class Setting(Model):
+    """One value of the resource panel, with the environment variable that changes it at the next start."""
+    name: str
+    value: int | float | str | bool | None
+    unit: str | None = None
+    env: str | None = None
+
+
+class PresetInfo(Model):
+    name: Literal["quick", "standard", "deep"]
+    depth: int
+    seconds: float
+    multipv: int
+
+
+class OptionalPart(Model):
+    name: Literal["lc0", "lc0Weights", "maia", "syzygy", "calibration"]
+    installed: bool
+    env: str
+
+
+class Resources(Model):
+    """What this Mac gives the analysis, read-only. Values change through the environment and a restart, within the server's caps."""
+    engine: EngineHealth
+    engine_path: str | None
+    settings: list[Setting]
+    presets: list[PresetInfo]
+    jobs: dict[str, int]
+    storage: dict[str, int]
+    optional: list[OptionalPart]
+    coach: dict[str, Any] | None = None  # provider, model, available, reason, mode
+
+
 class Health(Model):
     status: Literal["ok", "degraded"]
     version: str
@@ -244,6 +277,7 @@ class Evaluation(Model):
     bound: Literal["exact-or-unspecified", "lower", "upper"]
     source: str
     reason: str | None
+    wdl: list[int] | None = None  # wins, draws, losses per mille for White, when the engine reports them
 
 
 class RootMove(Model):
@@ -378,7 +412,7 @@ class Analysis(Model):
 
 
 class AnalysisRequest(Model):
-    preset: Literal["quick", "standard"] = "standard"
+    preset: Literal["quick", "standard", "deep"] = "standard"
     force: bool = False
 
 
@@ -433,3 +467,172 @@ class SavedMoves(Model):
 
 class Deleted(Model):
     deleted: int
+
+
+# --- milestone 3: analysis tools ---
+
+ToolStatus = Literal["queued", "running", "completed", "partial", "unavailable", "failed", "cancelled"]
+
+
+class ToolCard(Model):
+    id: str
+    version: str
+    priority: Literal["P0", "P1"]
+    scope: list[Literal["move", "game", "player"]]
+    requires: list[str]
+    needs_review: bool
+    uses_review: bool
+    needs_games: bool
+    needs_engine: bool
+    algorithm: str
+    cost: Literal["instant", "engine", "heavy"]
+    settings: dict[str, Any]
+    available: bool
+    reason: str | None
+    setup: str | None
+
+
+class ToolCatalog(Model):
+    tools: list[ToolCard]
+
+
+class ToolRunRequest(Model):
+    game_id: str | None = Field(default=None, max_length=40)
+    player: str | None = Field(default=None, max_length=60)
+    ply: int | None = Field(default=None, ge=1, le=2000)
+    run_id: str | None = Field(default=None, max_length=40)
+    settings: dict[str, Any] = {}
+
+
+class ToolRunReply(Model):
+    id: str
+    tool_id: str
+    tool_version: str
+    game_id: str | None
+    review_id: str | None
+    ply: int | None
+    settings: dict[str, Any]
+    status: ToolStatus
+    error_code: str | None
+    created_at: datetime
+    finished_at: datetime | None
+    seconds: float | None
+    cache_hit: bool = False
+    result: dict[str, Any] | None   # a ToolResult: status, metrics, data, evidence, coverage, warnings, reason
+
+
+class ToolRuns(Model):
+    items: list[ToolRunReply]
+
+
+# --- Milestone 4: the coach and practice ---
+
+CoachKind = Literal["move", "best", "game", "question", "plan"]
+
+
+class CoachStatus(Model):
+    """Which coach answers: a local model, or fixed templates. Never a remote service."""
+    provider: str
+    model: str | None
+    endpoint: str | None
+    remote: bool
+    available: bool
+    reason: str | None
+    mode: Literal["model", "template"]
+
+
+class CoachAsk(Model):
+    kind: CoachKind
+    game_id: str | None = None
+    player: str | None = Field(default=None, max_length=64)
+    ply: int | None = Field(default=None, ge=1, le=2000)
+    run_id: str | None = None
+    question: str = Field(default="", max_length=500)
+    language: Literal["vi", "en"] = "vi"
+    level: Literal["beginner", "intermediate", "advanced"] = "beginner"
+
+
+class CoachReply(Model):
+    id: str
+    kind: CoachKind
+    game_id: str | None
+    run_id: str | None
+    ply: int | None
+    language: str
+    level: str
+    question: str
+    status: Literal["queued", "running", "completed", "failed", "cancelled"]
+    answer: dict[str, Any] | None   # section 8.4: summary, claims, recommendations with their verified lines, boardAnnotations, uncertainties, provider
+    validation: Literal["valid", "repaired", "fallback", "template"] | None
+    problems: list[dict[str, Any]]
+    provider: str | None
+    model: str | None
+    error_code: str | None
+    created_at: datetime
+    finished_at: datetime | None
+    seconds: float | None
+
+
+class CoachHistory(Model):
+    items: list[CoachReply]
+
+
+class CoachExport(Model):
+    version: int
+    exported_at: datetime
+    threads: list[dict[str, Any]]
+    messages: list[dict[str, Any]]
+    practice: list[dict[str, Any]]
+    attempts: list[dict[str, Any]]
+
+
+class PracticeItem(Model):
+    """Solutions, the played move and the margin appear only once the item is solved or revealed."""
+    id: str
+    game_id: str
+    run_id: str
+    ply: int
+    fen: str
+    side: Literal["white", "black"]
+    state: Literal["new", "tried", "solved", "revealed"]
+    hints: int
+    motifs: list[str]
+    due_at: datetime
+    created_at: datetime
+    attempts: list[dict[str, Any]]
+    solutions: list[dict[str, Any]] | None = None
+    played: str | None = None
+    best_chance: float | None = None
+    margin: float | None = None
+
+
+class PracticeList(Model):
+    items: list[PracticeItem]
+    added: int = 0
+
+
+class PracticeMove(Model):
+    move: str = Field(min_length=2, max_length=10)
+
+
+class PracticeVerdict(Model):
+    verdict: Literal["correct", "wrong", "unverified"]
+    verified_by: Literal["stored", "engine", "none"]
+    san: str
+    win_chance: float | None
+    item: PracticeItem
+
+
+class PracticeHint(Model):
+    level: int
+    hints: list[dict[str, Any]]
+
+
+class StudyPlan(Model):
+    sample: dict[str, Any]
+    phases: dict[str, Any]
+    mistakes: dict[str, Any]
+    weaknesses: list[dict[str, Any]]
+    practice: dict[str, Any]
+    days: list[dict[str, Any]]
+    progress: dict[str, Any] | None

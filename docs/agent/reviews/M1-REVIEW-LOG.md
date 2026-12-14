@@ -93,3 +93,29 @@ Checks passed. Claude: PASS. Codex: FAIL with five points:
 | The sandbox test listed the shared `/private/tmp` | Fixed on `m0/hardening`. It lists only a folder of the test |
 | The benchmark may read the memory size of a process that took a finished engine's number | **Kept.** `ps -o rss` gives one number and nothing else about that process, and the reading is dropped when the lock shows the engine had ended. The owner runs the benchmark by hand, it is not part of the gate |
 
+## Round 7, `cd4e931`
+
+Checks passed. Both reviews failed. Points and decisions of 2026-12-13:
+
+| Point | Decision |
+|---|---|
+| Claude and Codex: requests and the worker changed the event store at the same time. A finished review could be marked failed and lose its summary | Fixed with a test that reproduced the error. One lock guards every event |
+| Codex: shutdown went through the cancel flags while the worker removed one | Fixed. Both happen under the same lock |
+| Codex: `1. e4*` with a `1-0` tag passed, because the unfinished marker was written onto the move | Fixed with a test. A result written onto a move counts. All 314 games of the owner still pass |
+| Codex: the live checks free a random port before the app takes it, and another copy of this app could take it in between | **Kept.** Proving the owner of the port needs `lsof`, which the sandbox of the gate does not allow, or a change to how the app starts only for a test. The window is a few milliseconds on a random high port. The owner's site uses port 8100 |
+
+
+## Round 8, `df588d0`
+
+All checks passed. Codex failed the review with six points. Held for the owner on 2026-12-13, then fixed on 2026-12-14
+at the owner's word, each with a test that failed first. The analysis version is now `pipeline_v4`, so reviews made
+with the old rules are not reused.
+
+| Point | State |
+|---|---|
+| The job deadline was checked only when the engine sent output, so a silent engine held the worker until its 65-second watchdog | Fixed. A watcher asks the engine to stop as soon as the search is cancelled or out of time, and kills it after two more seconds |
+| A comparison of the best and the played move could leave out a stronger third candidate, and the played move was then called Best with no loss | Fixed. The comparison now holds every candidate of the wide search with the played move, at one budget |
+| Brilliant could rest on two plies of the acceptance line | Fixed. The line must be playable for four plies, unless the game ends sooner (section 5.4) |
+| Brilliant applied the 95% cutoff to the best move's estimate, not to the position before the move | Fixed. The position before the move must be below 95%, and an unknown value refuses the label |
+| When the snapshot of a running review could not be read, the review disappeared with its Cancel control | Fixed. The panel shows the error with Try again and keeps Cancel; Analyze is not offered |
+| The average loss did not say how many moves it rests on (section 5.3) | Fixed. A row under it shows the moves counted out of the side's moves |

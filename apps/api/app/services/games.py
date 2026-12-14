@@ -76,7 +76,7 @@ def import_player(factory: sessionmaker[Session], client: dict, value: str, prov
 
 def _index(factory, client: dict, name: str, known: Player | None) -> None:
     if provider_of(name) == "lichess":
-        return _index_lichess(factory, client["lichess"], name)
+        return _index_lichess(factory, client["lichess"], name, known)
     client = client["chesscom"]
     profile = client.profile(name)
     meta = known.index_json if known else {}
@@ -84,10 +84,7 @@ def _index(factory, client: dict, name: str, known: Player | None) -> None:
     data = profile.data or {}
     kept = {k: data[k] for k in ("username", "name", "title", "country", "joined", "status", "url") if isinstance(data.get(k), (str, int))}
     with factory.begin() as db:
-        row = db.scalar(select(Player).where(Player.normalized_username == name))
-        if row is None:
-            row = Player(provider="chesscom", normalized_username=name, index_json={})
-            db.add(row)
+        row = _own_row(db, name, "chesscom", known)
         # The profile URL keeps the owner's spelling of the name; `username` itself is lower case.
         shown = pgn.clean(str(kept.get("url", "")).rsplit("/", 1)[-1], 40)
         row.display_name = shown if shown.casefold() == name else name
@@ -101,7 +98,23 @@ def _index(factory, client: dict, name: str, known: Player | None) -> None:
             db.add_all(Archive(player_id=row.id, year_month=m, status="known", fresh_until=0, stored=0, skipped_json={}) for m in sorted(months - have))
 
 
-def _index_lichess(factory, client: lichess.Client, name: str) -> None:
+def _own_row(db: Session, name: str, provider: str, known: Player | None) -> Player:
+    """Only a first import makes a player. One deleted while its month list was on its way stays deleted."""
+    row = db.scalar(select(Player).where(Player.normalized_username == name))
+    if row is None:
+        if known is not None:
+            raise AppError("PLAYER_NOT_IMPORTED", 404, "This player has not been imported yet")
+        row = Player(provider=provider, normalized_username=name, index_json={})
+        db.add(row)
+    return row
+
+
+def _next_month(moment: int) -> int:
+    year, month = time.gmtime(moment)[:2]
+    return calendar.timegm((year + month // 12, month % 12 + 1, 1, 0, 0, 0))
+
+
+def _index_lichess(factory, client: lichess.Client, name: str, known: Player | None = None) -> None:
     """Lichess lists no months, so every month since the account was made is one."""
     data = client.profile(bare(name)).data
     joined = data.get("createdAt") if isinstance(data.get("createdAt"), int) else now() * 1000
@@ -115,13 +128,11 @@ def _index_lichess(factory, client: lichess.Client, name: str) -> None:
         year, number = map(int, month.split("-"))
         month = f"{year + number // 12}-{number % 12 + 1:02}"
     with factory.begin() as db:
-        row = db.scalar(select(Player).where(Player.normalized_username == name))
-        if row is None:
-            row = Player(provider="lichess", normalized_username=name, index_json={})
-            db.add(row)
+        row = _own_row(db, name, "lichess", known)
         row.display_name = shown if shown.casefold() == bare(name) else bare(name)
         row.profile_json = {k: pgn.clean(v, 200) if isinstance(v, str) else v for k, v in kept.items() if v is not None}
-        row.fetched_at, row.index_json = now(), dict(freshUntil=now() + 3600)
+        # The list is made here, from today's date, so it is out of date when the next UTC month begins.
+        row.fetched_at, row.index_json = now(), dict(freshUntil=min(now() + 3600, _next_month(now())))
         db.flush()
         have = set(db.scalars(select(Archive.year_month).where(Archive.player_id == row.id)))
         db.add_all(Archive(player_id=row.id, year_month=m, status="known", fresh_until=0, stored=0, skipped_json={}) for m in sorted(months - have))
@@ -337,7 +348,8 @@ def import_pgn(factory, text: str) -> tuple[str, bool]:
     head = parsed.headers
     identity = json.dumps([parsed.initial_fen, [m.uci() for m in parsed.moves], parsed.result, *(head.get(k, "") for k in ("White", "Black", "Date", "Round"))])
     key = "pgn:" + hashlib.sha256(identity.encode()).hexdigest()
-    rating = lambda name: int(head[name]) if head.get(name, "").isdigit() and 0 < int(head[name]) < 4000 else None
+    # Only ASCII digits: isdigit() alone also accepts characters such as "²" that int() refuses.
+    rating = lambda name: int(v) if (v := head.get(name, "")).isascii() and v.isdigit() and 0 < int(v) < 4000 else None
     shown = lambda name: head.get(name, "") if head.get(name, "?") not in ("", "?") else "?"
     with factory.begin() as db:
         known = db.scalar(select(Game.id).where(Game.source_game_key == key))

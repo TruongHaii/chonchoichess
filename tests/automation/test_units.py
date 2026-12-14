@@ -81,8 +81,11 @@ class EditTest(unittest.TestCase):
             self.rejected('apps/web/' + name, scope=('apps',))
         self.rejected('src/missing', None)
         (self.tree / 'src').mkdir()
-        (self.tree / 'src/link').symlink_to('/tmp')
+        outside = Path(tempfile.mkdtemp(prefix='link-target-'))  # owned by this test, not the shared /tmp
+        self.addCleanup(shutil.rmtree, outside, True)
+        (self.tree / 'src/link').symlink_to(outside)
         self.rejected('src/link/x')
+        self.assertEqual(list(outside.iterdir()), [])
 
     def test_credentials(self):
         a = 'a1B2c3D4e5F6g7H8i9J0'
@@ -151,6 +154,20 @@ class SandboxTest(unittest.TestCase):
         (outside / 'state').write_text('s')
         self.denied(f"open({str(outside / 'state')!r}, 'a')")
         self.denied(f"open({str(outside / 'state')!r}).read()", hidden=[outside])
+
+    def test_home_and_hidden_folders_are_closed_by_their_own_rule(self):
+        """The decoys of these tests lie in shared temporary folders, which are closed anyway. Without that rule the others still have to hold."""
+        home, hidden = folder_for(self), folder_for(self)
+        (home / 'decoy').write_text('s')
+        (hidden / 'state').write_text('s')
+        with mock.patch.object(sandbox, 'SHARED', ()), mock.patch.dict(os.environ, HOME=str(home)):
+            self.denied(f"open({str(home / 'decoy')!r}).read()")
+            self.denied(f"open({str(hidden / 'state')!r}).read()", hidden=[hidden])
+            status, output = self.run_code(f"print(open({str(hidden / 'state')!r}).read())")
+            self.assertEqual(status, 0, output)  # so the rule above is what closed it
+        rule = next(line for line in sandbox.profile([self.box], hidden=[hidden]).splitlines() if line.startswith('(deny file-read-data (subpath'))
+        for folder in (Path.home().resolve(), hidden):
+            self.assertIn(f'(subpath "{folder}")', rule)
 
     def test_shared_temporary_folders_are_out_of_reach(self):
         """Other programs of the owner leave files there. Only the folder of this run is readable."""
@@ -239,7 +256,9 @@ print('status', status, b'dummy-value' in buffer.raw)'''
         """Static on purpose: a probe would touch the owner's session if confinement ever broke."""
         for network in (False, True):
             rules = sandbox.profile([self.box], network=network)
-            for command in sandbox.BLOCKED:
+            # Written out here, not taken from sandbox.BLOCKED, so dropping one from that list fails this test.
+            for command in ('/bin/launchctl', '/usr/bin/osascript', '/usr/bin/open', '/usr/bin/crontab', '/usr/bin/at',
+                            '/usr/bin/security', '/usr/bin/ssh', '/usr/bin/sudo'):
                 self.assertIn(f'(literal "{command}")', rules.split('(deny process-exec ')[1])
             for rule in ('user-preference-read', 'user-preference-write', 'lsopen', 'job-creation', 'mach-lookup', 'appleevent-send'):
                 self.assertIn(f'(deny {rule})', rules)

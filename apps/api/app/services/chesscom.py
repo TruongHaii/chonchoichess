@@ -107,7 +107,7 @@ class Client:
     @staticmethod
     def _retry_after(response: httpx.Response) -> float | None:
         value = response.headers.get("Retry-After", "")
-        if value.isdigit():
+        if value.isascii() and value.isdigit():  # isdigit() alone accepts "²", which float() refuses
             return float(value)
         try:
             return max(0.0, parsedate_to_datetime(value).timestamp() - time.time())

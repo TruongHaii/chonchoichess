@@ -113,7 +113,7 @@ def mainline(text: str) -> str:
     body = re.sub(r"\{[^}]*\}|;[^\n]*|^%.*$|^\s*\[.*\]\s*$", " ", text, flags=re.M)
     while (shorter := re.sub(r"\([^()]*\)", " ", body)) != body:
         body = shorter
-    return body
+    return re.sub(r"(?<=\S)(1-0|0-1|1/2-1/2|\*)(?=\s|$)", r" \1", body)  # a result written onto the last move still counts
 
 
 def header_results(text: str) -> list[str]:

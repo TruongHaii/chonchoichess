@@ -1,0 +1,49 @@
+{
+  "checks": {
+    "milestone": {
+      "command": "sh scripts/verify-milestone 4",
+      "exit": 0,
+      "output": "423 passed, 3 skipped, 13 passed, 19 live checks passed",
+      "result": "pass",
+      "revision": "739421cfe80a21842c81caa556c38e107feb64ac",
+      "seconds": 415,
+      "skipped": []
+    },
+    "tests": {
+      "command": "./lab test",
+      "exit": 0,
+      "output": "The decoys of these tests lie in shared temporary folders, which are closed anyway. Without that rule the others still have to hold. ... ok\ntest_launch_services_cannot_start_anything_outside (test_units.SandboxTest.test_launch_services_cannot_start_anything_outside) ... skipped 'uses the login session: LAB_TEST_LAUNCHD=1'\ntest_local_sockets_are_denied_with_and_without_internet (test_units.SandboxTest.test_local_sockets_are_denied_with_and_without_internet) ... ok\ntest_network_is_loopback_only (test_units.SandboxTest.test_network_is_loopback_only) ... ok\ntest_process_escape (test_units.SandboxTest.test_process_escape) ... ok\ntest_session_services_are_denied_by_the_profile (test_units.SandboxTest.test_session_services_are_denied_by_the_profile)\nStatic on purpose: a probe would touch the owner's session if confinement ever broke. ... ok\ntest_shared_temporary_folders_are_out_of_reach (test_units.SandboxTest.test_shared_temporary_folders_are_out_of_reach)\nOther programs of the owner leave files there. Only the folder of this run is readable. ... ok\ntest_terminals_outside_are_out_of_reach (test_units.SandboxTest.test_terminals_outside_are_out_of_reach) ... ok\ntest_skips_are_named_by_their_test_also_with_a_docstring (test_units.SkipTest.test_skips_are_named_by_their_test_also_with_a_docstring) ... ok\n\n----------------------------------------------------------------------\nRan 163 tests in 525.606s\n\nOK (skipped=2)",
+      "result": "pass",
+      "revision": "739421cfe80a21842c81caa556c38e107feb64ac",
+      "seconds": 526,
+      "skipped": [
+        "test_real_service_completes_a_task_and_uninstalls (test_service.ServiceTest.test_real_service_completes_a_task_and_uninstalls)",
+        "test_launch_services_cannot_start_anything_outside (test_units.SandboxTest.test_launch_services_cannot_start_anything_outside)"
+      ]
+    }
+  },
+  "digest": "ef18b769feddba8883f9eac3c253a445eee9add87f125564499e52a5b368305a",
+  "reviews": {
+    "claude": {
+      "checks": "6163fcaade94d894c8526586c09add9d8c70fbcb46734b58e9f3cb3a290e7ca9",
+      "findings": [
+        "Recommendations in a whole-game review cannot be replayed, which breaks section 8.5 (\"Every recommendation replayable on correct board\"). On the server, a game-scope packet has no `fen`, so `apps/api/app/coach/validate.py:100` (`schema_for`) offers the model every line in the packet as a `pvId`. Those are the `pv:plyN:played` and `pv:plyN:best` lines of each turning point, added by `context.for_game` \u2192 `_move_facts(detail=False)` at `apps/api/app/coach/context.py:246-247`. `check()` also accepts them, because the WRONG_POSITION test at `validate.py:223` needs `packet.fen`. `finish()` (`validate.py:331-334`) then stores them with their line and starting position, and the 'game' task asks for 'practical improvements' (`apps/api/app/coach/service.py:35`). So a valid model answer to 'Review entire game' can carry up to 3 recommendations. In the browser, `apps/web/src/features/coach/Answer.tsx:24` sets `base = reply.ply ?? null`, and a game answer is stored with `ply=None` (`service.py:123`). The Replay button at `Answer.tsx:49` only renders when `base` is set, so these recommendations show as text with no way to replay them on their board. The 'show on board' button at `Answer.tsx:52` is hidden the same way. No test covers a game-scope recommendation: `coach.test.tsx` and the browser test only replay move answers. Fix: take the start ply from the line's evidence record (`evidencePlies`/`ply` of `line.evidence`) and use it for replay, or remove recommendations from the game-scope schema."
+      ],
+      "revision": "439c8042d5ddd6bd1ce0f655a9590107060c5e63",
+      "verdict": "FAIL"
+    },
+    "codex": {
+      "checks": "6163fcaade94d894c8526586c09add9d8c70fbcb46734b58e9f3cb3a290e7ca9",
+      "findings": [
+        "apps/web/src/features/coach/Answer.tsx:24,49 \u2014 Whole-game answers can contain verified recommendations for turning points, but the reply has no top-level ply, so the Replay button never renders. The earlier finding recorded in docs/agent/evidence/m4.json still reproduces by inspection. Section 8.5 requires every recommendation to be replayable on the correct board.",
+        "apps/api/app/coach/service.py:179\u2013180 \u2014 The practice-page export includes solutions for every exercise, including new and tried items. A learner can download the export before attempting or revealing an exercise and read its exact answer, bypassing section 8.5\u2019s reveal gate.",
+        "apps/web/src/features/coach/CoachTab.tsx:44\u201348,58\u201362 \u2014 Clearing history leaves the component\u2019s `fresh` answers in memory. Once the server returns an empty history, an answer generated during the current visit still appears through that array and remains visible until the tab remounts.",
+        "apps/web/src/features/coach/CoachTab.tsx:39,52\u201354 and apps/api/app/coach/service.py:152\u2013159 \u2014 Questions are stored with a player scope, but workspace history is fetched and cached only by game ID. When both players have imported the same game, switching profiles can display the first player\u2019s questions and personalized answers as current for the second player.",
+        "apps/api/app/coach/validate.py:240\u2013253 \u2014 Move-reference validation derives color and fullmove number from the ply index, assuming White starts on move 1. For a supported PGN whose initial FEN has Black to move on move 25, the validator rejects a correct reference such as `25...Nf6` even though the evidence packet records that exact move number and side.",
+        "tests/live/coach.py:18,99\u2013100,116\u2013117 \u2014 The live check accepts an unrestricted `CHESS_LAB_COACH_REPORT` path. When invoked directly or through `sh scripts/verify-milestone 4`, an inherited value can make the test create directories and overwrite a file outside the project with raw questions and answers."
+      ],
+      "revision": "179144f40795afb9c46a0f898698ce25d83565d8",
+      "verdict": "FAIL"
+    }
+  }
+}

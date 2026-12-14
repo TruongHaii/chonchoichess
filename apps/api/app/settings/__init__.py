@@ -9,6 +9,7 @@ import shutil
 
 ROOT = Path(__file__).resolve().parents[4]
 VERSION = "1.0.0"
+DEFAULT_COACH_MODEL = "gemma4:e4b"  # chosen on the owner's Mac, see docs/analysis/coach-rubric.md
 
 
 def _int(name: str, default: int, low: int, high: int) -> int:
@@ -25,6 +26,18 @@ def find_engine() -> str | None:
         return given
     places = ("/opt/homebrew/bin/stockfish", "/usr/local/bin/stockfish", "/opt/local/bin/stockfish", "/usr/games/stockfish")
     return shutil.which("stockfish") or next((p for p in places if os.access(p, os.X_OK)), None)
+
+
+def find_lc0() -> str | None:
+    """CHESS_LAB_LC0 first, then the Homebrew places. LCZero is optional."""
+    given = os.environ.get("CHESS_LAB_LC0")
+    if given:
+        return given
+    return shutil.which("lc0") or next((p for p in ("/opt/homebrew/bin/lc0", "/usr/local/bin/lc0") if os.access(p, os.X_OK)), None)
+
+
+def _path(name: str) -> Path | None:
+    return Path(os.environ[name]).expanduser() if os.environ.get(name) else None
 
 
 @dataclass(frozen=True)
@@ -44,6 +57,19 @@ class Settings:
     chesscom: str = field(default_factory=lambda: os.environ.get("CHESS_LAB_CHESSCOM_URL", "https://api.chess.com"))
     lichess: str = field(default_factory=lambda: os.environ.get("CHESS_LAB_LICHESS_URL", "https://lichess.org"))
     web_dist: Path = field(default_factory=lambda: Path(os.environ.get("CHESS_LAB_WEB_DIST", ROOT / "apps/web/dist")))
+    # A validated model card from app.analysis.calibration, see docs/analysis/calibration.md
+    calibration: Path | None = field(default_factory=lambda: _path("CHESS_LAB_CALIBRATION"))
+    # Optional engines and tables, see docs/analysis/optional-engines.md
+    lc0: str | None = field(default_factory=find_lc0)
+    lc0_weights: Path | None = field(default_factory=lambda: _path("CHESS_LAB_LC0_WEIGHTS"))
+    maia: Path | None = field(default_factory=lambda: _path("CHESS_LAB_MAIA"))
+    syzygy: tuple[Path, ...] = field(default_factory=lambda: tuple(Path(p).expanduser() for p in os.environ.get("CHESS_LAB_SYZYGY", "").split(os.pathsep) if p))
+    # The AI coach, see docs/analysis/coach.md. Local Ollama only; an empty model means template answers only.
+    coach_url: str = field(default_factory=lambda: os.environ.get("CHESS_LAB_COACH_URL", "http://127.0.0.1:11434"))
+    coach_model: str | None = field(default_factory=lambda: os.environ.get("CHESS_LAB_COACH_MODEL", DEFAULT_COACH_MODEL).strip() or None)
+    coach_seconds: int = field(default_factory=lambda: _int("CHESS_LAB_COACH_SECONDS", 180, 10, 900))
+    coach_tokens: int = field(default_factory=lambda: _int("CHESS_LAB_COACH_TOKENS", 1400, 100, 4000))
+    coach_context: int = field(default_factory=lambda: _int("CHESS_LAB_COACH_CONTEXT", 8192, 2048, 32768))
 
 
 @lru_cache
