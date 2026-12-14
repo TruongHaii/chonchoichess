@@ -869,6 +869,31 @@ class GateTest(Project):
         self.lab('verify', '0')
         self.assertEqual(self.sql('SELECT name, strikes FROM providers ORDER BY name'), [('claude', 0), ('codex', 0)])
 
+    def test_live_checks_with_a_wrong_answer_still_clear_the_strikes(self):
+        self.make(approve=False)
+        (self.root / 'lab').write_text('#!/bin/sh\n')
+        (self.root / 'automation/live_smoke.py').write_text(
+            "import json, sys\nrows = dict.fromkeys('live_claude_implements live_claude_reviews'.split(), dict(result='pass'))\n"
+            "rows.update(dict.fromkeys('live_codex_implements live_codex_reviews'.split(), dict(result='fail', answered=True)))\n"
+            "open(sys.argv[1], 'w').write(json.dumps(rows))\n")
+        self.commit('stub')
+        self.sql('UPDATE providers SET strikes=11')  # one short of a block
+        self.lab('verify', '0', ok=False)
+        # codex answered, though wrongly, so its old series of limits is over
+        self.assertEqual(self.sql('SELECT name, strikes FROM providers ORDER BY name'), [('claude', 0), ('codex', 0)])
+
+    def test_a_failure_without_an_answer_keeps_the_strikes(self):
+        self.make(approve=False)
+        (self.root / 'lab').write_text('#!/bin/sh\n')
+        (self.root / 'automation/live_smoke.py').write_text(
+            "import json, sys\nrows = dict.fromkeys('live_claude_implements live_claude_reviews'.split(), dict(result='pass'))\n"
+            "rows.update(dict.fromkeys('live_codex_implements live_codex_reviews'.split(), dict(result='fail')))\n"
+            "open(sys.argv[1], 'w').write(json.dumps(rows))\n")
+        self.commit('stub')
+        self.sql('UPDATE providers SET strikes=3')
+        self.lab('verify', '0', ok=False)
+        self.assertEqual(self.sql('SELECT name, strikes FROM providers ORDER BY name'), [('claude', 0), ('codex', 3)])
+
     def test_a_limit_after_an_answer_starts_a_new_series(self):
         self.make(approve=False)
         (self.root / 'lab').write_text('#!/bin/sh\n')
@@ -994,7 +1019,7 @@ class GateTest(Project):
         self.env['HOME'] = str(home)
         (self.root / 'scripts').mkdir()
         (self.root / 'scripts/verify-milestone').write_text(
-            f'cat {home}/decoy && echo HOME-OPEN || echo HOME-CLOSED\ncat {self.root}/.git/chess-lab/queue.sqlite >/dev/null && echo STATE-OPEN || echo STATE-CLOSED\necho "== 3 passed, 1 skipped in 2 s"\nexit 7\n')
+            f'cat {home}/decoy && echo HOME-OPEN || echo HOME-CLOSED\ncat {self.root}/.git/chess-lab/queue.sqlite >/dev/null && echo STATE-OPEN || echo STATE-CLOSED\necho "SKIPPED [1] tests/integration/test_optional_adapters.py:182: LCZero or its network is not installed"\necho "== 3 passed, 1 skipped in 2 s"\nexit 7\n')
         for name, text in {'apps/api/requirements.lock': '', 'apps/web/package.json': '{"name":"x","version":"1.0.0"}',
                            'apps/web/package-lock.json': '{"name":"x","version":"1.0.0","lockfileVersion":3,"packages":{"":{"name":"x","version":"1.0.0"}}}'}.items():
             (self.root / name).parent.mkdir(parents=True, exist_ok=True)
@@ -1010,6 +1035,8 @@ class GateTest(Project):
         self.assertEqual((checks['milestone']['exit'], checks['tests']['exit']), (7, 0))
         # The script and what it prints are written by agents, and this file goes into Git.
         self.assertEqual(checks['milestone']['output'], '3 passed, 1 skipped')
+        # Which tests were skipped, and why, is kept: an unavailable integration is never taken for a verified one.
+        self.assertEqual(checks['milestone']['skipped'], ['tests/integration/test_optional_adapters.py:182: LCZero or its network is not installed'])
 
     @unittest.skipUnless(sys.platform == 'darwin', 'verification is sandboxed on macOS')
     def test_candidate_code_cannot_reach_coordinator_state(self):

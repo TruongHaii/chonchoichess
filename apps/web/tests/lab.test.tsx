@@ -147,6 +147,20 @@ describe('deeper analysis', () => {
     await user.click(screen.getByRole('button', { name: 'Chạy cả bộ' }));
     await waitFor(() => expect(server.count('POST /tools/tablebase/runs')).toBe(1));
     expect(server.count('POST /tools/engine-comparison/runs')).toBe(0);  // not installed, so not asked
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Bộ công cụ' }), 'all');  // only a change of the filter
+    await screen.findByRole('article', { name: 'Thời điểm then chốt' });
+    await new Promise((done) => setTimeout(done, 50));
+    expect(server.count('POST /tools/tablebase/runs')).toBe(1);
+  });
+
+  it('keeps a cancel control for a run that is still going after a change of move', async () => {
+    let cancelled = 0;
+    const going = toolRun({ id: 'tr-9', toolId: 'tablebase', ply: 3, status: 'running', result: null, finishedAt: null, seconds: null });
+    serve(routes({ 'POST /tool-runs/tr-9/cancel': () => { cancelled++; return { body: { ...going, status: 'cancelled' } }; } }, CATALOG, [going]));
+    const { user } = await tools();
+    const stored = await screen.findByRole('region', { name: 'Các lần chạy đã lưu' });
+    await user.click(within(stored).getByRole('button', { name: 'Hủy' }));
+    expect(cancelled).toBe(1);
   });
 
   it('shows positional features on the board, only on their own position', async () => {

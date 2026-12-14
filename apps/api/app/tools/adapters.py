@@ -9,7 +9,7 @@ from pathlib import Path
 import chess
 
 from ..analysis import optional
-from .base import Availability, Evidence, Metric, ToolMetadata, ToolResult
+from .base import Availability, Evidence, Metric, ToolMetadata, ToolResult, bounded
 from .metrics import SIDES
 
 SETUP = "docs/analysis/optional-engines.md"
@@ -27,10 +27,10 @@ def _lc0(runtime: dict) -> Availability | None:
 
 
 class Tablebase:
-    metadata = ToolMetadata(id="tablebase", version="1", priority="P1", scope=("move", "game"), needs_review=False, settings=dict(limit=300),
+    metadata = ToolMetadata(id="tablebase", version="2", priority="P1", scope=("move", "game"), needs_review=False, settings=dict(limit=300),
                             algorithm="Local Syzygy probe (python-chess) of every covered position: WDL and DTZ for the side to move, and the result "
                                       "of each legal move. A win that the halfmove clock plus DTZ pushes past 100 half-moves counts as a draw by the "
-                                      "50-move rule. Positions with castling rights or more pieces than the tables are not covered.")
+                                      "50-move rule, before the move and after each legal move with the clock it leaves. Positions with castling rights or more pieces than the tables are not covered.")
 
     def __init__(self, tables=optional.Tables):
         self._tables = tables
@@ -41,7 +41,7 @@ class Tablebase:
         return Availability(available=True)
 
     def validate(self, settings: dict) -> None:
-        pass
+        bounded(settings, "limit", 1, 1000)
 
     def run(self, request, context):
         moves = [m for m in context.moves if not request.ply or m["ply"] == request.ply]
@@ -57,17 +57,20 @@ class Tablebase:
                 options = []
                 for legal in board.legal_moves:
                     board.push(legal)
-                    after = tables.probe(board)
+                    after, clock = tables.probe(board), board.halfmove_clock  # a capture or pawn move resets the clock
                     board.pop()
                     if after is not None:
-                        options.append(dict(uci=legal.uci(), san=board.san(legal), wdl=-after["wdl"], dtz=after["dtz"]))
+                        theirs = _practical(after["wdl"], after["dtz"], clock)
+                        options.append(dict(uci=legal.uci(), san=board.san(legal), wdl=-after["wdl"], dtz=after["dtz"], practical=FLIP[theirs]))
                 practical = _practical(before["wdl"], before["dtz"], board.halfmove_clock)
                 played = next((o for o in options if o["uci"] == move["uci"]), None)
-                top = max((o["wdl"] for o in options), default=None)
-                best = sorted((o for o in options if o["wdl"] == top), key=lambda o: abs(o["dtz"]) if top > 0 else -abs(o["dtz"]))
+                # Ranked by what the 50-move rule leaves of each result, then by the theoretical result and the distance.
+                top = max(((RANK[o["practical"]], o["wdl"]) for o in options), default=None)
+                best = sorted((o for o in options if (RANK[o["practical"]], o["wdl"]) == top), key=lambda o: abs(o["dtz"]) if top[1] > 0 else -abs(o["dtz"]))
+                changed = played is not None and (played["wdl"] < before["wdl"] or RANK[played["practical"]] < RANK[practical])
                 verdicts.append(dict(ply=move["ply"], side=move["side"], san=move["san"], result=optional.RESULTS[before["wdl"]], practical=practical,
-                                     dtz=before["dtz"], played=played and optional.RESULTS[played["wdl"]], changed=played is not None and played["wdl"] < before["wdl"],
-                                     best=[o["san"] for o in best[:5]]))
+                                     dtz=before["dtz"], played=played and optional.RESULTS[played["wdl"]], playedPractical=played and played["practical"],
+                                     changed=changed, best=[o["san"] for o in best[:5]]))
             pieces = tables.pieces
         if not positions:
             return ToolResult(status="unavailable", reason="NOT_COVERED", data=dict(pieces=pieces))
@@ -75,7 +78,12 @@ class Tablebase:
         return ToolResult(status="completed", coverage=dict(positions=positions, moves=len(moves)),
                           metrics=tuple(Metric(name=f"changes.{side}", value=changes[side], unit="count") for side in SIDES),
                           data=dict(positions=verdicts, changes=changes, pieces=pieces, source="syzygy"),
-                          evidence=tuple(Evidence(ply=v["ply"], feature=f"{v['result']}->{v['played']}") for v in verdicts if v["changed"]))
+                          evidence=tuple(Evidence(ply=v["ply"], feature=f"{v['result']}->{v['played']}" if v["played"] != v["result"] else f"{v['practical']}->{v['playedPractical']} (50-move rule)")
+                                         for v in verdicts if v["changed"]))
+
+
+RANK = {"win": 1, "draw": 0, "loss": -1}
+FLIP = {"win": "loss", "draw": "draw", "loss": "win"}
 
 
 def _practical(wdl: int, dtz: int, clock: int) -> str:

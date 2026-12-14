@@ -116,9 +116,15 @@ All checks passed, the four live checks included. Both reviews failed. All point
 
 ## Round 27, on `4c6041c`
 
-All checks passed, the live provider checks included. Codex failed the review with one point; Claude's review stopped
-at its usage limit. Held for the owner on 2026-12-13, not repaired, as the owner asked:
+All checks passed, the live provider checks included. Codex failed the review with three points; Claude's review
+stopped at its usage limit. Held for the owner on 2026-12-13, then fixed on 2026-12-14 at the owner's word, each with a
+failing test first:
 
-1. Codex: `automation/control.py:404`, the live check collector resets quota strikes only for passing checks. A provider
-   that answered with a valid but wrong review verdict is recorded as a failed check, so with 11 earlier strikes its
-   next quota answer would block the scheduler.
+1. `automation/control.py:404`: live checks cleared a provider's limit strikes only when they passed. A provider that
+   answered with a wrong verdict kept its strikes, so its next limit could block the scheduler. The live check now
+   records `answered` on a failed check that got an answer, and the gate clears strikes on it. A failure without an
+   answer (a broken fixture, a crash) still keeps them.
+2. `tests/automation/test_units.py:84`: the symlink test pointed into the shared `/tmp`. It now points into a folder
+   the test owns and checks that nothing was written there.
+3. `tests/automation/test_units.py:256`: the denied-programs test took its list from `sandbox.BLOCKED`, the same list
+   that writes the rule. The list is now written out in the test, so dropping a program from the rule fails it.

@@ -3,6 +3,7 @@ import dataclasses
 import threading
 import time
 
+import chess.engine
 from fastapi.testclient import TestClient
 import httpx
 import pytest
@@ -106,7 +107,7 @@ class Games:
 
     def run(self, request, context):
         return ToolResult(status="completed", metrics=(Metric(name="games", value=len(context.history), unit="count"),),
-                          data=dict(colors=[g["color"] for g in context.history]))
+                          data=dict(colors=[g["color"] for g in context.history], tactics=[g["tactics"] for g in context.history]))
 
 
 @pytest.fixture
@@ -344,3 +345,95 @@ def test_the_resource_panel_says_what_this_mac_gives_the_analysis(client):
     assert found["storage"]["databaseBytes"] > 0 and found["storage"]["games"] == 0
     assert [x["name"] for x in found["optional"]] == ["lc0", "lc0Weights", "maia", "syzygy", "calibration"]  # installed or not, on this Mac
     assert next(x for x in found["optional"] if x["name"] == "calibration")["installed"] is False  # no model in a test
+
+
+class Waits(Slow):
+    """An engine tool with a setting, so that each value is a run of its own."""
+    metadata = ToolMetadata(id="waits", version="1", priority="P1", scope=("game",), needs_review=False, algorithm="waits", cost="engine", settings=dict(n=0))
+
+
+class Crash(Double):
+    """Like LCZero that dies while it starts."""
+    metadata = ToolMetadata(id="crash", version="1", priority="P1", scope=("game",), needs_review=False, algorithm="dies")
+    error = chess.engine.EngineTerminatedError("engine process died unexpectedly")
+
+    def run(self, request, context):
+        raise self.error
+
+
+class QueuedCrash(Crash):
+    metadata = ToolMetadata(id="queued-crash", version="1", priority="P1", scope=("game",), needs_review=False, algorithm="dies", cost="engine")
+    error = RuntimeError("an unexpected bug")
+
+
+class Echo(Double):
+    metadata = ToolMetadata(id="echo", version="1", priority="P0", scope=("game",), needs_review=False, algorithm="names its game")
+
+    def run(self, request, context):
+        return ToolResult(status="completed", data=dict(game=context.game["id"]))
+
+
+@pytest.fixture
+def lone(config, provider, scripted):
+    tools = [Waits(), Crash(), QueuedCrash(), Echo()]
+    with TestClient(create(dataclasses.replace(config, job_seconds=5, queue=2), transport=httpx.MockTransport(provider), make_engine=lambda: scripted, tools=tools),
+                    base_url=ORIGIN) as running:
+        yield running
+
+
+def finished(client, reply) -> dict:
+    for _ in range(200):
+        if (now := client.get(f"{API}/tool-runs/{reply['id']}").json())["status"] not in ("queued", "running"):
+            return now
+        time.sleep(.05)
+    return now
+
+
+def test_the_engine_tool_queue_admits_only_its_capacity(lone, imported):
+    game = imported()
+    replies = [run(lone, "waits", gameId=game, settings=dict(n=n)) for n in range(4)]
+    assert [r.status_code for r in replies[:3]] == [202, 202, 202]  # one running, two waiting
+    assert replies[3].status_code == 429 and replies[3].json()["error"]["code"] == "QUEUE_FULL"
+    for reply in replies[:3]:
+        lone.post(f"{API}/tool-runs/{reply.json()['id']}/cancel")
+
+
+def test_a_tool_whose_engine_dies_is_finished_not_left_running(lone, imported):
+    game = imported()
+    died = run(lone, "crash", gameId=game).json()
+    assert (died["status"], died["errorCode"]) == ("failed", "ENGINE_FAILED")
+    queued = finished(lone, run(lone, "queued-crash", gameId=game).json())
+    assert (queued["status"], queued["errorCode"]) == ("failed", "TOOL_FAILED")
+    again = run(lone, "queued-crash", gameId=game).json()
+    assert again["id"] != queued["id"]  # a failed run is never reused
+
+
+def test_two_games_with_the_same_moves_keep_their_own_results(lone, imported):
+    from sqlalchemy.orm import make_transient
+    from app.db.models import Game
+    game = imported()
+    with lone.app.state.factory.begin() as db:
+        twin = db.get(Game, game)
+        db.expunge(twin)
+        make_transient(twin)
+        twin.id, twin.source_game_key = "twin-game", "twin-game"
+        db.add(twin)
+    first = run(lone, "echo", gameId=game).json()
+    second = run(lone, "echo", gameId="twin-game").json()
+    assert second["id"] != first["id"] and second["result"]["data"]["game"] == "twin-game"
+
+
+def test_a_tactics_run_of_one_move_does_not_replace_the_whole_game_in_history(client, provider):
+    from app.db.models import AnalysisRun, ToolRun
+    provider.add("2026-01", provider_game(1))
+    client.post(f"{API}/players/import", json=dict(username="alpha"))
+    game = client.get(f"{API}/players/alpha/games").json()["items"][0]["id"]
+    review = client.post(f"{API}/games/{game}/analyses", json={}).json()["id"]
+    client.app.state.jobs.wait(review)
+    with client.app.state.factory.begin() as db:
+        for n, ply in enumerate((None, 3)):  # the whole game first, then one move
+            db.add(ToolRun(id=f"t{n}", tool_id="tactics", tool_version="2", game_id=game, player_id=None, review_id=review, ply=ply, settings_json={},
+                           cache_key=f"k{n}", status="completed", result_json=dict(status="completed", data=dict(scope="game" if ply is None else "move")),
+                           error_code=None, created_at=1000 + n, finished_at=1000 + n, seconds=0.1))
+    found = run(client, "games", player="alpha").json()
+    assert found["result"]["data"]["tactics"] == [dict(scope="game")]

@@ -91,7 +91,7 @@ def list_games(username: str, request: Request, wanted: Annotated[s.GameQuery, Q
     with request.app.state.factory() as session:
         player, span, rules = _rules(session, username, wanted)
         rows = select(Game, PlayerGame).join(PlayerGame).where(*rules)
-        found, more = games.page(session, rows, wanted.cursor, wanted.limit, Game.end_time_utc, history.signature(wanted), wanted.sort == "oldest")
+        found, more = games.page(session, rows, wanted.cursor, wanted.limit, Game.end_time_utc, history.signature(wanted, player.normalized_username), wanted.sort == "oldest")
         review = games.review_status(session, [g.id for g, _ in found])
         return s.GamePage(items=[_card(g, review.get(g.id, "none"), link) for g, link in found], next_cursor=more, coverage=s.Coverage(**games.coverage(session, player)),
                           totals=s.Totals(**history.totals(session, rules)), period=s.PeriodCoverage(**history.certain(history.Known.load(session, player).months(span))))

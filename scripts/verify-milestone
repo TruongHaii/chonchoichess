@@ -13,7 +13,7 @@ need stockfish 'brew install stockfish'
 say 'Versions'
 "$PY" --version; node --version; echo quit | stockfish | head -1
 say 'API, scoring, storage and engine tests'
-(cd apps/api && "$PY" -m pytest -q -p no:cacheprovider)
+(cd apps/api && "$PY" -m pytest -q -rs -p no:cacheprovider)  # -rs names each skipped test and its reason for the evidence
 say 'The website uses the types of the checked-in contract'
 before=$(cksum < apps/web/src/api/schema.d.ts)
 npm --prefix apps/web run --silent api >/dev/null

@@ -105,16 +105,17 @@ Checks passed. Both reviews failed. Points and decisions of 2026-12-13:
 | Codex: the live checks free a random port before the app takes it, and another copy of this app could take it in between | **Kept.** Proving the owner of the port needs `lsof`, which the sandbox of the gate does not allow, or a change to how the app starts only for a test. The window is a few milliseconds on a random high port. The owner's site uses port 8100 |
 
 
-## Round 8, `3c591f4`
+## Round 8, `df588d0`
 
-Checks passed. Codex failed the review with six points; Claude's review stopped at its usage limit. Held for the owner
-on 2026-12-13, not repaired, as the owner asked:
+All checks passed. Codex failed the review with six points. Held for the owner on 2026-12-13, then fixed on 2026-12-14
+at the owner's word, each with a test that failed first. The analysis version is now `pipeline_v4`, so reviews made
+with the old rules are not reused.
 
 | Point | State |
 |---|---|
-| `jobs.py:203`, `engine.py:117`: the time limit of a job is checked only when the engine writes output | Held |
-| `pipeline.py:151`: a restricted comparison can leave a stronger candidate outside the compared pair | Held |
-| `pipeline.py:229`, `sacrifice.py:55`: Brilliant is given with two half-moves of evidence, the specification asks for four to eight | Held |
-| `classification.py:66`: the 95% limit is applied to the winning chance of the best move, not of the position before the move | Held |
-| `useReview.ts:31`: when the snapshot of the running review fails, its event stream and Cancel are lost | Held |
-| `Overview.tsx:29`: the average centipawn loss row does not show how many moves it covers | Held |
+| The job deadline was checked only when the engine sent output, so a silent engine held the worker until its 65-second watchdog | Fixed. A watcher asks the engine to stop as soon as the search is cancelled or out of time, and kills it after two more seconds |
+| A comparison of the best and the played move could leave out a stronger third candidate, and the played move was then called Best with no loss | Fixed. The comparison now holds every candidate of the wide search with the played move, at one budget |
+| Brilliant could rest on two plies of the acceptance line | Fixed. The line must be playable for four plies, unless the game ends sooner (section 5.4) |
+| Brilliant applied the 95% cutoff to the best move's estimate, not to the position before the move | Fixed. The position before the move must be below 95%, and an unknown value refuses the label |
+| When the snapshot of a running review could not be read, the review disappeared with its Cancel control | Fixed. The panel shows the error with Try again and keeps Cancel; Analyze is not offered |
+| The average loss did not say how many moves it rests on (section 5.3) | Fixed. A row under it shows the moves counted out of the side's moves |

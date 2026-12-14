@@ -71,8 +71,19 @@ function Start({ detail, review }: Pick<Props, 'detail' | 'review'>) {
   const { t } = useSettings();
   const [preset, setPreset] = useStored<Preset>('preset', 'standard');
   const [deep, setDeep] = useState(false);  // a deep review of the whole game is asked for each time, never remembered
-  const { run, running, start, cancel } = review;
+  const { run, running, lost, start, cancel } = review;
   const finished = run?.status === 'completed' && run.preset === preset;
+  if (lost && !running) {
+    return (
+      <section className="start">
+        <Failure error={lost.error} retry={lost.retry} />
+        <div className="row">
+          <button type="button" className="button small" onClick={() => cancel.mutate(lost.id)} disabled={cancel.isPending}>{t('analysis.cancel')}</button>
+        </div>
+        {cancel.error && <Failure error={cancel.error} />}
+      </section>
+    );
+  }
   if (running) {
     return (
       <section className="start">

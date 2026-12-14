@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { api, type GameDetail, type ToolCard, type ToolRun } from '@/api/client';
 import { Failure } from '@/components/ui';
@@ -18,7 +18,7 @@ export function ToolsTab({ detail, ply, onPly, onLine }: Props) {
   const catalog = useQuery({ queryKey: ['tools'], queryFn: ({ signal }) => api.tools(signal), staleTime: 30_000 });
   const [scope, setScope] = useState<'game' | 'move'>('game');
   const [set, setSet] = useState('all');
-  const [go, setGo] = useState(0);  // counts "run the set" presses; each card of the set starts once per press
+  const [go, setGo] = useState(0);  // counts "run the set" presses and never goes back, so a change of filter starts nothing
   const atMove = scope === 'move' && ply > 0;
   if (catalog.error) return <Failure error={catalog.error} retry={() => void catalog.refetch()} />;
   if (!catalog.data) return <p role="status" className="muted">{t('app.loading')}</p>;
@@ -35,7 +35,7 @@ export function ToolsTab({ detail, ply, onPly, onLine }: Props) {
       <p className="muted small-text">{t('tools.lead')}</p>
       <div className="tool-sets">
         <label className="field"><span>{t('sets.title')}</span>
-          <select value={set} onChange={(event) => { setSet(event.target.value); setGo(0); }}>
+          <select value={set} onChange={(event) => setSet(event.target.value)}>
             {['all', ...Object.keys(SETS)].map((name) => <option key={name} value={name}>{t(`sets.${name}` as Key)}</option>)}
           </select>
         </label>
@@ -64,7 +64,7 @@ function Card({ tool, detail, ply, onPly, onLine, go = 0 }: { tool: ToolCard; pl
   const name = t(`tool.${tool.id}` as Key) || tool.id;
   const asked = useRef(go);
   useEffect(() => {  // "run the set" starts this card once, if it can run and is not running already
-    if (go === asked.current) return;
+    if (go <= asked.current) return;
     asked.current = go;
     if (tool.available && !active && !start.isPending) start.mutate({ gameId: detail.game.id, ply, settings: changed });
   });
@@ -114,11 +114,16 @@ function Card({ tool, detail, ply, onPly, onLine, go = 0 }: { tool: ToolCard; pl
 function Stored({ detail, onPly, onLine }: Omit<Props, 'ply'>) {
   const { t, lang } = useSettings();
   const { value, metric } = useShow();
-  const runs = useQuery({ queryKey: ['tool-runs', detail.game.id], queryFn: ({ signal }) => api.gameToolRuns(detail.game.id, signal) });
+  const client = useQueryClient();
+  // Runs still going are listed too, so one started on another move can always be cancelled. The list follows them until they end.
+  const runs = useQuery({ queryKey: ['tool-runs', detail.game.id], queryFn: ({ signal }) => api.gameToolRuns(detail.game.id, signal),
+                          refetchInterval: (query) => (query.state.data?.items.some((run) => ACTIVE.includes(run.status)) ? 1000 : false) });
+  const stop = useMutation({ mutationFn: (run: string) => api.cancelTool(run), onSettled: () => void client.invalidateQueries({ queryKey: ['tool-runs', detail.game.id] }) });
+  const going = (runs.data?.items ?? []).filter((run) => ACTIVE.includes(run.status));
   const [chosen, setChosen] = useState<string[]>([]);
   const [open, setOpen] = useState<string | null>(null);
   const items = (runs.data?.items ?? []).filter((run) => !ACTIVE.includes(run.status));
-  if (!items.length) return null;
+  if (!items.length && !going.length) return null;
   const picked = chosen.map((id) => items.find((run) => run.id === id)).filter((run): run is ToolRun => !!run);
   const names = [...new Set(picked.flatMap((run) => outcome(run)?.metrics.map((m) => m.name) ?? []))];
   const toggle = (run: ToolRun) => {
@@ -129,6 +134,18 @@ function Stored({ detail, onPly, onLine }: Omit<Props, 'ply'>) {
   return (
     <section className="stored-runs" aria-label={t('tools.stored')}>
       <h3 className="tools-heading">{t('tools.stored')}</h3>
+      {going.length > 0 && (
+        <ul className="tool-list">
+          {going.map((run) => (
+            <li key={run.id}>
+              {t(`tool.${run.toolId}` as Key) || run.toolId}
+              <span className="muted small-text"> {run.ply ? t('tools.atMove', { ply: run.ply }) : t('tools.scope.game')} · {t(`toolStatus.${run.status}`)}</span>
+              <button type="button" className="button small" onClick={() => stop.mutate(run.id)} disabled={stop.isPending}>{t('analysis.cancel')}</button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {stop.error && <Failure error={stop.error} />}
       <p className="muted small-text">{t('tools.compareHint')}</p>
       <ul className="tool-list">
         {items.slice(0, 30).map((run) => (

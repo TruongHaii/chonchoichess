@@ -14,6 +14,7 @@ import threading
 import time
 import uuid
 
+import chess.engine
 from pydantic import ValidationError
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session, sessionmaker
@@ -33,8 +34,8 @@ ACTIVE = ("queued", "running")
 
 class ToolRuns:
     def __init__(self, factory: sessionmaker[Session], registry: Registry, runtime: Callable[[], dict], seconds: int = 3600,
-                 engine: Callable | None = None):
-        self._factory, self.registry, self._runtime, self._seconds, self._engine = factory, registry, runtime, seconds, engine
+                 engine: Callable | None = None, queue: int = 5):
+        self._factory, self.registry, self._runtime, self._seconds, self._engine, self._queue = factory, registry, runtime, seconds, engine, queue
         self._wake, self._closing = threading.Condition(), False
         self._flags: dict[str, threading.Event] = {}
         self._thread = threading.Thread(target=self._loop, name="tools", daemon=True)
@@ -59,8 +60,11 @@ class ToolRuns:
         runtime = self._runtime()
         return [(tool.metadata, tool.availability(runtime)) for tool in self.registry.tools.values()]
 
-    def submit(self, tool_id: str, request: Request) -> tuple[ToolRun, bool]:
-        """The stored run, whether it was reused, and nothing else: the caller looks at its status."""
+    def submit(self, tool_id: str, request: Request, admit: bool = True) -> tuple[ToolRun, bool]:
+        """The stored run, whether it was reused, and nothing else: the caller looks at its status.
+
+        A request may add an engine run only while fewer than `queue` wait; a requirement of a running tool is not a new request.
+        """
         tool = self.registry.get(tool_id)
         scope = "move" if request.ply is not None else "player" if request.player else "game"
         if scope not in tool.metadata.scope:
@@ -82,8 +86,11 @@ class ToolRuns:
                       review_id=inputs.get("review"), ply=request.ply, settings_json=settings, cache_key=key, status="queued", result_json=None,
                       error_code=None, created_at=int(time.time()), finished_at=None, seconds=None)
         unavailable = next((need for need in self.registry.order(tool_id) if not self.registry.tools[need].availability(self._runtime()).available), None)
-        with self._factory.begin() as db:
-            db.add(row)
+        with self._wake:  # counting and adding together, so two requests cannot both take the last place
+            if admit and not unavailable and self._cost(tool_id) != "instant" and self._waiting() >= self._queue:
+                raise AppError("QUEUE_FULL", 429, "Too many tools are waiting. Try again when one is done", True, limit=self._queue)
+            with self._factory.begin() as db:
+                db.add(row)
         if unavailable:
             reason = self.registry.tools[unavailable].availability(self._runtime()).reason or "UNAVAILABLE"
             return self._end(row.id, ToolResult(status="unavailable", reason=reason if unavailable == tool_id else f"REQUIRES:{unavailable}"), 0.0), False
@@ -119,6 +126,11 @@ class ToolRuns:
 
     # --- inside ---
 
+    def _waiting(self) -> int:
+        with self._factory() as db:
+            tools = db.scalars(select(ToolRun.tool_id).where(ToolRun.status == "queued"))
+            return sum(1 for name in tools if name in self.registry.tools and self._cost(name) != "instant")
+
     def _cost(self, tool_id: str) -> str:
         costs = [self.registry.tools[name].metadata.cost for name in self.registry.order(tool_id)]
         return "heavy" if "heavy" in costs else "engine" if "engine" in costs else "instant"
@@ -130,6 +142,7 @@ class ToolRuns:
             if request.game_id:
                 game = games.game(db, request.game_id)
                 found["game"] = game.pgn_hash
+                found["gameId"] = game.id  # a run is kept with its game, so two games with the same moves never share one
                 if any(self.registry.tools[name].metadata.needs_review or self.registry.tools[name].metadata.uses_review for name in self.registry.order(tool_id)):
                     review = self._review(db, request)
                     found["review"] = review.id if review else None
@@ -141,7 +154,7 @@ class ToolRuns:
                 found["reviews"] = [r for (r,) in done]
                 ids = db.scalars(select(PlayerGame.game_id).where(PlayerGame.player_id == player.id).order_by(PlayerGame.game_id))
                 found["games"] = hashlib.sha256(",".join(ids).encode()).hexdigest()  # stored games count too, reviewed or not
-                found["tactics"] = list(db.scalars(select(ToolRun.id).where(ToolRun.tool_id == "tactics", ToolRun.status == "completed",
+                found["tactics"] = list(db.scalars(select(ToolRun.id).where(ToolRun.tool_id == "tactics", ToolRun.status == "completed", ToolRun.ply.is_(None),
                                                                             ToolRun.game_id.in_(select(PlayerGame.game_id).where(PlayerGame.player_id == player.id))).order_by(ToolRun.id)))
         if request.ply is not None and request.game_id:
             with self._factory() as db:
@@ -219,7 +232,8 @@ class ToolRuns:
                                .join(AnalysisRun, AnalysisRun.game_id == Game.id).where(PlayerGame.player_id == row.player_id, AnalysisRun.status == "completed")
                                .order_by(Game.end_time_utc.desc(), AnalysisRun.finished_at.desc()))
             tactics = {}
-            for stored in db.scalars(select(ToolRun).where(ToolRun.tool_id == "tactics", ToolRun.status == "completed",
+            # Whole-game runs only: a run of one move holds that move's events, not the game's.
+            for stored in db.scalars(select(ToolRun).where(ToolRun.tool_id == "tactics", ToolRun.status == "completed", ToolRun.ply.is_(None),
                                                            ToolRun.game_id.in_(select(PlayerGame.game_id).where(PlayerGame.player_id == row.player_id))).order_by(ToolRun.created_at)):
                 tactics[stored.review_id] = stored.result_json["data"]  # the latest run for each review
             seen, out = set(), []
@@ -269,6 +283,12 @@ class ToolRuns:
         except (ValidationError, TypeError, ValueError, KeyError, IndexError) as error:
             log.error("tool %s failed: %s", row.tool_id, type(error).__name__)
             return self._end(run_id, None, time.monotonic() - begin, "failed", "TOOL_FAILED")
+        except (chess.engine.EngineError, OSError, TimeoutError) as error:  # LCZero that does not start or stops answering
+            log.error("tool %s: its engine failed: %s", row.tool_id, type(error).__name__)
+            return self._end(run_id, None, time.monotonic() - begin, "failed", "ENGINE_FAILED")
+        except Exception as error:  # whatever happens, a run that was claimed is finished
+            log.error("tool %s failed: %s", row.tool_id, type(error).__name__)
+            return self._end(run_id, None, time.monotonic() - begin, "failed", "TOOL_FAILED")
         finally:
             timer.cancel()
             self._flags.pop(run_id, None)
@@ -294,7 +314,7 @@ class ToolRuns:
         if parent.player_id:
             with self._factory() as db:
                 player = db.get(Player, parent.player_id).normalized_username
-        run, _ = self.submit(tool_id, Request(game_id=parent.game_id, player=player, ply=parent.ply, run_id=parent.review_id))
+        run, _ = self.submit(tool_id, Request(game_id=parent.game_id, player=player, ply=parent.ply, run_id=parent.review_id), admit=False)
         if run.status == "queued":
             run = self._execute(run.id)
         end = time.monotonic() + self._seconds

@@ -98,17 +98,33 @@ def test_a_missed_chance_follows_an_opponents_mistake():
     assert moment["kind"] == "missed-chance" and moment["missedPly"] == 3 and moment["plies"] == [2, 3]
 
 
-def test_expected_points_use_normalised_wdl_and_need_it():
-    result = run(metrics.ExpectedPoints, ply=3)
+def test_expected_points_compare_the_best_and_the_played_move_at_one_position():
+    """Section 5.3: EP of the engine's best move against EP of the played move, both from the search before the move."""
+    def move(ply, best_wdl, played_wdl, before=None, after=None, same=False):
+        san, uci = ("e4", "e2e4") if same else ("a3", "a2a3")
+        best = line(1, "e2e4", "e4", ev(30, wdl=best_wdl))
+        played = dict(uci=uci, san=san, eval=ev(10, wdl=played_wdl), pv=[uci], pvSan=[san])
+        return row(ply, san, uci, ev(30, wdl=before), ev(10, wdl=after), candidates=[best], played=played)
+    result = run(metrics.ExpectedPoints, ply=3, rows=(move(3, [300, 650, 50], [20, 800, 180]),))
     assert result.data["before"] == pytest.approx(.3 + .325) and result.data["after"] == pytest.approx(.02 + .4) and result.data["loss"] == pytest.approx(.205)
-    black = run(metrics.ExpectedPoints, ply=2)
+    black = run(metrics.ExpectedPoints, ply=2, rows=(move(2, [70, 900, 30], [70, 900, 30]),))
     assert black.data["before"] == pytest.approx(.03 + .45)  # Black's point of view
-    game = run(metrics.ExpectedPoints)
-    assert game.status == "partial" and game.coverage["withWdl"] == 3
+    # The engine's best move was played. The next search seeing less is no loss of this move.
+    top = run(metrics.ExpectedPoints, ply=1, rows=(move(1, [70, 900, 30], [70, 900, 30], before=[70, 900, 30], after=[60, 900, 40], same=True),))
+    assert top.data["loss"] == 0
+    game = run(metrics.ExpectedPoints, rows=(move(1, [70, 900, 30], [70, 900, 30], same=True), move(2, [70, 900, 30], [80, 900, 20]), move(3, None, None)))
+    assert game.status == "partial" and game.coverage["withWdl"] == 2
     assert metrics._points([500, 300, 300], "white") == pytest.approx((500 + 150) / 1100, abs=1e-4)  # normalised
     assert metrics._points([0, 0, 0], "white") is None and metrics._points([5, -1, 996], "white") is None
-    none = run(metrics.ExpectedPoints, rows=tuple({**r, "positionBefore": {**r["positionBefore"], "wdl": None}} for r in ROWS))
-    assert none.status == "unavailable" and none.reason == "NO_WDL"
+    none = run(metrics.ExpectedPoints, rows=tuple(move(n, None, None, before=[1, 998, 1], after=[1, 998, 1]) for n in (1, 2)))
+    assert none.status == "unavailable" and none.reason == "NO_WDL"  # positions alone are not the comparison of 5.3
+
+
+@pytest.mark.parametrize("tool, change", [(metrics.CriticalMoments, dict(limit=-1)), (metrics.CriticalMoments, dict(limit="many")),
+                                          (metrics.CriticalMoments, dict(threshold=-5)), (metrics.CriticalMoments, dict(threshold="x"))])
+def test_review_tools_refuse_out_of_range_settings(tool, change):
+    with pytest.raises((ValueError, TypeError)):
+        tool().validate({**tool.metadata.settings, **change})
 
 
 def test_a_missed_mate_that_stays_winning_ranks_below_a_lost_game():

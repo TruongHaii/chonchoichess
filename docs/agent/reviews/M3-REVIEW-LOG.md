@@ -19,3 +19,23 @@
 | `ToolsTab.tsx:38, 49, 65-70`: switching back to All can start an idle Deep Check again | Codex | Held |
 | `ToolsTab.tsx:49, 103-120`: after switching moves, a running move-scoped engine run has no cancel control | Codex | Held |
 | `control.py:334-342, 415-421`: the gate records `3 skipped` without the names of the skipped tests | Codex | Held |
+
+### Repair, 2026-12-14
+
+Fixed at the owner's word, each with a test that failed first. Tool versions changed where results change:
+`performance-trends` 3, `expected-points` 2, `tablebase` 2.
+
+| Point | Fix |
+|---|---|
+| Single-move tactics runs replaced the whole-game run in history | History and the player key use whole-game tactics runs only |
+| Trends mixed review levels | Reviews are grouped by level too; the chosen level is reported and each game row names its level |
+| Settings stored without checks | `performance-trends` checks `last`, `critical-moments` `limit` and `threshold`, `tactics` `threshold`, `time-management` its three settings and `tablebase` `limit`; out of range, text or booleans give `422 TOOL_SETTINGS` |
+| Optional engines read from the environment by ordinary tests | The tests use this Mac's LCZero, Maia and Syzygy paths only with `CHESS_LAB_TEST_OPTIONAL=1` |
+| No admission limit for engine tools | A request adds an engine tool run only while fewer than `CHESS_LAB_QUEUE` wait; otherwise `429 QUEUE_FULL` |
+| LCZero failure left the run running | Engine errors end the run as `ENGINE_FAILED`, any other error as `TOOL_FAILED` |
+| Cache keys without the game | The key holds the game id, so two games with the same moves keep their own runs |
+| Expected points from consecutive positions | The best and the played move are compared from the same search before the move; the best move played loses nothing |
+| Tablebase ignored the clock after each move | Each legal move is judged with the halfmove clock it leaves; a quiet move that lets the 50-move rule draw a win is a change |
+| Switching back to All started a set again | The set counter never goes back, and a card starts only on a new press |
+| No cancel for a run left on another move | Stored runs list runs still going, with Cancel, and follow them until they end |
+| Skipped tests not named in the evidence | `pytest -rs` names them, and the gate keeps each file, line and reason |

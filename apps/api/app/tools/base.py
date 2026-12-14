@@ -67,6 +67,14 @@ class ToolResult(Typed):
     reason: str | None = None            # why it is unavailable, partial or failed
 
 
+def bounded(settings: dict, name: str, low: float, high: float, whole: bool = True) -> None:
+    """A numeric setting within its range. Booleans, text and fractions of whole settings are refused, so nothing is stored for them."""
+    value = settings[name]
+    kinds = (int,) if whole else (int, float)
+    if isinstance(value, bool) or not isinstance(value, kinds) or not low <= value <= high:
+        raise ValueError(name)
+
+
 class Cancelled(Exception):
     """Raised inside a tool when its flag is set."""
 

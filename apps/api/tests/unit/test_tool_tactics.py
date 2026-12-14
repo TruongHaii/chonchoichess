@@ -84,3 +84,11 @@ def test_each_tactic_carries_its_counterplay():
     result = tool.run(Request(game_id="g"), Context(game=None, moves=(), review=dict(id="r", rows=rows, summary=dict(coverage=dict(total=1))),
                                                     results={}, settings=tool.metadata.settings))
     assert all(set(e["counterplay"]) == {"checks", "captures", "undefended", "mateInOne"} for e in result.data["events"])
+
+
+
+@pytest.mark.parametrize("value", ["abc", -1, 101, True, None])
+def test_the_tactics_threshold_is_checked_before_a_run(value):
+    from app.tools.tactics import Tactics
+    with pytest.raises((ValueError, TypeError)):
+        Tactics().validate(dict(threshold=value))

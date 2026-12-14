@@ -81,7 +81,7 @@ def create(config: Settings | None = None, *, transport=None, make_engine=None, 
         app.state.engine_version = (lambda: ("scripted", None)) if make_engine else engine_probe(config)
         runtime = lambda: dict(engine=app.state.engine_version()[0], settings=config)
         lend = make_engine or (lambda: Engine(config.engine, config.threads, config.hash_mb))  # for tools that search themselves
-        app.state.tools = ToolRuns(app.state.factory, Registry(default_tools() if tools is None else tools), runtime, config.job_seconds, lend)
+        app.state.tools = ToolRuns(app.state.factory, Registry(default_tools() if tools is None else tools), runtime, config.job_seconds, lend, config.queue)
         model = coach if coach is not None else (Ollama(config.coach_url, config.coach_model) if config.coach_model else None)
         app.state.coach = Coach(app.state.factory, model, lend if config.engine or make_engine else None,
                                 CoachBudget(seconds=config.coach_seconds, tokens=config.coach_tokens, context=config.coach_context), config.queue)

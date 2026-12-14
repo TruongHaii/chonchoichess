@@ -342,6 +342,12 @@ def skips(output):
     return found
 
 
+def product_skips(output):
+    """Skipped product tests as `pytest -rs` lists them: file, line and reason, each kept short. Nothing else of the output is kept."""
+    found = re.findall(r'^SKIPPED \[\d+\] ([\w./-]{1,200}\.py:\d{1,6}): (.{1,200})$', output, re.M)
+    return [f'{place}: {reason.strip()}' for place, reason in found][:50]
+
+
 def unproven(n, revision='HEAD'):
     """Exists while the last verification of this code has not passed. One marker per version of the code."""
     return state_dir() / f'unproven-m{n}-{evidence.digest(ROOT, revision)[:20]}'
@@ -401,7 +407,7 @@ def collect(db, n, state, head, registry):
             # A provider that answered a live check ends its series of limits first, so a limit met later in the
             # same run starts a new series instead of being added to the old one or erased with it.
             if not code:
-                answered(db, *{name.split('_')[1] for name, row in found.items() if row.get('result') == 'pass'})
+                answered(db, *{name.split('_')[1] for name, row in found.items() if row.get('result') == 'pass' or row.get('answered') is True})
             for provider in waits.keys() - set(away):
                 provider_limited(db, Quota(provider, waits[provider]))
         # A crashed or incomplete run fails every check it did not report.
@@ -417,8 +423,9 @@ def collect(db, n, state, head, registry):
         print(processes.end(worker.redact(output), 6000))
         # Agents write this script and what it prints. Only its counts go into a file that is meant for Git.
         counts = ', '.join(re.findall(r'\b\d{1,6} (?:live checks passed|passed|failed|skipped)\b', output))
-        return evidence.store(ROOT, n, head, checks=dict(milestone=outcome(
-            code, counts, command=' '.join(command), seconds=round(time.time() - begin), revision=head)))
+        row = outcome(code, counts, command=' '.join(command), seconds=round(time.time() - begin), revision=head)
+        row['skipped'] = product_skips(worker.redact(output))  # which integrations were missing, never a silent pass
+        return evidence.store(ROOT, n, head, checks=dict(milestone=row))
 
 
 def release_review(db, state, n, provider):

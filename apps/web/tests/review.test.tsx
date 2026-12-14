@@ -257,6 +257,27 @@ describe('saved moves', () => {
   });
 });
 
+describe('findings of the eighth review round', () => {
+  it('keeps the cancel control when the running review cannot be read', async () => {
+    let cancelled = 0;
+    serve({ ...gameRoutes(detail({ activeRunId: 'run-1' })), 'GET /analyses/run-1': () => failure('INTERNAL', 500),
+      'POST /analyses/run-1/cancel': () => { cancelled++; return { body: run({ status: 'cancelled' }) }; } });
+    const { user } = open(`/study?game=${id}`);
+    await user.click(await screen.findByRole('button', { name: 'Hủy' }));
+    expect(cancelled).toBe(1);
+    expect(screen.queryByRole('button', { name: 'Phân tích ván đấu' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Thử lại' })).toBeTruthy();
+  });
+
+  it('says how many moves the average loss rests on', async () => {
+    const data = run();
+    data.summary!.white.acplMoves = 1; data.summary!.white.moves = 20; data.summary!.black.acplMoves = 0; data.summary!.black.moves = 19;
+    serve(reviewed(data));
+    open(`/study?game=${id}`);
+    expect(cells(await screen.findByRole('row', { name: /Số nước tính mất tốt/ }))).toEqual(['1/20', '0/19']);
+  });
+});
+
 describe('findings of the first review round', () => {
   it('keeps playing by itself while a review sends results', async () => {
     const going = run({ status: 'running', moves: [], progress: 0, lastSeq: 1, summary: null });
