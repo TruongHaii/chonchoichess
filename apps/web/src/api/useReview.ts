@@ -75,5 +75,7 @@ export function useReview(detail: GameDetail | undefined) {
 
   const finished = shown.data && !outdated && shown.data.gameId === gameId ? shown.data : null;
   const running = active.data && active.data.gameId === gameId && isActive(active.data) ? active.data : null;
-  return { run: finished ?? running, running, loading: shown.isLoading || (outdated && !running), error: shown.error, start, cancel };
+  // A review that runs but whose snapshot could not be read stays a running review: it can be cancelled or read again.
+  const lost = activeId && active.error ? { id: activeId, error: active.error, retry: () => void active.refetch() } : null;
+  return { run: finished ?? running, running, lost, loading: shown.isLoading || (outdated && !running), error: shown.error, start, cancel };
 }
