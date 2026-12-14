@@ -128,3 +128,14 @@ failing test first:
    the test owns and checks that nothing was written there.
 3. `tests/automation/test_units.py:256`: the denied-programs test took its list from `sandbox.BLOCKED`, the same list
    that writes the rule. The list is now written out in the test, so dropping a program from the rule fails it.
+
+## Round 28, on `876d951`, 2026-12-14
+
+All checks passed (`./lab test`: 166, 2 skipped; the four live provider checks passed). Both reviews failed. This was
+the one repair round the owner allowed, so the points are held for the owner and not repaired again:
+
+| Point | By | State |
+|---|---|---|
+| `live_smoke.py:70-78, 104-106`: `implement()` counts every `RuntimeError`, `ProviderError` included, as a used attempt, so a provider that never answered (exit code, answer outside the schema, a fixture error) is recorded `answered` and its strikes are cleared. The round 27 test mocks the `False` return and misses this path | Claude and Codex | Held |
+| `live_smoke.py:88-109`, `control.py:399-406`: a provider that gives a valid review verdict and then meets its limit on the next fixture is recorded only with the limit, so the limit is added to the old series of strikes | Codex | Held |
+| `evidence.py:35-41`: evidence is rewritten in place; a kill during the write can leave truncated JSON that the next `./lab verify N` cannot read | Codex | Held |
