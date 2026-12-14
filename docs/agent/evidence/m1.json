@@ -23,5 +23,14 @@
     }
   },
   "digest": "bc99f02ff193fc351fc3cdc1e5e94eb37bde8d22aef4d663f39ced854adb950d",
-  "reviews": {}
+  "reviews": {
+    "claude": {
+      "checks": "13d8bc9b6e4a9f92e26cecc0dbdd7c416138dcd419b337526428ee316b5eb64b",
+      "findings": [
+        "apps/api/app/schemas/__init__.py:240 together with apps/api/app/routes/__init__.py:162 and :115: the round-8 fix made `acpl_moves: int` a required field of `SideSummary`. `pipeline.summarize` only writes it into newly stored summaries (apps/api/app/analysis/pipeline.py:264). There is no data migration: summaries live in the free-form `summary_json` column and 0001_core_tables.py is the only migration. `GET /analyses/{id}` builds `s.Analysis(..., summary=run.summary_json)` straight from the stored dict, so any completed review saved before this commit (pipeline_v1\u2013v3) raises a pydantic ValidationError. That error is not an AppError or RequestValidationError, so the API answers 500. The review log says these older reviews are deliberately kept ('Earlier reviews keep their version'). `game_detail` still picks them as `latestRunId` because it chooses the newest completed run of any version (routes/__init__.py:115). Scenario: the owner upgrades, or restores a backup, and opens a game reviewed before this commit. The right panel shows an error instead of the stored review until a new review finishes. If the field were read leniently, Overview.tsx:30 would show 'undefined/N' instead. No test loads a summary without `acplMoves`. Fix: give the field a default or a nullable fallback (for example, compute it from the stored rows), or migrate the stored summaries, and add a test that reads a pre-v4 summary."
+      ],
+      "revision": "e321aacc04870a3bed366580f1d41cb265ba0c4d",
+      "verdict": "FAIL"
+    }
+  }
 }
