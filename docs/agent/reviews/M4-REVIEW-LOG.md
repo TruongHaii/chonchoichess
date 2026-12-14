@@ -14,6 +14,19 @@ Evidence: `b37a230` on `m4/integration`. Both reviews failed. Held for the owner
 | `validate.py:240-253`: move numbers are derived from the half-move index, so a PGN starting from a position with Black to move on move 25 has a correct `25...Nf6` refused | Codex | Held |
 | `tests/live/coach.py`: `CHESS_LAB_COACH_REPORT` accepts any path, so an inherited value could write questions and answers outside the project | Codex | Held |
 
+### Repair, 2026-12-14
+
+Fixed at the owner's word, each with a test that failed first (the report path by trying three paths outside it):
+
+| Point | Fix |
+|---|---|
+| Whole-game recommendations could not be replayed | Each recommendation stores the half-move it replaces, and the page replays it from there; "show on board" marks the move of the first annotated record |
+| The export held the answers of unsolved positions | The export holds solutions only of positions solved or revealed, as the page does |
+| Answers of the visit stayed after clearing | Clearing also forgets the answers given during the visit |
+| History of one game shared between players | History and clearing are per player: a player's page reads only that player's answers, the study page only those asked without a player |
+| Move numbers derived from the half-move count | Move numbers come from the position of each record (its FEN), so games from a set-up position are checked right |
+| The live report path was unrestricted | `CHESS_LAB_COACH_REPORT` must name a `.json` file inside the project's ignored `.runtime` folder |
+
 ## Owner walkthrough, section 11, on a copy of the live database
 
 On 2026-12-14 with the code of `739421c`, on a copy of `.runtime/chess-lab.sqlite` (migration 0002): upgraded to 0004

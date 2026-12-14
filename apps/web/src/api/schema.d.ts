@@ -538,7 +538,7 @@ export interface paths {
         post?: never;
         /**
          * Coach Clear
-         * @description Without gameId, every coach answer is deleted.
+         * @description Without gameId and player, every coach answer is deleted. With them, only that game's or player's.
          */
         delete: operations["coach_clear_api_v1_coach_history_delete"];
         options?: never;
@@ -3780,6 +3780,7 @@ export interface operations {
         parameters: {
             query?: {
                 gameId?: string | null;
+                player?: string | null;
             };
             header?: never;
             path?: never;

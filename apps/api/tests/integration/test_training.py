@@ -139,3 +139,15 @@ def test_the_plan_names_weaknesses_only_with_five_reviewed_games(client, provide
     found = ask(client, kind="plan", player="alpha", language="vi")
     assert found["validation"] == "template" and str(count) in found["answer"]["summary"]
     assert "hệ số" in " ".join(found["answer"]["uncertainties"])  # no rating promise
+
+
+
+def test_the_export_holds_no_answer_of_a_position_not_yet_solved_or_revealed(client, provider):
+    player(client, provider)
+    items = build(client)
+    shown = at(items, 7)
+    client.post(f"{API}/practice/{shown['id']}/reveal")
+    exported = {i["id"]: i for i in client.get(f"{API}/coach/export").json()["practice"]}
+    assert exported[shown["id"]]["solutions"]
+    assert all(i["solutions"] is None for key, i in exported.items() if key != shown["id"] and i["state"] in ("new", "tried"))
+    assert any(i["state"] == "new" for i in exported.values())

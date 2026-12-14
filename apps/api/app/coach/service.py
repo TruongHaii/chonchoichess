@@ -149,20 +149,24 @@ class Coach:
                 time.sleep(.05)
         return self.get(message_id)
 
+    def _threads(self, db: Session, game_id: str | None, player: str | None) -> list:
+        """The threads of one player, or the ones asked without a player. Never another player's personal answers."""
+        who = CoachThread.player_id == games.player(db, player).id if player else CoachThread.player_id.is_(None)
+        if game_id:
+            return [CoachThread.game_id == game_id, who]
+        return [who, CoachThread.scope == "player"] if player else []
+
     def history(self, game_id: str | None, player: str | None) -> list[CoachMessage]:
         with self._factory() as db:
-            query = select(CoachMessage).join(CoachThread, CoachThread.id == CoachMessage.thread_id)
-            if game_id:
-                query = query.where(CoachThread.game_id == game_id)
-            if player:
-                query = query.where(CoachThread.player_id == games.player(db, player).id, CoachThread.scope == "player")
+            query = select(CoachMessage).join(CoachThread, CoachThread.id == CoachMessage.thread_id).where(*self._threads(db, game_id, player))
             return list(db.scalars(query.order_by(CoachMessage.created_at, CoachMessage.id)))
 
-    def clear(self, game_id: str | None) -> int:
+    def clear(self, game_id: str | None, player: str | None = None) -> int:
+        """Without game and player, every coach answer is deleted."""
         with self._factory.begin() as db:
-            if game_id:
-                return db.execute(delete(CoachThread).where(CoachThread.game_id == game_id)).rowcount
-            return db.execute(delete(CoachThread)).rowcount
+            if not game_id and not player:
+                return db.execute(delete(CoachThread)).rowcount
+            return db.execute(delete(CoachThread).where(*self._threads(db, game_id, player))).rowcount
 
     def export(self) -> dict:
         """Everything the coach and practice stored, for the owner. No setting, path or secret."""
@@ -176,8 +180,9 @@ class Coach:
                     messages=[dict(id=m.id, threadId=m.thread_id, runId=m.run_id, ply=m.ply, kind=m.kind, language=m.language, level=m.level,
                                    question=m.question, status=m.status, answer=m.answer_json, validation=m.validation, problems=m.problems_json,
                                    provider=m.provider, model=m.model, createdAt=m.created_at) for m in messages],
+                    # An answer leaves only with a position that was solved or revealed, as on the page (section 8.5).
                     practice=[dict(id=i.id, playerId=i.player_id, gameId=i.game_id, runId=i.run_id, ply=i.ply, fen=i.fen, state=i.state,
-                                   solutions=i.solutions_json, hints=i.hints, createdAt=i.created_at) for i in items],
+                                   solutions=i.solutions_json if i.state in ("solved", "revealed") else None, hints=i.hints, createdAt=i.created_at) for i in items],
                     attempts=[dict(itemId=a.item_id, uci=a.uci, san=a.san, verdict=a.verdict, verifiedBy=a.verified_by, createdAt=a.created_at) for a in attempts])
 
     # --- inside ---

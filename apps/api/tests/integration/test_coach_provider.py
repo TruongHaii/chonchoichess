@@ -196,3 +196,14 @@ def test_only_the_summary_and_the_claims_are_required_so_a_model_can_end_its_ans
     assert validate.SCHEMA["required"] == ["summary", "claims"]
     draft, problems = validate.Draft.model_validate(dict(summary="x", claims=[])), []
     assert draft.recommendations == [] and draft.boardAnnotations == [] and draft.uncertainties == []
+
+
+
+def test_history_belongs_to_the_player_who_asked(coached, provider, ollama):
+    (game, run), = player(coached, provider)
+    mine = ask(coached, kind="move", gameId=game, ply=7, runId=run, language="en", player="alpha")
+    plain = ask(coached, kind="game", gameId=game, runId=run, language="en")
+    read = lambda **who: [h["id"] for h in coached.get(f"{API}/coach/history", params=dict(gameId=game, **who)).json()["items"]]
+    assert read(player="alpha") == [mine["id"]] and read() == [plain["id"]]  # never another player's personal answer
+    assert coached.delete(f"{API}/coach/history", params=dict(gameId=game, player="alpha")).json() == dict(deleted=1)
+    assert read(player="alpha") == [] and read() == [plain["id"]]

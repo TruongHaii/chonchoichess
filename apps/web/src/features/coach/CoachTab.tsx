@@ -36,7 +36,8 @@ export function CoachTab({ detail, runId, ply, onPly, onLine }: Props) {
   const [waiting, setWaiting] = useState<string | null>(null);
   const [fresh, setFresh] = useState<CoachReply[]>([]);  // answered just now, shown before the history is read again
   const status = useQuery({ queryKey: ['coach'], queryFn: ({ signal }) => api.coach(signal), staleTime: 30_000 });
-  const history = useQuery({ queryKey: ['coach-history', gameId], queryFn: ({ signal }) => api.coachHistory({ gameId }, signal) });
+  // Answers are personal: each player's page reads only that player's, and the study page only those asked without one.
+  const history = useQuery({ queryKey: ['coach-history', gameId, username ?? null], queryFn: ({ signal }) => api.coachHistory({ gameId, player: username }, signal) });
   const pending = useQuery({
     queryKey: ['coach-answer', waiting], enabled: !!waiting, queryFn: ({ signal }) => api.answer(waiting!, signal),
     refetchInterval: (query) => (query.state.data && !ACTIVE.includes(query.state.data.status) ? false : 1000),
@@ -55,7 +56,8 @@ export function CoachTab({ detail, runId, ply, onPly, onLine }: Props) {
     onSuccess: (reply) => { setWaiting(reply.id); if (reply.kind === 'question') setQuestion(''); },
   });
   const cancel = useMutation({ mutationFn: (id: string) => api.cancelAnswer(id), onSuccess: () => setWaiting(null) });
-  const clear = useMutation({ mutationFn: () => api.clearCoach(gameId), onSuccess: () => client.invalidateQueries({ queryKey: ['coach-history', gameId] }) });
+  const clear = useMutation({ mutationFn: () => api.clearCoach({ gameId, player: username }),
+    onSuccess: () => { setFresh([]); void client.invalidateQueries({ queryKey: ['coach-history', gameId] }); } });
 
   if (!runId) return <p className="muted">{t('coach.needReview')}</p>;
   const stored = history.data?.items ?? [];

@@ -83,7 +83,8 @@ export const api = {
   cancelAnswer: (id: string) => call<CoachReply>('POST', `/coach/questions/${name(id)}/cancel`),
   coachHistory: (query: { gameId?: string; player?: string }, signal?: AbortSignal) =>
     call<Schemas['CoachHistory']>('GET', `/coach/history?${new URLSearchParams(Object.entries(query).filter(([, v]) => v) as [string, string][])}`, undefined, signal),
-  clearCoach: (gameId?: string) => call<Schemas['Deleted']>('DELETE', `/coach/history${gameId ? `?gameId=${name(gameId)}` : ''}`),
+  clearCoach: (query: { gameId?: string; player?: string } = {}) =>
+    call<Schemas['Deleted']>('DELETE', `/coach/history?${new URLSearchParams(Object.entries(query).filter(([, v]) => v) as [string, string][])}`),
   coachExport: () => call<Schemas['CoachExport']>('GET', '/coach/export'),
   plan: (username: string, signal?: AbortSignal) => call<StudyPlan>('GET', `/players/${name(username)}/plan`, undefined, signal),
   practice: (username: string, signal?: AbortSignal) => call<Schemas['PracticeList']>('GET', `/players/${name(username)}/practice`, undefined, signal),

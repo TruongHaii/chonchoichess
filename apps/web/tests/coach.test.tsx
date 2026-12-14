@@ -2,7 +2,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { CoachReply, GameDetail, PracticeItem } from '@/api/client';
 import { startLevel } from '@/features/coach/CoachTab';
-import { analysis, copy, gameDetail, gameRoutes, id, open, type Routes, serve } from './helpers';
+import { analysis, copy, gameDetail, gamePage, gameRoutes, id, open, type Routes, serve } from './helpers';
 
 const MODEL = { provider: 'ollama', model: 'qwen3:4b', endpoint: 'http://127.0.0.1:11434', remote: false, available: true, reason: null, mode: 'model' as const };
 const TEMPLATE = { provider: 'template', model: null, endpoint: null, remote: false, available: false, reason: 'TEMPLATE_ONLY', mode: 'template' as const };
@@ -60,6 +60,44 @@ describe('AI guide', () => {
     expect(ply(place())).toBe(2);
     await user.click(within(answer).getByRole('button', { name: 'Hiện trên bàn cờ' }));
     expect(document.querySelector('[data-square="f3"]')!.className).toContain('marked');
+  });
+
+  it('replays a line recommended in a review of the whole game from its own move', async () => {
+    const game = reply({ id: 'g1', kind: 'game', ply: null });
+    (game.answer as unknown as { recommendations: { ply?: number }[] }).recommendations[0]!.ply = 3;
+    serve(routes({}, MODEL, [game]));
+    const { user, place } = await coach(`/study?game=${id}&ply=0`);
+    const answer = await screen.findByRole('article', { name: 'Nhận xét cả ván' });
+    await user.click(within(answer).getByRole('button', { name: 'Xem biến trên bàn cờ' }));
+    expect(ply(place())).toBe(2);
+  });
+
+  it('forgets the answers of this visit when the history is cleared', async () => {
+    let cleared = false;
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    serve(routes({
+      'POST /coach/questions': () => ({ status: 202, body: reply({ status: 'queued', answer: null, validation: null }) }),
+      'GET /coach/questions/c1': () => ({ body: reply({}) }),
+      'DELETE /coach/history': () => { cleared = true; return { body: { deleted: 1 } }; },
+    }, MODEL, []));
+    const { user } = await coach();
+    await user.click(await screen.findByRole('button', { name: /Giải thích 2\.Bc4/ }));
+    await screen.findByRole('article', { name: 'Giải thích nước đi' }, { timeout: 4000 });
+    await user.click(screen.getByRole('button', { name: 'Xóa lịch sử trợ lý của ván này' }));
+    await waitFor(() => expect(cleared).toBe(true));
+    await waitFor(() => expect(screen.queryByRole('article', { name: 'Giải thích nước đi' })).toBeNull());
+    vi.restoreAllMocks();
+  });
+
+  it('reads and clears only the history of the player whose page this is', async () => {
+    const asked: string[] = [];
+    serve({
+      ...routes({ 'GET /coach/history': (_, url) => { asked.push(url.search); return { body: { items: [] } }; } }, MODEL, []),
+      'GET /players/alpha/games': () => ({ body: { ...copy(gamePage), period: { complete: true, notLoaded: 0, failed: 0, stale: 0 } } }),
+    });
+    await coach(`/players/alpha?game=${id}&ply=3`);
+    await waitFor(() => expect(asked.length).toBeGreaterThan(0));
+    expect(new URLSearchParams(asked[0]).get('player')).toBe('alpha');
   });
 
   it('never shows an answer about another move as the current one', async () => {

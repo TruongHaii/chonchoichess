@@ -230,3 +230,30 @@ def test_a_winning_chance_belongs_to_the_side_of_its_record(packets, template, p
     answer.update(summary="Nxe5 was a mistake.", claims=[dict(text=text, evidenceIds=["ply7:played"])],
                   recommendations=[dict(san="Nxd4", pvId="pv:ply7:best", why="It wins a knight.")])
     assert codes(packet, answer) == problems
+
+
+@pytest.mark.parametrize("text, problems", [("Stockfish preferred 25.Nxd4.", set()), ("Stockfish preferred 4.Nxd4.", {"WRONG_MOVE_NUMBER"})])
+def test_move_numbers_follow_the_position_not_the_count_of_half_moves(packets, text, problems):
+    """A game that began from a position on move 22: half-move 7 is White's 25th move."""
+    import re
+    packet = copy.deepcopy(packets["move_en"])
+    later = lambda fen: " ".join([*fen.split()[:5], str(int(fen.split()[5]) + 21)])
+    packet.fen = later(packet.fen)
+    for line in packet.lines.values():
+        line["fen"] = later(line["fen"])
+    for fact in packet.facts.values():
+        if isinstance(fact, dict) and fact.get("moveNumber"):
+            fact["moveNumber"] = re.sub(r"\d+", lambda m: str(int(m.group()) + 21), fact["moveNumber"], count=1)
+    answer = good(packet)
+    answer.update(summary="Nxe5 was a mistake.", claims=[dict(text=text, evidenceIds=["ply7:best"])],
+                  recommendations=[dict(san="Nxd4", pvId="pv:ply7:best", why="It wins a knight.")])
+    assert codes(packet, answer) == problems
+
+
+def test_a_recommendation_of_a_whole_game_review_knows_its_move(packets):
+    packet = packets["game_en"]
+    pv = next(k for k, line in packet.lines.items() if (packet.facts.get(line.get("evidence", "")) or {}).get("ply"))
+    start = packet.facts[packet.lines[pv]["evidence"]]["ply"]
+    draft = validate.Draft.model_validate(dict(summary="A review.", claims=[], recommendations=[dict(san=packet.lines[pv]["san"][0], pvId=pv, why="Better.")]))
+    shown = validate.finish(draft, packet, "game", {})
+    assert shown["recommendations"][0]["ply"] == start  # the board replays it from that move

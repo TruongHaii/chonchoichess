@@ -15,7 +15,11 @@ from server import ROOT, Server
 
 PLAYER = os.environ.get("CHESS_LAB_SMOKE_PLAYER", "erik")
 GAMES = 5
-REPORT = Path(os.environ.get("CHESS_LAB_COACH_REPORT", ROOT / ".runtime/coach-report.json"))
+# The report holds questions and answers. It is written only inside the project's ignored .runtime folder, whatever a
+# variable inherited from elsewhere says.
+REPORT = Path(os.environ.get("CHESS_LAB_COACH_REPORT", ROOT / ".runtime/coach-report.json")).expanduser().resolve()
+if not REPORT.is_relative_to((ROOT / ".runtime").resolve()) or REPORT.suffix != ".json":
+    raise SystemExit(f"CHESS_LAB_COACH_REPORT must name a .json file inside {ROOT / '.runtime'}")
 passed = 0
 
 

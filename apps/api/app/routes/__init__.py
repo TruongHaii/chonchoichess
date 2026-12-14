@@ -410,9 +410,9 @@ def coach_history(request: Request, game_id: Annotated[str | None, Query(alias="
 
 
 @router.delete("/coach/history")
-def coach_clear(request: Request, game_id: Annotated[str | None, Query(alias="gameId")] = None) -> s.Deleted:
-    """Without gameId, every coach answer is deleted."""
-    return s.Deleted(deleted=request.app.state.coach.clear(game_id))
+def coach_clear(request: Request, game_id: Annotated[str | None, Query(alias="gameId")] = None, player: str | None = None) -> s.Deleted:
+    """Without gameId and player, every coach answer is deleted. With them, only that game's or player's."""
+    return s.Deleted(deleted=request.app.state.coach.clear(game_id, player))
 
 
 @router.get("/coach/export")

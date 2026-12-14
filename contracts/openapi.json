@@ -2795,7 +2795,7 @@
       },
       "delete": {
         "summary": "Coach Clear",
-        "description": "Without gameId, every coach answer is deleted.",
+        "description": "Without gameId and player, every coach answer is deleted. With them, only that game's or player's.",
         "operationId": "coach_clear_api_v1_coach_history_delete",
         "parameters": [
           {
@@ -2812,6 +2812,22 @@
                 }
               ],
               "title": "Gameid"
+            }
+          },
+          {
+            "name": "player",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Player"
             }
           }
         ],

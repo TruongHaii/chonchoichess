@@ -237,19 +237,27 @@ def check(raw: str | dict, packet) -> tuple[Draft | None, list[dict]]:
         moves = {u[:4] for u in (source or {}).get("uci", [])[:1]} | {(facts.get(a.evidenceId) or {}).get("uci", "")[:4]}
         if uci not in moves:
             add("ANNOTATION", f"{uci} is not the move of {a.evidenceId}")
-    # Move numbers written before a move are those of that move: the half-moves where the records hold it.
-    known: dict[str, set[int]] = {}
+    # Move numbers written before a move are those of that move, read from the position where the records hold it:
+    # a game from a set-up position can start on any move and with either side.
+    start_of: dict[int, tuple[int, bool]] = {}
+    for line in lines.values():
+        ply = (facts.get(line.get("evidence", "")) or {}).get("ply")
+        if ply and line.get("fen"):
+            start_of[ply] = _numbering(line["fen"])
+    known: dict[str, set[tuple[int, bool]]] = {}
     for f in facts.values():
         if isinstance(f, dict) and f.get("san") and f.get("ply"):
-            known.setdefault(_bare(f["san"]), set()).add(f["ply"])
+            at = start_of.get(f["ply"]) or _label(f.get("moveNumber")) or ((f["ply"] + 1) // 2, f["ply"] % 2 == 1)
+            known.setdefault(_bare(f["san"]), set()).add(at)
     for line in lines.values():
-        start = (facts.get(line.get("evidence", "")) or {}).get("ply")
-        for k, san in enumerate(line["san"] if start else []):
-            known.setdefault(_bare(san), set()).add(start + k)
+        at = _numbering(line["fen"]) if line.get("fen") else None
+        for san in line["san"] if at else []:
+            known.setdefault(_bare(san), set()).add(at)
+            at = (at[0], False) if at[1] else (at[0] + 1, True)
     for text in texts:
         for m in NUMBERED.finditer(text):
-            plies, white = known.get(_bare(m.group("san"))), m.group(2) == "."
-            if plies and not any((p + 1) // 2 == int(m.group(1)) and (p % 2 == 1) == white for p in plies):
+            places = known.get(_bare(m.group("san")))
+            if places and (int(m.group(1)), m.group(2) == ".") not in places:
                 add("WRONG_MOVE_NUMBER", m.group())
     # A winning chance is that of the side that made the move of its record.
     for claim in draft.claims:
@@ -326,12 +334,25 @@ def check(raw: str | dict, packet) -> tuple[Draft | None, list[dict]]:
     return draft, problems
 
 
+def _numbering(fen: str) -> tuple[int, bool]:
+    """Move number and whether White is to move, from the last two fields of a FEN."""
+    parts = fen.split()
+    return int(parts[5]), parts[1] == "w"
+
+
+def _label(text) -> tuple[int, bool] | None:
+    match = re.fullmatch(r"(\d+)(\.\.\.|…|\.)", str(text or ""))
+    return (int(match[1]), match[2] == ".") if match else None
+
+
 def finish(draft: Draft, packet, kind: str, provider: dict) -> dict:
     """The answer as stored and shown: the model's draft plus what the server knows about it."""
     recommendations = []
     for r in draft.recommendations:
         line = packet.lines[r.pvId]
-        recommendations.append(dict(san=line["san"][0], uci=line["uci"][0], pvId=r.pvId, why=r.why, line=dict(fen=line["fen"], uci=line["uci"], san=line["san"])))
+        # The half-move it replaces, so a whole-game answer can replay it from its own position.
+        ply = (packet.facts.get(line.get("evidence", "")) or {}).get("ply")
+        recommendations.append(dict(san=line["san"][0], uci=line["uci"][0], pvId=r.pvId, why=r.why, ply=ply, line=dict(fen=line["fen"], uci=line["uci"], san=line["san"])))
     plies = {ref: packet.facts[ref].get("ply") for c in draft.claims for ref in c.evidenceIds if ref in packet.facts}
     return dict(language=packet.language, scope=packet.scope, kind=kind, summary=draft.summary,
                 claims=[dict(text=c.text, evidenceIds=c.evidenceIds) for c in draft.claims], recommendations=recommendations,
