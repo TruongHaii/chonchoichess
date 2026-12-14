@@ -54,6 +54,16 @@
       ],
       "revision": "2bdf04747b5c9aec6acb9af4c57d54960e0b1a06",
       "verdict": "FAIL"
+    },
+    "codex": {
+      "checks": "ac029f59cb43374d1e1e26b141849773bf74dc1c19510a7fdb5198905901b6a6",
+      "findings": [
+        "automation/live_smoke.py:70\u201378 and 104\u2013106: Three ProviderError exceptions exhaust the implementation retries and return False even if the CLI never produced an answer. The report labels that failure answered=True, so automation/control.py:404 clears the provider\u2019s consecutive-limit count. The test at tests/automation/test_live_smoke.py:27 mocks the False return and therefore misses the no-answer path.",
+        "automation/live_smoke.py:88\u2013109 and automation/control.py:399\u2013406: If a provider returns a valid review verdict and then hits its quota on the next fixture, the smoke report records only the limit. The coordinator adds that limit to the previous streak. A provider with 11 prior strikes can therefore block the scheduler even though its intervening verdict ended the streak.",
+        "automation/evidence.py:35\u201341: Evidence is rewritten in place. If verification is killed during the write, it can leave truncated JSON. The next `./lab verify N` reads that same file before replacing it, so retrying cannot recover until the owner repairs or restores the evidence file."
+      ],
+      "revision": "60aacda774183134fe58cf76c2d2a48646a51d95",
+      "verdict": "FAIL"
     }
   }
 }
