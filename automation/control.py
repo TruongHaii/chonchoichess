@@ -401,7 +401,7 @@ def collect(db, n, state, head, registry):
             # A provider that answered a live check ends its series of limits first, so a limit met later in the
             # same run starts a new series instead of being added to the old one or erased with it.
             if not code:
-                answered(db, *{name.split('_')[1] for name, row in found.items() if row.get('result') == 'pass'})
+                answered(db, *{name.split('_')[1] for name, row in found.items() if row.get('result') == 'pass' or row.get('answered') is True})
             for provider in waits.keys() - set(away):
                 provider_limited(db, Quota(provider, waits[provider]))
         # A crashed or incomplete run fails every check it did not report.

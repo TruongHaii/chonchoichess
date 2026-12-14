@@ -47,11 +47,14 @@ SACRIFICE = dict(line=["a1a2"], san=["Ra2"], materialDelta=[-3, -3])
 
 
 def test_brilliant_needs_every_condition():
-    good = dict(best=70, played=69, sacrifice=SACRIFICE, confirmed=True)
+    good = dict(best=70, played=69, sacrifice=SACRIFICE, confirmed=True, before=at(70))
     assert label(**good)[0] == "brilliant"
     assert label(**{**good, "confirmed": False})[0] == "excellent"
     assert label(**{**good, "sacrifice": None})[0] == "excellent"
-    assert label(**{**good, "best": 96, "played": 96})[0] == "excellent"
+    assert label(**{**good, "before": at(96)})[0] == "excellent"  # already overwhelming before the move
+    assert label(**{**good, "before": None})[0] == "excellent"  # unknown is not "not overwhelming"
+    # Section 5.4 puts the 95% cutoff on the position before the move, not on the best move's estimate.
+    assert label(**{**good, "best": 96, "played": 96, "before": at(90)})[0] == "brilliant"
     assert label(**{**good, "best": 47, "played": 47})[0] == "excellent"
     assert label(**{**good, "played": 66})[0] == "good"
 
