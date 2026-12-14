@@ -31,6 +31,18 @@
       ],
       "revision": "e321aacc04870a3bed366580f1d41cb265ba0c4d",
       "verdict": "FAIL"
+    },
+    "codex": {
+      "checks": "13d8bc9b6e4a9f92e26cecc0dbdd7c416138dcd419b337526428ee316b5eb64b",
+      "findings": [
+        "apps/api/app/analysis/engine.py:122\u2013126 \u2014 Cancellation monitoring starts only after `process.analysis()` returns. If Stockfish answers `uci` but stalls on the first `isready`, a cancellation or expired job deadline leaves the queue blocked until the handshake times out or the watchdog fires. The regression at apps/api/tests/integration/test_engine.py:257\u2013268 always answers `isready`, so it misses this case.",
+        "apps/api/app/analysis/pipeline.py:181\u2013189 \u2014 Great and Brilliant are marked confirmed whenever the higher-target search returns a played line. A time-limited confirmation can actually reach a lower depth than the first search and still award the special label. The code compares depths within each search but never checks that confirmation actually went deeper.",
+        "apps/api/app/analysis/pipeline.py:226\u2013232 \u2014 Brilliant can rely on a bounded evaluation of the sacrifice acceptance line. If the mover\u2019s score is an upper bound above 48%, the true score can be below 48% even when the PV is legal and meets the material and length checks. The code treats the bound as an exact score and can save the move as Brilliant.",
+        "apps/api/app/services/games.py:162\u2013175,194\u2013207 \u2014 Deleting a player while an archive download is in flight removes the archive row before the sync\u2019s write transaction. The transaction then dereferences `None` on either a 200 or 304 response and returns an HTTP 500.",
+        "apps/web/src/features/board/BoardPanel.tsx:33\u201338,102\u2013111 \u2014 The board follows the variation cursor, but captured pieces and material still use the mainline ply and FEN. If the recorded move captures a piece and the displayed best line leaves it on the board, the capture tray and material score still report the recorded capture."
+      ],
+      "revision": "853a9f299e4faba5343cb6be1257c6cb22a3eb63",
+      "verdict": "FAIL"
     }
   }
 }
