@@ -11,6 +11,8 @@ export function useCover(username: string, days: { from: string; to: string } | 
         return await api.cover(username, { ...days!, tz: zone });
       } finally {
         void client.invalidateQueries({ queryKey: ['games', username] });
+        // A linked game that was not stored yet may have come with this download.
+        void client.invalidateQueries({ queryKey: ['game'], predicate: (query) => query.state.status === 'error' });
       }
     },
     enabled: !!days && !!missing,

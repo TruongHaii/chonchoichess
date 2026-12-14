@@ -75,9 +75,9 @@ def conditions(player_id: int, wanted, span: tuple[int, int] | None) -> list:
     return found
 
 
-def signature(wanted) -> str:
-    """Names the list that a cursor belongs to. A cursor of another list would skip or repeat games."""
-    fields = wanted.model_dump(exclude={"cursor", "limit"})
+def signature(wanted, player: str) -> str:
+    """Names the list that a cursor belongs to, the player included. A cursor of another list would skip or repeat games."""
+    fields = wanted.model_dump(exclude={"cursor", "limit"}) | dict(player=player)
     return hashlib.sha256(json.dumps(fields, sort_keys=True).encode()).hexdigest()[:12]
 
 
@@ -95,32 +95,42 @@ class Known:
     index_fresh: int
     now: int
     lead: int = 0  # Lichess files a game under the month it began in, so a day needs the day before it too
+    listed: bool = True  # the site lists the months that have games; Lichess lists none, so the months are made here
 
     @classmethod
     def load(cls, db: Session, row: Player) -> "Known":
         rows = db.execute(select(Archive.year_month, Archive.status, Archive.last_success_at, Archive.fresh_until).where(Archive.player_id == row.id))
+        lichess = row.provider == "lichess"
         return cls({month: (status, seen, fresh) for month, status, seen, fresh in rows}, row.fetched_at, row.index_json.get("freshUntil", 0), games.now(),
-                   DAY if row.provider == "lichess" else 0)
+                   DAY if lichess else 0, not lichess)
 
     def state(self, month: str, end: int) -> str:
         """`loaded` and `empty` are certain for games before `end`. Chess.com can be a day late, and nothing is asked twice in ten minutes."""
         needed = min(end + DAY, games._end(month), self.now - games.RECHECK)
         if month not in self.archives:
-            return "empty" if self.index_seen >= needed or self.index_fresh > self.now else "notLoaded"
+            # A month missing from a made-up list is only one that began after the list was made.
+            return "empty" if self.listed and (self.index_seen >= needed or self.index_fresh > self.now) else "notLoaded"
         status, seen, fresh = self.archives[month]
         if status != "synced":
             return "failed" if status == "error" else "notLoaded"
         return "loaded" if seen >= needed or fresh > self.now else "stale"
 
     def months(self, span: tuple[int, int] | None) -> dict[str, str]:
-        """The months of a period, oldest first. Nothing lies before the first listed month or in the future."""
+        """The months of a period, oldest first. Nothing lies before the first listed month or in the future.
+
+        On Lichess a correspondence game is filed under the month it began in, however long ago, so every earlier
+        month must have been downloaded once before a day can be called certain.
+        """
         begin, end = span or (0, self.now + 1)
         begin -= self.lead if span else 0
         latest = time.strftime("%Y-%m", time.gmtime(min(end - 1, self.now)))
-        month = max(time.strftime("%Y-%m", time.gmtime(max(begin, 0))), min([*self.archives, time.strftime("%Y-%m", time.gmtime(self.index_seen))]))
+        earlier = span is not None and not self.listed
+        first = time.strftime("%Y-%m", time.gmtime(max(begin, 0)))
+        month = min([*self.archives, time.strftime("%Y-%m", time.gmtime(self.index_seen))])
+        month = month if earlier else max(first, month)
         found = {}
         while begin <= self.now and month <= latest:
-            found[month] = self.state(month, end)
+            found[month] = self.state(month, 0 if month < first else end)
             year, number = map(int, month.split("-"))
             month = f"{year + number // 12}-{number % 12 + 1:02}"
         return found

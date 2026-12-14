@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { GameCard, GamePage } from '@/api/client';
 import { daysOf, parse, query, toText } from '@/features/history/filters';
 import { addDays, addMonths, dayIn, isDay, weekday, zoneOf, zones } from '@/lib/dates';
-import { copy, failure, gamePage, gameRoutes, id, open, playerReply, type Routes, serve } from './helpers';
+import { copy, failure, gameDetail, gamePage, gameRoutes, id, open, playerReply, type Routes, serve } from './helpers';
 
 const DONE = { complete: true, notLoaded: 0, failed: 0, stale: 0 };
 const MISSING = { complete: false, notLoaded: 1, failed: 0, stale: 0 };
@@ -188,6 +188,20 @@ describe('totals', () => {
     await user.click(screen.getByRole('button', { name: 'Thử lại' }));
     await screen.findByText('Không có ván nào khớp.');
     expect(screen.getByText('0 ván')).toBeTruthy();
+  });
+
+  it('opens a linked game once the download of its period brings it', async () => {
+    let arrived = false;
+    player({
+      'GET /players/alpha/games': () => ({ body: list(arrived ? [card('Rita', '2026-10-05T10:00:00Z', { id })] : [], { period: arrived ? DONE : MISSING }) }),
+      'POST /players/alpha/cover': () => { arrived = true; return { body: { loaded: 1, remaining: 0 } }; },
+      ...gameRoutes(),
+      [`GET /games/${id}`]: () => (arrived ? { body: copy(gameDetail) } : failure('GAME_NOT_FOUND', 404)),
+    });
+    open(`/players/alpha?from=2026-10-05&to=2026-10-05&game=${id}`);
+    await waitFor(() => expect(arrived).toBe(true));
+    await waitFor(() => expect(screen.queryByText(/Ván này không có trên máy/)).toBeNull());
+    expect(screen.queryAllByRole('alert').map((a) => a.textContent).join()).not.toContain('Ván này không có trên máy');
   });
 
   it('continues a long period only when it is told to', async () => {
