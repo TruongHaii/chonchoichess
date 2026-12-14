@@ -10,7 +10,7 @@ import re
 from statistics import fmean, median
 
 from ..errors import AppError
-from .base import Availability, Evidence, Metric, ToolMetadata, ToolResult
+from .base import bounded, Availability, Evidence, Metric, ToolMetadata, ToolResult
 from .metrics import SIDES, mover_chance
 
 DAYS = {"from": "", "to": "", "tz": ""}  # local days of a range, turned into moments here
@@ -41,7 +41,9 @@ class TimeManagement:
         return Availability(available=True)
 
     def validate(self, settings: dict) -> None:
-        pass
+        bounded(settings, "pressureShare", 0, 1, whole=False)
+        bounded(settings, "pressureSeconds", 0, 3600)
+        bounded(settings, "important", 0, 100, whole=False)
 
     def run(self, request, context):
         tc = control(context.game.get("timeControl"))
@@ -172,11 +174,12 @@ def _compatible(history: tuple[dict, ...]) -> tuple[list[dict], int, dict]:
     groups: dict[tuple, list[dict]] = {}
     for game in history:
         v = game["versions"]
-        groups.setdefault((v.get("scoring"), v.get("accuracy"), v.get("classifier")), []).append(game)
+        # The review level too: Quick, Standard and Deep search to different depths and widths.
+        groups.setdefault((v.get("scoring"), v.get("accuracy"), v.get("classifier"), game.get("preset")), []).append(game)
     if not groups:
         return [], 0, {}
     key, chosen = max(groups.items(), key=lambda item: len(item[1]))
-    return chosen, len(history) - len(chosen), dict(scoring=key[0], accuracy=key[1], classifier=key[2])
+    return chosen, len(history) - len(chosen), dict(scoring=key[0], accuracy=key[1], classifier=key[2], preset=key[3])
 
 
 def interval(values: list[float]) -> dict | None:
@@ -191,10 +194,10 @@ def interval(values: list[float]) -> dict | None:
 
 
 class PerformanceTrends:
-    metadata = ToolMetadata(id="performance-trends", version="2", priority="P0", scope=("player",), needs_review=False,
+    metadata = ToolMetadata(id="performance-trends", version="3", priority="P0", scope=("player",), needs_review=False,
                             settings=dict(timeClass="all", last=0, since=0, until=0, ratingFrom=0, ratingTo=0, **DAYS),
                             algorithm="The player's own side of every completely reviewed game, one review per game, newest first. Only reviews with the same "
-                                      "scoring, accuracy and classifier versions are compared. Means come with a 95 % interval and the number of games. "
+                                      "scoring, accuracy and classifier versions and the same review level are compared. Means come with a 95 % interval and the number of games. "
                                       "Motif counts come from tactics results already stored for those reviews; games without one are counted apart.")
 
     def availability(self, runtime: dict) -> Availability:
@@ -202,6 +205,7 @@ class PerformanceTrends:
 
     def validate(self, settings: dict) -> None:
         check_range(settings)
+        bounded(settings, "last", 0, 5000)
 
     def run(self, request, context):
         s = context.settings
@@ -218,7 +222,7 @@ class PerformanceTrends:
             opening = g["summary"].get("opening") or {}
             rows.append(dict(gameId=g["gameId"], endTime=g["endTime"], timeClass=g["timeClass"], outcome=g["outcome"], color=g["color"], accuracy=mine["accuracy"],
                              acpl=mine["acpl"], phases=mine["phases"], errors=sum(mine["counts"].get(c, 0) for c in ERRORS), blunders=mine["counts"].get("blunder", 0),
-                             moves=mine["moves"], eco=opening.get("eco"), opening=opening.get("name")))
+                             moves=mine["moves"], eco=opening.get("eco"), opening=opening.get("name"), preset=g.get("preset")))
         families: dict[str, list[dict]] = {}
         for r in rows:
             families.setdefault(r["opening"].split(":")[0] if r["opening"] else "unknown", []).append(r)

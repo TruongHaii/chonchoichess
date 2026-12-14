@@ -19,7 +19,7 @@ from app.main import create
 from app.settings import Settings
 from app.tools import adapters
 from app.tools.base import Context, Request
-from tests.conftest import ORIGIN
+from tests.conftest import ORIGIN, installed
 from tests.fixtures import golden
 
 API = "/api/v1"
@@ -164,6 +164,27 @@ def test_the_tablebase_finds_where_the_result_changed():
     assert endgame("e4", fen=chess.STARTING_FEN).reason == "NOT_COVERED"
 
 
+class SlowTables(Tables):
+    """Each side keeps its result, but the defender needs eight half-moves to a reset after any quiet move."""
+
+    def probe(self, board):
+        found = super().probe(board)
+        if found and found["wdl"] == -2:
+            return dict(wdl=-2, dtz=-8)
+        return found
+
+
+def test_a_quiet_move_near_the_fifty_move_limit_can_turn_a_win_into_a_draw():
+    """92 half-moves without a capture: 7 more win in time, but after a quiet move the win needs 8 more from 93."""
+    board = chess.Board("8/8/8/4k3/8/8/8/3QK3 w - - 92 60")
+    move = board.parse_san("Qd2")
+    tool = adapters.Tablebase(tables=SlowTables)
+    result = tool.run(Request(game_id="g"), Context(game={}, moves=(dict(ply=1, side="white", san="Qd2", uci=move.uci(), fenBefore=board.fen()),), review=None,
+                                                     results={}, settings=tool.metadata.settings, runtime=dict(settings=Settings(syzygy=(Path("tables"),)))))
+    verdict = result.data["positions"][0]
+    assert (verdict["practical"], verdict["playedPractical"], verdict["changed"]) == ("win", "draw", True)
+
+
 def test_the_fifty_move_rule_turns_a_far_win_into_a_draw():
     assert adapters._practical(2, 7, 90) == "win" and adapters._practical(2, 15, 90) == "draw" and adapters._practical(1, 3, 0) == "draw"
 
@@ -177,7 +198,17 @@ def test_tables_are_found_by_their_files(tmp_path):
     assert adapters.Tablebase().availability(dict(settings=Settings(syzygy=(tmp_path,)))).available
 
 
-INSTALLED = Settings()
+INSTALLED = installed()  # real engines, networks and tables only with CHESS_LAB_TEST_OPTIONAL=1
+
+
+def test_optional_paths_of_this_mac_are_used_only_on_request(monkeypatch, tmp_path):
+    monkeypatch.setenv("CHESS_LAB_SYZYGY", str(tmp_path))
+    monkeypatch.setenv("CHESS_LAB_LC0_WEIGHTS", str(tmp_path / "net.pb.gz"))
+    monkeypatch.delenv("CHESS_LAB_TEST_OPTIONAL", raising=False)
+    plain = installed()
+    assert (plain.lc0, plain.lc0_weights, plain.maia, plain.syzygy) == (None, None, None, ())
+    monkeypatch.setenv("CHESS_LAB_TEST_OPTIONAL", "1")
+    assert installed().syzygy == (tmp_path,)
 
 
 @pytest.mark.skipif(not INSTALLED.lc0 or not INSTALLED.lc0_weights, reason="LCZero or its network is not installed")

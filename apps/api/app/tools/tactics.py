@@ -9,7 +9,7 @@ from __future__ import annotations
 import chess
 
 from ..analysis.sacrifice import VALUE, exchange, material, offers
-from .base import Availability, Evidence, Metric, ToolMetadata, ToolResult
+from .base import Availability, Evidence, Metric, ToolMetadata, ToolResult, bounded
 from .metrics import SIDES
 
 MOTIFS = ("checkmate", "fork", "double-attack", "pin", "skewer", "discovered-attack", "hanging-piece", "back-rank", "sacrifice")
@@ -156,7 +156,7 @@ class Tactics:
         return Availability(available=True)
 
     def validate(self, settings: dict) -> None:
-        pass
+        bounded(settings, "threshold", 0, 100, whole=False)
 
     def run(self, request, context):
         rows = [r for r in context.review["rows"] if not request.ply or r["ply"] == request.ply]

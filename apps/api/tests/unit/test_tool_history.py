@@ -136,3 +136,20 @@ def test_local_days_are_turned_into_moments_on_the_server():
     assert [history.within(chosen, game(t)) for t in (low - 1, low, high - 1, high)] == [False, True, True, False]
     assert history.edges(base | {"from": "2026-03-08", "to": "2026-03-08", "tz": "America/New_York"}) == (1772946000, 1773028800)  # a day of 23 hours
     assert history.edges(base | dict(since=1772300000) | {"from": "2026-03-01"})[0] == 1772300000  # the later start wins
+
+
+def test_trends_never_mix_review_levels():
+    """Quick, Standard and Deep reviews search differently, so their numbers are not averaged together."""
+    games = [played(n) for n in range(4)] + [{**played(n), "preset": "quick", "summary": summary(40.0, 90.0)} for n in range(4, 6)]
+    result = trends(games)
+    assert result.coverage["games"] == 4 and result.coverage["excluded"] == 2 and "VERSIONS_EXCLUDED" in result.warnings
+    assert result.data["accuracy"]["mean"] == 80.0 and result.data["versions"]["preset"] == "standard"
+    assert {g["preset"] for g in result.data["games"]} == {"standard"}
+
+
+@pytest.mark.parametrize("tool, change", [
+    (history.PerformanceTrends, dict(last=-3)), (history.PerformanceTrends, dict(last="x")), (history.PerformanceTrends, dict(last=True)),
+    (history.TimeManagement, dict(pressureShare=2)), (history.TimeManagement, dict(pressureSeconds=-1)), (history.TimeManagement, dict(important="a"))])
+def test_out_of_range_settings_are_refused_before_a_run(tool, change):
+    with pytest.raises((ValueError, TypeError)):
+        tool().validate({**tool.metadata.settings, **change})

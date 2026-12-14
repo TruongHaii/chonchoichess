@@ -9,7 +9,7 @@ from statistics import fmean
 
 from ..analysis import scoring
 from ..analysis.scoring import Eval
-from .base import Availability, Evidence, Metric, ToolMetadata, ToolResult
+from .base import Availability, Evidence, Metric, ToolMetadata, ToolResult, bounded
 
 SIDES = ("white", "black")
 BUCKETS = ((0, 10), (10, 25), (25, 50), (50, 100), (100, 200), (200, 300), (300, None))
@@ -174,6 +174,10 @@ class CriticalMoments(_Stored):
                                       "form one moment, so a mistake and its punishment are not counted twice. A missed chance is a big drop right after "
                                       "an opponent's mistake.")
 
+    def validate(self, settings: dict) -> None:
+        bounded(settings, "limit", 1, 200)
+        bounded(settings, "threshold", 0, 100, whole=False)
+
     def run(self, request, context):
         rows, limit, threshold = self.rows(request, context), int(context.settings["limit"]), float(context.settings["threshold"])
         loss = {r["ply"]: r for r in rows}
@@ -200,14 +204,24 @@ class CriticalMoments(_Stored):
 
 
 class ExpectedPoints(_Stored):
-    metadata = ToolMetadata(id="expected-points", version="1", priority="P0", scope=("game", "move"),
+    metadata = ToolMetadata(id="expected-points", version="2", priority="P0", scope=("game", "move"),
                             algorithm="Stockfish WDL per mille, normalised to sum 1000, as wins + draws / 2 from the mover's point of view. "
-                                      "Not the rating-dependent model of Chess.com. Without WDL in the review the tool is unavailable.")
+                                      "`before` is the engine's best move and `after` the played move, both from the review's search of the "
+                                      "position before the move, so a later search cannot charge a loss to the best move. "
+                                      "Not the rating-dependent model of Chess.com. Without WDL for both moves the tool is unavailable.")
 
     def run(self, request, context):
         rows = self.rows(request, context)
-        points = lambda p, side: None if not p.get("wdl") else _points(p["wdl"], side)
-        moves = [dict(ply=r["ply"], side=r["side"], san=r["san"], before=points(r["positionBefore"], r["side"]), after=points(r["positionAfter"], r["side"])) for r in rows]
+
+        def points(line, side):
+            wdl = ((line or {}).get("eval") or {}).get("wdl")
+            return None if not wdl else _points(wdl, side)
+        moves = []
+        for r in rows:
+            best, played = r.get("best") or {}, r.get("played") or {}
+            same = best.get("uci") is not None and best.get("uci") == played.get("uci")
+            before = points(best, r["side"])
+            moves.append(dict(ply=r["ply"], side=r["side"], san=r["san"], before=before, after=before if same else points(played, r["side"])))
         measured = [m for m in moves if m["before"] is not None and m["after"] is not None]
         if not measured:
             return ToolResult(status="unavailable", reason="NO_WDL", warnings=("REVIEW_WITHOUT_WDL",))
