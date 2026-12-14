@@ -9,8 +9,13 @@ import sys
 import time
 import unittest
 
+from contextlib import contextmanager
+from unittest import mock
+
 from support import GOOD, SOURCE, Project, alive, task
+import control
 import processes
+import worker
 
 
 class FlowTest(Project):
@@ -853,6 +858,57 @@ class GateTest(Project):
             self.assertIn(f'{name} is at its limit', self.lab('review', '0', '--by', name, ok=False).stderr)
         self.assertEqual(self.calls(), [])
 
+    def test_live_checks_that_answer_clear_the_strikes(self):
+        self.make(approve=False)
+        (self.root / 'lab').write_text('#!/bin/sh\n')  # the stub below would break the copied tests
+        (self.root / 'automation/live_smoke.py').write_text(
+            "import json, sys\nnames = 'live_codex_implements live_claude_implements live_codex_reviews live_claude_reviews'.split()\n"
+            "open(sys.argv[1], 'w').write(json.dumps(dict.fromkeys(names, dict(result='pass'))))\n")
+        self.commit('stub')
+        self.sql('UPDATE providers SET strikes=2')
+        self.lab('verify', '0')
+        self.assertEqual(self.sql('SELECT name, strikes FROM providers ORDER BY name'), [('claude', 0), ('codex', 0)])
+
+    def test_live_checks_with_a_wrong_answer_still_clear_the_strikes(self):
+        self.make(approve=False)
+        (self.root / 'lab').write_text('#!/bin/sh\n')
+        (self.root / 'automation/live_smoke.py').write_text(
+            "import json, sys\nrows = dict.fromkeys('live_claude_implements live_claude_reviews'.split(), dict(result='pass'))\n"
+            "rows.update(dict.fromkeys('live_codex_implements live_codex_reviews'.split(), dict(result='fail', answered=True)))\n"
+            "open(sys.argv[1], 'w').write(json.dumps(rows))\n")
+        self.commit('stub')
+        self.sql('UPDATE providers SET strikes=11')  # one short of a block
+        self.lab('verify', '0', ok=False)
+        # codex answered, though wrongly, so its old series of limits is over
+        self.assertEqual(self.sql('SELECT name, strikes FROM providers ORDER BY name'), [('claude', 0), ('codex', 0)])
+
+    def test_a_failure_without_an_answer_keeps_the_strikes(self):
+        self.make(approve=False)
+        (self.root / 'lab').write_text('#!/bin/sh\n')
+        (self.root / 'automation/live_smoke.py').write_text(
+            "import json, sys\nrows = dict.fromkeys('live_claude_implements live_claude_reviews'.split(), dict(result='pass'))\n"
+            "rows.update(dict.fromkeys('live_codex_implements live_codex_reviews'.split(), dict(result='fail')))\n"
+            "open(sys.argv[1], 'w').write(json.dumps(rows))\n")
+        self.commit('stub')
+        self.sql('UPDATE providers SET strikes=3')
+        self.lab('verify', '0', ok=False)
+        self.assertEqual(self.sql('SELECT name, strikes FROM providers ORDER BY name'), [('claude', 0), ('codex', 3)])
+
+    def test_a_limit_after_an_answer_starts_a_new_series(self):
+        self.make(approve=False)
+        (self.root / 'lab').write_text('#!/bin/sh\n')
+        (self.root / 'automation/live_smoke.py').write_text(
+            "import json, sys\nrows = dict.fromkeys('live_codex_implements live_claude_implements live_claude_reviews'.split(), dict(result='pass'))\n"
+            "rows['live_codex_reviews'] = dict(result='unavailable', provider='codex', retry_after=600)\n"
+            "open(sys.argv[1], 'w').write(json.dumps(rows))\n")
+        self.commit('stub')
+        self.sql('UPDATE providers SET strikes=11')  # one short of a block
+        self.lab('verify', '0')  # an unavailable check is not a failed one
+        # codex answered its first check, so its limit is the first of a new series and nothing is blocked
+        self.assertEqual(self.sql('SELECT name, strikes FROM providers ORDER BY name'), [('claude', 0), ('codex', 1)])
+        self.assertNotEqual(self.status()['mode'], 'blocked')
+        self.assertFalse(self.status()['providers']['codex']['available'])
+
     def test_restored_evidence_does_not_undo_a_failed_review(self):
         self.make(approve=False, behave="reply = fail('defect')")
         self.evidence(0)
@@ -994,6 +1050,60 @@ class GateTest(Project):
         self.lab('start')
         self.assertIn('T1', self.status()['completed'], self.lab('logs').stdout)
         self.assertEqual(self.status()['milestone'], 1)
+
+
+class AnswerTest(Project):
+    def test_a_rejection_is_an_answer_and_ends_a_series_of_limits(self):
+        self.make(task('T1'), task('N1', 2, deps=['T1']), behave="reply = fail('defect') if role == 'review' else edit(src__answer=str(n))")
+        self.sql('UPDATE providers SET strikes=5')
+        self.lab('start')
+        self.assertIn('codex', ' '.join(self.calls()))
+        self.assertEqual(self.sql('SELECT name, strikes FROM providers ORDER BY name'), [('claude', 0), ('codex', 0)])
+
+
+class HiddenTest(Project):
+    """Every confined run hides the owner's checkout and the coordinator's state.
+
+    The projects of the other tests lie in a temporary folder that the sandbox closes anyway, so they would still pass
+    if a caller stopped hiding these two. Here each caller is watched directly.
+    """
+
+    def test_tasks_hide_the_checkout_and_state_from_verification_and_locks(self):
+        self.make(task('T1', scope=['src', 'apps'], generate_locks=['python']))
+        state = (self.root / '.git/chess-lab').resolve()
+        seen = []
+        replies = iter([dict(files=[dict(path='src/answer', content='1'), dict(path='apps/api/requirements.in', content='')], summary=''),
+                        dict(verdict='PASS', findings=[])])
+        def verify(tree, sha, command, kinds, cache, hidden, *rest, **options):
+            seen.append(('verify', hidden))
+            return 0, 'ok'
+        def lock(kind, tree, cache, hidden, registry=None):
+            seen.append(('lock', hidden))
+            return ''
+        with mock.patch.object(worker.sandbox, 'verify', verify), mock.patch.object(worker.sandbox, 'generate_lock', lock), \
+                mock.patch.object(worker.providers, 'invoke', lambda *args, **options: next(replies)):
+            point = worker.execute(self.root, task('T1', scope=['src', 'apps'], generate_locks=['python']), state, 1)
+        self.assertEqual(point['phase'], 'accepted')
+        self.assertEqual([name for name, _ in seen], ['lock', 'verify'])
+        for name, hidden in seen:
+            self.assertTrue({self.root.resolve(), state} <= {Path(p).resolve() for p in hidden}, name)
+
+    def test_milestone_checks_hide_the_checkout_and_state(self):
+        self.make()
+        state = (self.root / '.git/chess-lab').resolve()
+        seen = []
+        def verify(tree, sha, command, kinds, cache, hidden, *rest, **options):
+            seen.append(hidden)
+            return 0, '== 1 passed in 1 s'
+        @contextmanager
+        def checkout(*args):
+            yield self.root
+        with mock.patch.object(control, 'ROOT', self.root), mock.patch.object(control, 'checkout', checkout), \
+                mock.patch.object(control.processes, 'run', lambda *args, **options: (0, '', '')), \
+                mock.patch.object(control.evidence, 'store', lambda *args, **options: {}), mock.patch.object(control.sandbox, 'verify', verify):
+            control.collect(None, 1, state, 'HEAD', None)
+        self.assertEqual(len(seen), 1)
+        self.assertTrue({self.root.resolve(), state} <= {Path(p).resolve() for p in seen[0]})
 
 
 class EnvironmentTest(Project):

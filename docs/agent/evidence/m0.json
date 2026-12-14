@@ -1,0 +1,69 @@
+{
+  "checks": {
+    "live_claude_implements": {
+      "command": "automation/live_smoke.py",
+      "exit": 0,
+      "output": "",
+      "result": "pass",
+      "revision": "876d9515308be3af1a0dee581f8220209a2386bb",
+      "skipped": []
+    },
+    "live_claude_reviews": {
+      "command": "automation/live_smoke.py",
+      "exit": 0,
+      "output": "",
+      "result": "pass",
+      "revision": "876d9515308be3af1a0dee581f8220209a2386bb",
+      "skipped": []
+    },
+    "live_codex_implements": {
+      "command": "automation/live_smoke.py",
+      "exit": 0,
+      "output": "",
+      "result": "pass",
+      "revision": "876d9515308be3af1a0dee581f8220209a2386bb",
+      "skipped": []
+    },
+    "live_codex_reviews": {
+      "command": "automation/live_smoke.py",
+      "exit": 0,
+      "output": "",
+      "result": "pass",
+      "revision": "876d9515308be3af1a0dee581f8220209a2386bb",
+      "skipped": []
+    },
+    "tests": {
+      "command": "./lab test",
+      "exit": 0,
+      "output": "The decoys of these tests lie in shared temporary folders, which are closed anyway. Without that rule the others still have to hold. ... ok\ntest_launch_services_cannot_start_anything_outside (test_units.SandboxTest.test_launch_services_cannot_start_anything_outside) ... skipped 'uses the login session: LAB_TEST_LAUNCHD=1'\ntest_local_sockets_are_denied_with_and_without_internet (test_units.SandboxTest.test_local_sockets_are_denied_with_and_without_internet) ... ok\ntest_network_is_loopback_only (test_units.SandboxTest.test_network_is_loopback_only) ... ok\ntest_process_escape (test_units.SandboxTest.test_process_escape) ... ok\ntest_session_services_are_denied_by_the_profile (test_units.SandboxTest.test_session_services_are_denied_by_the_profile)\nStatic on purpose: a probe would touch the owner's session if confinement ever broke. ... ok\ntest_shared_temporary_folders_are_out_of_reach (test_units.SandboxTest.test_shared_temporary_folders_are_out_of_reach)\nOther programs of the owner leave files there. Only the folder of this run is readable. ... ok\ntest_terminals_outside_are_out_of_reach (test_units.SandboxTest.test_terminals_outside_are_out_of_reach) ... ok\ntest_skips_are_named_by_their_test_also_with_a_docstring (test_units.SkipTest.test_skips_are_named_by_their_test_also_with_a_docstring) ... ok\n\n----------------------------------------------------------------------\nRan 166 tests in 557.481s\n\nOK (skipped=2)",
+      "result": "pass",
+      "revision": "876d9515308be3af1a0dee581f8220209a2386bb",
+      "seconds": 558,
+      "skipped": [
+        "test_real_service_completes_a_task_and_uninstalls (test_service.ServiceTest.test_real_service_completes_a_task_and_uninstalls)",
+        "test_launch_services_cannot_start_anything_outside (test_units.SandboxTest.test_launch_services_cannot_start_anything_outside)"
+      ]
+    }
+  },
+  "digest": "43f4e42450d7e28afe71d72f7bffc72a7f696df8786dbf77d8fad40982883333",
+  "reviews": {
+    "claude": {
+      "checks": "ac029f59cb43374d1e1e26b141849773bf74dc1c19510a7fdb5198905901b6a6",
+      "findings": [
+        "automation/live_smoke.py:70-78 and :106: a provider that never answers is recorded as having answered, so its limit strikes are cleared. This breaks the round 27 rule (docs/agent/reviews/M0-REVIEW-LOG.md:123-126): 'A failure without an answer (a broken fixture, a crash) still keeps them.' `implement()` catches every `RuntimeError` at line 70 and counts it as a used attempt. That includes `providers.ProviderError`, raised when the CLI 'did not complete the request (exit N)' or 'answered outside the required schema' (providers.py:175,179). It also includes the fixture and sandbox `RuntimeError`s that worker.execute does not turn into `Candidate`. When the three attempts run out, `implement()` returns False and `main()` writes `dict(result='fail', answered=True)` at line 106 without asking why. Then `control.collect` (control.py:404) calls `answered(db, provider)` and resets that provider's strikes to 0. Scenario: the Claude CLI exits 1 with a limit message the pattern does not recognise, or is logged out, on all three attempts. live_claude_implements is recorded as answered, Claude's run of limits is erased, its back-off restarts at the shortest wait and the MAX_LIMITS block moves further away, although Claude never answered. The same happens when the failing call is the other provider's review: its ProviderError is charged to the implementing provider's check. worker.execute already tracks who actually answered (`spoke`, exposed as `Candidate.answered`, worker.py:198,231), but implement() ignores it. The regression tests cannot catch this. tests/automation/test_live_smoke.py:27-34 replaces `implement` with `return_value=False`, and test_coordinator.py:872-895 replaces live_smoke.py with a stub that writes the rows directly. No test sends ProviderError through the real implement(). Fix: set answered only when a `Candidate` with a non-empty `answered` (or a returned point) was seen for that provider. Treat ProviderError and other non-Candidate RuntimeErrors as failures without an answer. Add a test that runs implement()/main() with `worker.execute` raising `ProviderError` three times and expects `dict(result='fail')` with no `answered`."
+      ],
+      "revision": "2bdf04747b5c9aec6acb9af4c57d54960e0b1a06",
+      "verdict": "FAIL"
+    },
+    "codex": {
+      "checks": "ac029f59cb43374d1e1e26b141849773bf74dc1c19510a7fdb5198905901b6a6",
+      "findings": [
+        "automation/live_smoke.py:70\u201378 and 104\u2013106: Three ProviderError exceptions exhaust the implementation retries and return False even if the CLI never produced an answer. The report labels that failure answered=True, so automation/control.py:404 clears the provider\u2019s consecutive-limit count. The test at tests/automation/test_live_smoke.py:27 mocks the False return and therefore misses the no-answer path.",
+        "automation/live_smoke.py:88\u2013109 and automation/control.py:399\u2013406: If a provider returns a valid review verdict and then hits its quota on the next fixture, the smoke report records only the limit. The coordinator adds that limit to the previous streak. A provider with 11 prior strikes can therefore block the scheduler even though its intervening verdict ended the streak.",
+        "automation/evidence.py:35\u201341: Evidence is rewritten in place. If verification is killed during the write, it can leave truncated JSON. The next `./lab verify N` reads that same file before replacing it, so retrying cannot recover until the owner repairs or restores the evidence file."
+      ],
+      "revision": "60aacda774183134fe58cf76c2d2a48646a51d95",
+      "verdict": "FAIL"
+    }
+  }
+}
