@@ -869,6 +869,31 @@ class GateTest(Project):
         self.lab('verify', '0')
         self.assertEqual(self.sql('SELECT name, strikes FROM providers ORDER BY name'), [('claude', 0), ('codex', 0)])
 
+    def test_live_checks_with_a_wrong_answer_still_clear_the_strikes(self):
+        self.make(approve=False)
+        (self.root / 'lab').write_text('#!/bin/sh\n')
+        (self.root / 'automation/live_smoke.py').write_text(
+            "import json, sys\nrows = dict.fromkeys('live_claude_implements live_claude_reviews'.split(), dict(result='pass'))\n"
+            "rows.update(dict.fromkeys('live_codex_implements live_codex_reviews'.split(), dict(result='fail', answered=True)))\n"
+            "open(sys.argv[1], 'w').write(json.dumps(rows))\n")
+        self.commit('stub')
+        self.sql('UPDATE providers SET strikes=11')  # one short of a block
+        self.lab('verify', '0', ok=False)
+        # codex answered, though wrongly, so its old series of limits is over
+        self.assertEqual(self.sql('SELECT name, strikes FROM providers ORDER BY name'), [('claude', 0), ('codex', 0)])
+
+    def test_a_failure_without_an_answer_keeps_the_strikes(self):
+        self.make(approve=False)
+        (self.root / 'lab').write_text('#!/bin/sh\n')
+        (self.root / 'automation/live_smoke.py').write_text(
+            "import json, sys\nrows = dict.fromkeys('live_claude_implements live_claude_reviews'.split(), dict(result='pass'))\n"
+            "rows.update(dict.fromkeys('live_codex_implements live_codex_reviews'.split(), dict(result='fail')))\n"
+            "open(sys.argv[1], 'w').write(json.dumps(rows))\n")
+        self.commit('stub')
+        self.sql('UPDATE providers SET strikes=3')
+        self.lab('verify', '0', ok=False)
+        self.assertEqual(self.sql('SELECT name, strikes FROM providers ORDER BY name'), [('claude', 0), ('codex', 3)])
+
     def test_a_limit_after_an_answer_starts_a_new_series(self):
         self.make(approve=False)
         (self.root / 'lab').write_text('#!/bin/sh\n')

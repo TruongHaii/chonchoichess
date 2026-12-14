@@ -262,6 +262,21 @@ def test_hanging_engine_is_killed(tmp_path):
     engine.close()
 
 
+def test_a_stalled_engine_gives_way_to_a_cancel_or_deadline_at_once(tmp_path):
+    """The deadline of a job is checked while the engine is silent, not only when it speaks."""
+    script = tmp_path / "stuck"
+    script.write_text("#!/bin/sh\nwhile read line; do case $line in uci) echo uciok;; isready) echo readyok;; quit) exit;; esac; done\n")
+    script.chmod(0o755)
+    engine = Engine(str(script), 1, 16)
+    engine.start()
+    begun, flag = time.monotonic(), threading.Event()
+    threading.Timer(.3, flag.set).start()
+    with pytest.raises(Cancelled):
+        engine.search(chess.Board(), Budget(60, 60), cancelled=flag.is_set)
+    assert time.monotonic() - begun < 5  # not the 65 seconds of the watchdog
+    engine.close()
+
+
 def test_deleting_the_game_ends_its_running_review(client, scripted, caplog):
     scripted.hold = threading.Event()
     game = client.post("/api/v1/games/import-pgn", json=dict(pgn=golden.MATE)).json()["id"]
