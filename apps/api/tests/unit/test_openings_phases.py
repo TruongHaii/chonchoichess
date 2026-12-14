@@ -57,8 +57,12 @@ def test_sacrifice_detection_ignores_even_trades():
     assert found and found[0][0].uci() == "g8h7" and found[0][1] == 2
     after = greek.copy()
     after.push(move)
-    line = [chess.Move.from_uci(u) for u in ("g8h7", "f3g5")]
-    assert sacrifice.verify(after, line, True, sacrifice.material(greek, True))["materialDelta"] == [-2, -2]
+    line = [chess.Move.from_uci(u) for u in ("g8h7", "f3g5", "h7g8", "d1h5")]
+    assert sacrifice.verify(after, line, True, sacrifice.material(greek, True))["materialDelta"] == [-2, -2, -2, -2]
+    # Section 5.4: compensation is checked over four to eight plies. A line that stops after two in a live position proves nothing.
+    assert sacrifice.verify(after, line[:2], True, sacrifice.material(greek, True)) is None
+    mate = chess.Board("6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1")  # a line that ends in mate early is complete
+    assert sacrifice.verify(mate, [mate.parse_san("Rd8#")], True, sacrifice.material(mate, True) + 3) is not None
 
 
 def test_performance_is_never_invented():

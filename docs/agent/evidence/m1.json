@@ -1,0 +1,41 @@
+{
+  "checks": {
+    "milestone": {
+      "command": "sh scripts/verify-milestone 1",
+      "exit": 0,
+      "output": "200 passed, 9 passed, 15 live checks passed",
+      "result": "pass",
+      "revision": "3c591f4e04cf197a540ee47e5b793480aee76ca1",
+      "seconds": 542,
+      "skipped": []
+    },
+    "tests": {
+      "command": "./lab test",
+      "exit": 0,
+      "output": "The decoys of these tests lie in shared temporary folders, which are closed anyway. Without that rule the others still have to hold. ... ok\ntest_launch_services_cannot_start_anything_outside (test_units.SandboxTest.test_launch_services_cannot_start_anything_outside) ... skipped 'uses the login session: LAB_TEST_LAUNCHD=1'\ntest_local_sockets_are_denied_with_and_without_internet (test_units.SandboxTest.test_local_sockets_are_denied_with_and_without_internet) ... ok\ntest_network_is_loopback_only (test_units.SandboxTest.test_network_is_loopback_only) ... ok\ntest_process_escape (test_units.SandboxTest.test_process_escape) ... ok\ntest_session_services_are_denied_by_the_profile (test_units.SandboxTest.test_session_services_are_denied_by_the_profile)\nStatic on purpose: a probe would touch the owner's session if confinement ever broke. ... ok\ntest_shared_temporary_folders_are_out_of_reach (test_units.SandboxTest.test_shared_temporary_folders_are_out_of_reach)\nOther programs of the owner leave files there. Only the folder of this run is readable. ... ok\ntest_terminals_outside_are_out_of_reach (test_units.SandboxTest.test_terminals_outside_are_out_of_reach) ... ok\ntest_skips_are_named_by_their_test_also_with_a_docstring (test_units.SkipTest.test_skips_are_named_by_their_test_also_with_a_docstring) ... ok\n\n----------------------------------------------------------------------\nRan 163 tests in 663.547s\n\nOK (skipped=2)",
+      "result": "pass",
+      "revision": "3c591f4e04cf197a540ee47e5b793480aee76ca1",
+      "seconds": 665,
+      "skipped": [
+        "test_real_service_completes_a_task_and_uninstalls (test_service.ServiceTest.test_real_service_completes_a_task_and_uninstalls)",
+        "test_launch_services_cannot_start_anything_outside (test_units.SandboxTest.test_launch_services_cannot_start_anything_outside)"
+      ]
+    }
+  },
+  "digest": "bbbf33d3cdf9b8259d865458325f080f0dcb73d85b3830acaf4051f14aad8ca1",
+  "reviews": {
+    "codex": {
+      "checks": "e0948195532c999012ab5d43f69988c88ec6bd33c04a7549e8fae844d7505c82",
+      "findings": [
+        "apps/api/app/services/jobs.py:203 and apps/api/app/analysis/engine.py:117 \u2014 The job deadline is checked only when the engine yields output or another search begins. If the deadline expires during a stalled Standard comparison, the engine can keep the sole worker occupied until its separate 65-second watchdog fires.",
+        "apps/api/app/analysis/pipeline.py:151 \u2014 A restricted comparison can leave a stronger candidate outside the compared pair. If the original search ranks A above B, then the same-depth comparison ranks the played move C above A but below B, the code records C as Best with zero loss. It considers B only for the runner-up field and still marks the root comparison stable.",
+        "apps/api/app/analysis/pipeline.py:229 and apps/api/app/analysis/sacrifice.py:55 \u2014 Brilliant can be awarded with only two plies of acceptance evidence. A legal capture and reply that leave a material deficit satisfy `verify`, even when the engine PV ends there and the position is still live. Section 5.4 requires checking compensation over four to eight plies.",
+        "apps/api/app/analysis/classification.py:66 \u2014 Brilliant checks the root-best winning chance against the 95% cutoff. Section 5.4 applies that cutoff to the position before the move. A sound sacrifice that improves a previously non-overwhelming position to a root-best estimate of 95% or more is incorrectly excluded.",
+        "apps/web/src/api/useReview.ts:31 \u2014 If fetching the active run snapshot fails while game details load successfully, the UI drops `active.error` and never opens the event stream. The running job becomes invisible and its Cancel control disappears. The panel can instead offer Analyze again.",
+        "apps/web/src/features/review/Overview.tsx:29 \u2014 The ACPL row omits the coverage required by section 5.3. If only one of a side\u2019s moves has a comparable pair of centipawn evaluations, the UI presents that single-move average without showing that only one move contributed."
+      ],
+      "revision": "df588d0f57a5f80af497e2de0b3aeb566db88ce7",
+      "verdict": "FAIL"
+    }
+  }
+}

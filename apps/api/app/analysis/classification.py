@@ -24,6 +24,7 @@ class Evidence:
     recapture: bool = False
     sacrifice: dict | None = None        # verified acceptance line, see sacrifice.py
     previous_loss: float | None = None   # opponent's root winning-chance loss one ply earlier
+    before: Eval | None = None           # the position before the move, for "not already overwhelming"
     flags: list[str] = field(default_factory=list)
 
 
@@ -63,7 +64,8 @@ def classify(e: Evidence) -> tuple[str | None, list[str], list[str]]:
         return "book", ["BOOK_MATCH"], flags
 
     near = loss <= NEAR_BEST and not codes
-    if near and e.sacrifice and e.confirmed and played >= 48 and best < 95:
+    before = chance(e.before, e.white)
+    if near and e.sacrifice and e.confirmed and played >= 48 and before is not None and before < 95:
         return "brilliant", ["SOUND_SACRIFICE", *(["ROOT_BEST"] if e.played_is_top else [])], flags
     second = chance(e.second, e.white)
     won_anyway = second is not None and second >= 75 and best >= 95
