@@ -28,3 +28,13 @@ Fixed at the owner's word, each with a test that failed first:
 | Cursor not tied to the player | The cursor signature now includes the player |
 | Deep link stays in error | A finished coverage download also reads again every game detail that had failed |
 | Deleted profile recreated | Only a first import creates a player. A month list that arrives after a deletion is refused with `PLAYER_NOT_IMPORTED`, for Chess.com and Lichess |
+
+## Official round on `1427eb9`, 2026-12-14
+
+`./lab test` passed (166, 2 skipped). `sh scripts/verify-milestone 2` failed on one live check, so there were no reviews:
+"calendar and list agree on Lichess games in December 2024". The repair above requires every earlier Lichess month
+to be downloaded once before a day is certain; `thibault` has more than 100 months, and one coverage request
+downloads 12, so December 2024 stays incomplete after the one request the live check makes. The behaviour is honest
+(no false zero) but costs about ten "load more" presses for an old Lichess account. Held for the owner's choice,
+not repaired again: keep this rule and change the live check, or download a Lichess player's correspondence games in
+one separate request instead of every earlier month.
