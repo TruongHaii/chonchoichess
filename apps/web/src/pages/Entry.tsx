@@ -68,7 +68,7 @@ export function Entry() {
           </div>
         )}
       </main>
-      <footer className="muted small-text">{t('app.about')}{open && <> · <Link to="/privacy">{t('privacy.title')}</Link></>}</footer>
+      <footer className="muted small-text">{open ? <Link to="/privacy">{t('privacy.title')}</Link> : t('app.about')}</footer>
       {pgn && <PgnDialog onClose={() => setPgn(false)} onImported={(id) => void navigate(`/study?game=${id}`)} />}
     </div>
   );

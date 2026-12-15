@@ -31,7 +31,7 @@ describe('public site (milestone 5)', () => {
     open('/');
     expect(await screen.findByRole('link', { name: 'Quyền riêng tư' })).toBeTruthy();
     expect(screen.getByLabelText(/USERNAME/)).toBeTruthy();
-    for (const gone of [/Xem lại các ván đã kết thúc/, /Chỉ dùng hồ sơ công khai/, 'Nhập một ván PGN', 'Mở các ván đã nhập']) expect(screen.queryByText(gone)).toBeNull();
+    for (const gone of [/Dự án độc lập/, /Xem lại các ván đã kết thúc/, /Chỉ dùng hồ sơ công khai/, 'Nhập một ván PGN', 'Mở các ván đã nhập']) expect(screen.queryByText(gone)).toBeNull();
   });
 
   it('keeps the lead, the hint and the PGN links on the owner site', async () => {
@@ -39,6 +39,7 @@ describe('public site (milestone 5)', () => {
     open('/');
     expect(await screen.findByText('Nhập một ván PGN')).toBeTruthy();
     expect(screen.getByText('Mở các ván đã nhập')).toBeTruthy();
+    expect(screen.getByText(/Dự án độc lập/)).toBeTruthy();
     expect(screen.getByText(/Chỉ dùng hồ sơ công khai/)).toBeTruthy();
     expect(screen.getByText(/Xem lại các ván đã kết thúc với Stockfish chạy ngay trên máy của bạn/)).toBeTruthy();
   });
