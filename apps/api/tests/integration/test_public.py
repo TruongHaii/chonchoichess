@@ -195,3 +195,17 @@ def test_the_public_copy_never_opens_the_owners_database():
     from app.settings import ROOT, Settings
     with pytest.raises(ValueError, match="own database"):
         Settings(public=True, public_origin=SITE, database=ROOT / ".runtime/chess-lab.sqlite")
+
+
+def test_the_app_files_are_served_so_phones_can_install_the_site(site, provider, scripted):
+    site.web_dist.mkdir()
+    (site.web_dist / "index.html").write_text("<title>site</title>")
+    (site.web_dist / "manifest.webmanifest").write_text('{"name": "Chốn Chơi Chess"}')
+    (site.web_dist / "sw.js").write_text("self.addEventListener('fetch', () => {});")
+    app = create(site, transport=httpx.MockTransport(provider), make_engine=lambda: scripted, sleep=lambda s: None)
+    with TestClient(app, base_url=SITE) as client:
+        manifest = client.get("/manifest.webmanifest")
+        assert manifest.status_code == 200 and manifest.headers["content-type"].startswith("application/manifest+json")
+        worker = client.get("/sw.js")
+        assert "javascript" in worker.headers["content-type"] and worker.headers["cache-control"] == "no-cache"  # a new version is seen at once
+        assert client.get("/download").text == "<title>site</title>"  # the page itself belongs to the website

@@ -274,3 +274,8 @@ table.compact tr.changed th, table.compact tr.changed td { font-weight: 600; }
 .weaknesses, .week, .hints { padding-left: 20px; display: grid; gap: 4px; }
 .notice { border-left: 3px solid #e67700; padding-left: 8px; }
 .practice-page .dash-card > .button, .coach-actions .button { justify-self: start; width: auto; }
+
+/* Milestone 5: the privacy and install pages of the public site */
+.privacy ul, .install ol { list-style: revert; padding-left: 1.4rem; display: grid; gap: .5rem; line-height: 1.5; }
+.install-phone { border-top: 1px solid var(--line); padding-top: .75rem; display: grid; gap: .5rem; }
+.install-phone h2 { font-size: 1.05rem; margin: 0; }

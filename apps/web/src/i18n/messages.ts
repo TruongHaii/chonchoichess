@@ -304,6 +304,15 @@ export const vi = {
   'privacy.forget': 'Dữ liệu riêng của trình duyệt bị xóa sau 30 ngày không ghé thăm. Bạn có thể tự xóa sớm hơn ngay trên trang.',
   'privacy.logs': 'Nhật ký máy chủ không ghi địa chỉ IP hay tên người chơi. Địa chỉ IP chỉ được giữ trong bộ nhớ tối đa một giờ để chống lạm dụng. Cloudflare chuyển tiếp trang và xử lý địa chỉ IP theo chính sách của họ.',
   'privacy.home': 'Trang chạy trên một máy tính cá nhân, nên có lúc chậm hoặc tạm ngừng.',
+  'install.title': 'Cài Chốn Chơi Chess lên điện thoại', 'install.lead': 'Không cần App Store hay CH Play. Ứng dụng chính là trang chonchoichess.com, có biểu tượng riêng trên màn hình chính, mở toàn màn hình và luôn tự cập nhật.',
+  'install.button': 'Cài ứng dụng', 'install.done': 'Bạn đang mở Chốn Chơi Chess như một ứng dụng.',
+  'install.android': 'Android (Chrome)', 'install.android1': 'Mở chonchoichess.com/download bằng Chrome.',
+  'install.android2': 'Bấm nút "Cài ứng dụng" ở trên. Nếu không thấy nút, bấm ⋮ ở góc trên bên phải rồi chọn "Cài đặt ứng dụng" (hoặc "Thêm vào màn hình chính").',
+  'install.android3': 'Bấm "Cài đặt". Biểu tượng Chốn Chơi Chess xuất hiện cùng các ứng dụng khác.',
+  'install.iphone': 'iPhone và iPad (Safari)', 'install.iphone1': 'Mở chonchoichess.com bằng Safari.',
+  'install.iphone2': 'Bấm nút Chia sẻ (hình vuông có mũi tên đi lên) ở thanh dưới cùng.',
+  'install.iphone3': 'Kéo xuống và chọn "Thêm vào MH chính" (Add to Home Screen).', 'install.iphone4': 'Bấm "Thêm". Biểu tượng Chốn Chơi Chess xuất hiện trên màn hình chính.',
+  'install.note': 'Ứng dụng cần kết nối internet. Gỡ bỏ như mọi ứng dụng khác: nhấn giữ biểu tượng rồi chọn xóa.',
 } as const;
 
 export type Key = keyof typeof vi;
@@ -613,4 +622,13 @@ export const en: Record<Key, string> = {
   'privacy.forget': 'This browser\'s own data is deleted after 30 days without a visit. You can delete it sooner on the page.',
   'privacy.logs': 'Server logs keep no IP addresses or player names. IP addresses are held in memory for at most an hour to prevent abuse. Cloudflare carries the site and handles IP addresses under its own policy.',
   'privacy.home': 'The site runs on one personal computer, so it may be slow or offline at times.',
+  'install.title': 'Install Chốn Chơi Chess on your phone', 'install.lead': 'No App Store or Google Play needed. The app is chonchoichess.com itself, with its own icon on the home screen, full screen and always up to date.',
+  'install.button': 'Install the app', 'install.done': 'You are using Chốn Chơi Chess as an app.',
+  'install.android': 'Android (Chrome)', 'install.android1': 'Open chonchoichess.com/download in Chrome.',
+  'install.android2': 'Tap "Install the app" above. If there is no button, tap ⋮ at the top right and choose "Install app" (or "Add to Home screen").',
+  'install.android3': 'Tap "Install". The Chốn Chơi Chess icon appears with your other apps.',
+  'install.iphone': 'iPhone and iPad (Safari)', 'install.iphone1': 'Open chonchoichess.com in Safari.',
+  'install.iphone2': 'Tap the Share button (a square with an arrow pointing up) in the bottom bar.',
+  'install.iphone3': 'Scroll down and choose "Add to Home Screen".', 'install.iphone4': 'Tap "Add". The Chốn Chơi Chess icon appears on your home screen.',
+  'install.note': 'The app needs an internet connection. Remove it like any other app: press and hold its icon, then delete it.',
 };
