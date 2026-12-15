@@ -26,11 +26,27 @@ describe('public site (milestone 5)', () => {
     expect(document.querySelector('a[href="/api/v1/export"]')).toBeTruthy();
   });
 
+  it('opens with the name of the player only: no lead, no hint and no PGN links', async () => {
+    serve(site('public'));
+    open('/');
+    expect(await screen.findByRole('link', { name: 'Quyền riêng tư' })).toBeTruthy();
+    expect(screen.getByLabelText(/USERNAME/)).toBeTruthy();
+    for (const gone of [/Xem lại các ván đã kết thúc/, /Chỉ dùng hồ sơ công khai/, 'Nhập một ván PGN', 'Mở các ván đã nhập']) expect(screen.queryByText(gone)).toBeNull();
+  });
+
+  it('keeps the lead, the hint and the PGN links on the owner site', async () => {
+    serve(site('local'));
+    open('/');
+    expect(await screen.findByText('Nhập một ván PGN')).toBeTruthy();
+    expect(screen.getByText('Mở các ván đã nhập')).toBeTruthy();
+    expect(screen.getByText(/Chỉ dùng hồ sơ công khai/)).toBeTruthy();
+    expect(screen.getByText(/Xem lại các ván đã kết thúc với Stockfish chạy ngay trên máy của bạn/)).toBeTruthy();
+  });
+
   it('says what it keeps, on its own privacy page', async () => {
     serve(site('public'));
     const { user } = open('/');
-    expect(await screen.findByText('Xem lại các ván đã kết thúc với Stockfish. Miễn phí, không cần tài khoản.')).toBeTruthy();
-    await user.click(screen.getByRole('link', { name: 'Quyền riêng tư' }));
+    await user.click(await screen.findByRole('link', { name: 'Quyền riêng tư' }));
     expect(await screen.findByRole('heading', { name: 'Quyền riêng tư' })).toBeTruthy();
     expect(screen.getByText(/không bao giờ hỏi mật khẩu/)).toBeTruthy();
     expect(screen.getByText(/bị xóa sau 30 ngày không ghé thăm/)).toBeTruthy();

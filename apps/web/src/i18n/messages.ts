@@ -293,7 +293,6 @@ export const vi = {
   "practice.none": "Các ván đã phân tích chưa có nước sai nào làm mất từ 10 điểm cơ hội thắng trở lên.",
   "coach.practiceThis": "Luyện thế cờ này", "practice.notThis": "Nước này không thành bài luyện: bài luyện chỉ lấy nước sai của bạn làm mất từ 10 điểm cơ hội thắng trở lên và có biến tốt nhất đã kiểm tra.",
   // Milestone 5: the public site
-  'entry.leadPublic': 'Xem lại các ván đã kết thúc với Stockfish. Miễn phí, không cần tài khoản.',
   'data.titlePublic': 'Dữ liệu của bạn', 'data.public': 'Ván PGN, nước đã lưu và bài luyện chỉ thuộc trình duyệt này và bị xóa sau 30 ngày không ghé thăm.',
   'practice.dataLeadPublic': 'Chỉ thuộc trình duyệt này, bị xóa sau 30 ngày không ghé thăm. Bạn có thể xóa ngay.',
   'error.TOO_MANY_REQUESTS': 'Bạn đã gửi quá nhiều yêu cầu. Hãy thử lại sau {seconds} giây.', 'error.REVIEW_ACTIVE': 'Ván phân tích khác của bạn vẫn đang chạy. Hãy chờ nó xong.',
@@ -603,7 +602,6 @@ export const en: Record<Key, string> = {
   "practice.none": "The reviewed games have no move that lost 10 or more winning-chance points.",
   "coach.practiceThis": "Practise this position", "practice.notThis": "This move is not a practice position: practice uses only your moves that lost 10 or more winning-chance points and have a checked best line.",
   // Milestone 5: the public site
-  'entry.leadPublic': 'Review your finished games with Stockfish. Free, no account needed.',
   'data.titlePublic': 'Your data', 'data.public': 'PGN games, saved moves and practice belong to this browser only and are deleted after 30 days without a visit.',
   'practice.dataLeadPublic': 'Belongs to this browser only and is deleted after 30 days without a visit. You can delete it now.',
   'error.TOO_MANY_REQUESTS': 'Too many requests. Try again in {seconds} seconds.', 'error.REVIEW_ACTIVE': 'Your other review is still running. Wait until it is done.',
