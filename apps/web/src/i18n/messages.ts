@@ -313,7 +313,7 @@ export const vi = {
   'install.android3': 'Bấm "Cài đặt". Biểu tượng Chốn Chơi Chess xuất hiện cùng các ứng dụng khác.',
   'install.iphone': 'iPhone và iPad (Safari)', 'install.iphone1': 'Mở chonchoichess.com bằng Safari.',
   'install.iphone2': 'Bấm nút Chia sẻ (hình vuông có mũi tên đi lên) ở thanh dưới cùng.',
-  'install.iphone3': 'Kéo xuống và chọn "Thêm vào MH chính" (Add to Home Screen).', 'install.iphone4': 'Bấm "Thêm". Biểu tượng Chốn Chơi Chess xuất hiện trên màn hình chính.',
+  'install.iphone3': 'Kéo xuống và chọn "Thêm vào MH chính" (Add to Home Screen).', 'install.iphone4': 'Bật "Mở dưới dạng ứng dụng web" (Open as Web App) nếu có, rồi bấm "Thêm". Mở từ biểu tượng mới, ứng dụng chạy toàn màn hình, không có thanh địa chỉ.',
   'install.note': 'Ứng dụng cần kết nối internet. Gỡ bỏ như mọi ứng dụng khác: nhấn giữ biểu tượng rồi chọn xóa.',
 } as const;
 
@@ -633,6 +633,6 @@ export const en: Record<Key, string> = {
   'install.android3': 'Tap "Install". The Chốn Chơi Chess icon appears with your other apps.',
   'install.iphone': 'iPhone and iPad (Safari)', 'install.iphone1': 'Open chonchoichess.com in Safari.',
   'install.iphone2': 'Tap the Share button (a square with an arrow pointing up) in the bottom bar.',
-  'install.iphone3': 'Scroll down and choose "Add to Home Screen".', 'install.iphone4': 'Tap "Add". The Chốn Chơi Chess icon appears on your home screen.',
+  'install.iphone3': 'Scroll down and choose "Add to Home Screen".', 'install.iphone4': 'Turn on "Open as Web App" if it is shown, then tap "Add". Opened from the new icon, it runs full screen without the address bar.',
   'install.note': 'The app needs an internet connection. Remove it like any other app: press and hold its icon, then delete it.',
 };

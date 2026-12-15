@@ -13,6 +13,7 @@ describe('installing the app (chonchoichess.com/download)', () => {
     expect(screen.getByRole('heading', { name: 'Android (Chrome)' })).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'iPhone và iPad (Safari)' })).toBeTruthy();
     expect(screen.getByText(/Thêm vào MH chính/)).toBeTruthy();
+    expect(screen.getByText(/Mở dưới dạng ứng dụng web/)).toBeTruthy();  // otherwise iPhone adds a plain bookmark
     expect(screen.getByText(/Không cần App Store hay CH Play/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Cài ứng dụng' })).toBeNull();  // Chrome has not offered it
     expect(screen.getByText(/Chrome không hiện nút khi ứng dụng đã được cài trên máy này/)).toBeTruthy();
