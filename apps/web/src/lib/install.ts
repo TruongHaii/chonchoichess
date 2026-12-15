@@ -4,21 +4,26 @@ import { useSyncExternalStore } from 'react';
 type Offer = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> };
 
 let offer: Offer | null = null;
+let used = false;  // an offer was shown in this visit
+let done = false;  // and the app was installed
 const watchers = new Set<() => void>();
 const changed = () => watchers.forEach((watch) => watch());
 
 if (typeof window !== 'undefined') {
   window.addEventListener('beforeinstallprompt', (event) => { event.preventDefault(); offer = event as Offer; changed(); });
-  window.addEventListener('appinstalled', () => { offer = null; changed(); });
+  window.addEventListener('appinstalled', () => { offer = null; done = true; changed(); });
 }
 
-export function useInstall(): { ready: boolean; install: () => Promise<void> } {
-  const ready = useSyncExternalStore((watch) => { watchers.add(watch); return () => watchers.delete(watch); }, () => offer !== null);
+const watch = (call: () => void) => { watchers.add(call); return () => { watchers.delete(call); }; };
+
+export function useInstall(): { ready: boolean; used: boolean; done: boolean; install: () => Promise<void> } {
+  const state = useSyncExternalStore(watch, () => (offer ? 'ready' : done ? 'done' : used ? 'used' : 'none'));
   return {
-    ready,
+    ready: state === 'ready', used: state === 'used', done: state === 'done',
     install: async () => {
       const shown = offer;
       offer = null;  // Chrome lets an offer be used once
+      used = true;
       changed();
       if (shown) { await shown.prompt(); await shown.userChoice; }
     },

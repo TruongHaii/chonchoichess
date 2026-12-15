@@ -10,7 +10,7 @@ const IPHONE = ['install.iphone1', 'install.iphone2', 'install.iphone3', 'instal
 /** chonchoichess.com/download: how to put the site on a phone as an app, without a store. */
 export function Download() {
   const { t } = useSettings();
-  const { ready, install } = useInstall();
+  const { ready, used, done, install } = useInstall();
   const apple = typeof navigator !== 'undefined' && /iPhone|iPad|iPod/.test(navigator.userAgent);
   useEffect(() => { document.title = `${t('install.title')} · ${SITE}`; return () => { document.title = SITE; }; }, [t]);
   const steps = (title: Key, list: readonly Key[], extra?: React.ReactNode) => (
@@ -20,7 +20,11 @@ export function Download() {
       <ol>{list.map((key) => <li key={key}>{t(key)}</li>)}</ol>
     </section>
   );
-  const android = steps('install.android', ANDROID, ready && <button type="button" className="button primary wide" onClick={() => void install()}>{t('install.button')}</button>);
+  // Chrome offers the button only where the app is not installed yet, so its absence is explained.
+  const offer = ready ? <button type="button" className="button primary wide" onClick={() => void install()}>{t('install.button')}</button>
+    : done ? <p role="status">{t('install.installed')}</p>
+    : !used && !installed() ? <p className="muted small-text">{t('install.noButton')}</p> : null;
+  const android = steps('install.android', ANDROID, offer);
   const iphone = steps('install.iphone', IPHONE);
   return (
     <div className="entry">

@@ -15,6 +15,16 @@ describe('installing the app (chonchoichess.com/download)', () => {
     expect(screen.getByText(/Thêm vào MH chính/)).toBeTruthy();
     expect(screen.getByText(/Không cần App Store hay CH Play/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Cài ứng dụng' })).toBeNull();  // Chrome has not offered it
+    expect(screen.getByText(/Chrome không hiện nút khi ứng dụng đã được cài trên máy này/)).toBeTruthy();
+  });
+
+  it('confirms the installation', async () => {
+    site();
+    open('/download');
+    await screen.findByRole('heading', { name: 'Android (Chrome)' });
+    act(() => { window.dispatchEvent(new Event('appinstalled')); });
+    expect(await screen.findByText(/Đã cài xong/)).toBeTruthy();
+    expect(screen.queryByText(/Chrome không hiện nút/)).toBeNull();
   });
 
   it('installs with one press when Chrome offers it', async () => {
@@ -28,6 +38,7 @@ describe('installing the app (chonchoichess.com/download)', () => {
     await user.click(await screen.findByRole('button', { name: 'Cài ứng dụng' }));
     expect(prompt).toHaveBeenCalledOnce();
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Cài ứng dụng' })).toBeNull());
+    expect(screen.queryByText(/Chrome không hiện nút/)).toBeNull();  // not while an offer was just used
   });
 
   it('is in English too', async () => {
