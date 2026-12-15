@@ -54,6 +54,7 @@ async function call<T>(method: string, path: string, body?: unknown, signal?: Ab
 const name = encodeURIComponent;
 
 export const api = {
+  health: (signal?: AbortSignal) => call<Schemas['Health']>('GET', '/health', undefined, signal),
   resources: (signal?: AbortSignal) => call<Schemas['Resources']>('GET', '/resources', undefined, signal),
   importPlayer: (username: string) => call<PlayerReply>('POST', '/players/import', { username }),
   games: (username: string, filters: string, cursor?: string, signal?: AbortSignal) => call<GamePage>('GET', `/players/${name(username)}/games?limit=30&${filters}${cursor ? `&cursor=${name(cursor)}` : ''}`, undefined, signal),

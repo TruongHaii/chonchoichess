@@ -2,7 +2,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { CoachReply, GameDetail, PracticeItem } from '@/api/client';
 import { startLevel } from '@/features/coach/CoachTab';
-import { analysis, copy, gameDetail, gamePage, gameRoutes, id, open, type Routes, serve } from './helpers';
+import { analysis, copy, gameDetail, gamePage, gameRoutes, id, open, PLAN, type Routes, serve } from './helpers';
 
 const MODEL = { provider: 'ollama', model: 'qwen3:4b', endpoint: 'http://127.0.0.1:11434', remote: false, available: true, reason: null, mode: 'model' as const };
 const TEMPLATE = { provider: 'template', model: null, endpoint: null, remote: false, available: false, reason: 'TEMPLATE_ONLY', mode: 'template' as const };
@@ -154,11 +154,6 @@ const item = (changes: Partial<PracticeItem>): PracticeItem => ({
   id: 'p1', gameId: id, runId: 'run-1', ply: 5, fen: copy(gameDetail).moves[4]!.fenBefore, side: 'white', state: 'new', hints: 0, motifs: [],
   dueAt: '2026-12-14T08:00:00Z', createdAt: '2026-12-14T08:00:00Z', attempts: [], solutions: null, played: null, bestChance: null, margin: null, ...changes,
 });
-const PLAN = {
-  sample: { reviewed: 3, stored: 44, enough: false, minimum: 5, first: null, last: null }, phases: { opening: 90, middlegame: 70, endgame: null },
-  mistakes: { perGame: 1.3, byPhase: {}, categories: { mistake: 4 } }, weaknesses: [], practice: { items: 1, solved: 0, attempts: 0, due: 1 },
-  days: [1, 2, 3, 4, 5, 6, 7].map((day) => ({ day, focus: 'review', task: day % 2 ? 'practice' : 'replay' })), progress: null,
-};
 
 describe('plan and practice', () => {
   it('holds back weaknesses below five reviewed games and says what it is based on', async () => {

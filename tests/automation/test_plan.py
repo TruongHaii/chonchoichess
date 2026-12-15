@@ -23,4 +23,4 @@ class PlanTest(unittest.TestCase):
             self.assertTrue(set(task.get('environments', ())) <= {'python', 'npm'} and task.get('environments'))
             milestones.add(task['milestone'])
             seen.add(task['id'])
-        self.assertEqual(milestones, {1, 2, 3, 4})
+        self.assertEqual(milestones, {1, 2, 3, 4, 5})

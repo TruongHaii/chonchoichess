@@ -8,6 +8,7 @@ import { Entry } from './pages/Entry';
 import { Workspace } from './pages/Workspace';
 import { Resources } from '@/pages/Resources';
 import { Practice } from './pages/Practice';
+import { Privacy } from './pages/Privacy';
 
 export const queryClient = () => new QueryClient({
   defaultOptions: {
@@ -30,6 +31,7 @@ export function Screens() {
       <Route path="/players/:username/dashboard" element={<Dashboard />} />
       <Route path="/players/:username/practice" element={<Practice />} />
       <Route path="/resources" element={<Resources />} />
+      <Route path="/privacy" element={<Privacy />} />
       <Route path="/study" element={<Workspace key="study" username={null} />} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

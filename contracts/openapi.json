@@ -4925,6 +4925,15 @@
           },
           "engine": {
             "$ref": "#/components/schemas/EngineHealth"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "local",
+              "public"
+            ],
+            "title": "Mode",
+            "default": "local"
           }
         },
         "additionalProperties": false,

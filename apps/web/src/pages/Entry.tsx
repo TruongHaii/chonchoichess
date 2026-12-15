@@ -4,6 +4,7 @@ import { Link, useNavigate } from 'react-router';
 import { api, ApiError } from '@/api/client';
 import { PgnDialog } from '@/components/PgnDialog';
 import { Failure, Preferences, SITE } from '@/components/ui';
+import { usePublic } from '@/lib/site';
 import { store, useSettings, useStored } from '@/i18n';
 import { bareName, keyFor, type Site, siteName, siteOf, validName } from '@/lib/players';
 
@@ -29,6 +30,7 @@ export function Entry() {
       void navigate(`/players/${encodeURIComponent(username)}`);
     },
   });
+  const open = usePublic();
   const submit = (event: FormEvent) => { event.preventDefault(); load.mutate(keyFor(site, name)); };
   const pick = (other: string) => { setSite(siteOf(other)); setName(bareName(other)); load.mutate(other); };
 
@@ -38,7 +40,7 @@ export function Entry() {
       <main className="entry-card">
         <p className="entry-brand"><img src="/mark.svg" alt="" width="52" height="52" />{SITE}</p>
         <h1>{t('entry.title')}</h1>
-        <p className="muted">{t('entry.lead')}</p>
+        <p className="muted">{t(open ? 'entry.leadPublic' : 'entry.lead')}</p>
         <form onSubmit={submit} noValidate>
           <fieldset className="segmented">
             <legend>{t('entry.site')}</legend>
@@ -64,7 +66,7 @@ export function Entry() {
           <Link to="/study">{t('entry.study')}</Link>
         </div>
       </main>
-      <footer className="muted small-text">{t('app.about')}</footer>
+      <footer className="muted small-text">{t('app.about')}{open && <> · <Link to="/privacy">{t('privacy.title')}</Link></>}</footer>
       {pgn && <PgnDialog onClose={() => setPgn(false)} onImported={(id) => void navigate(`/study?game=${id}`)} />}
     </div>
   );

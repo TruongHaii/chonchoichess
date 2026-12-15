@@ -801,5 +801,62 @@
     ],
     "network": true,
     "timeout": 3600
+  },
+  {
+    "id": "M5-PUBLIC",
+    "milestone": 5,
+    "dependencies": [
+      "M4-QA"
+    ],
+    "owner": "claude",
+    "scope": [
+      "apps/api",
+      "apps/web",
+      "scripts/public",
+      "scripts/verify-milestone",
+      "tests/live/public.py",
+      "docs/public-site.md",
+      "docs/agent",
+      "contracts",
+      "automation/control.py",
+      "tests/automation"
+    ],
+    "acceptance": "Public copy (CHESS_LAB_PUBLIC=1) per docs/agent/M5-PLAN.md: only the public name and this computer, a private cookie per browser, PGN imports, bookmarks and practice per visitor, the owner's actions and the AI guide absent, quick and standard reviews one at a time per visitor, limits per visitor and address, visitor data forgotten after 30 days, privacy page in Vietnamese and English, scripts/public with install, off and status. The owner's site is unchanged.",
+    "verify": [
+      "sh",
+      "-c",
+      "cd apps/api && ../../.venv/bin/python -m pytest -q -p no:cacheprovider tests/integration/test_public.py && cd ../web && npx vitest run tests/public.test.tsx"
+    ],
+    "environments": [
+      "python",
+      "npm"
+    ]
+  },
+  {
+    "id": "M5-QA",
+    "milestone": 5,
+    "dependencies": [
+      "M5-PUBLIC"
+    ],
+    "owner": "codex",
+    "scope": [
+      "tests",
+      "scripts",
+      "README.md",
+      "docs/agent",
+      "docs/public-site.md"
+    ],
+    "acceptance": "Every earlier regression and tests/live/public.py with real games and the real Stockfish; independent review of the public copy's security (hosts, origins, cookies, isolation between visitors, limits, owner-only routes, retention, logs). The tunnel and the domain are checked by hand once the owner has them and reported apart. Owner approval required before the site is opened to the public.",
+    "verify": [
+      "sh",
+      "scripts/verify-milestone",
+      "5"
+    ],
+    "environments": [
+      "python",
+      "npm"
+    ],
+    "network": true,
+    "timeout": 3600
   }
 ]

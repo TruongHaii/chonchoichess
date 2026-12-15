@@ -1,7 +1,7 @@
 # Milestone 5 plan: a public site on the owner's Mac
 
-Status: **proposal, not approved.** Nothing here is built until the owner approves this plan. Going live needs the
-same gates as every milestone: `sh scripts/verify-milestone 5`, both independent reviews and the owner's approval.
+Status: **approved by the owner on 2026-12-15 and built** (see `M5-REQUIREMENTS.md`). Going live needs the same
+gates as every milestone: `sh scripts/verify-milestone 5`, both independent reviews and the owner's approval.
 
 ## Owner's decision (2026-12-15)
 

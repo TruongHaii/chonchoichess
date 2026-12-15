@@ -74,6 +74,7 @@ class Health(Model):
     database: Literal["ok", "error"]
     migration: str | None
     engine: EngineHealth
+    mode: Literal["local", "public"] = "local"  # the public copy hides the owner's actions and the AI guide
 
 
 class ImportPlayer(Model):

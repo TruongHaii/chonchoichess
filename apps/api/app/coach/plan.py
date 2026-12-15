@@ -48,7 +48,7 @@ def _r(value: float | None, digits: int = 1) -> float | None:
     return None if value is None else round(value, digits)
 
 
-def study(db: Session, player_id: int, minimum: int = 5) -> dict:
+def study(db: Session, player_id: int, minimum: int = 5, profile: str = "local") -> dict:
     games = reviewed(db, player_id)
     stored = db.scalar(select(func.count()).select_from(PlayerGame).where(PlayerGame.player_id == player_id)) or 0
     runs = {run.id: (game, link) for game, link, run in games}
@@ -93,7 +93,7 @@ def study(db: Session, player_id: int, minimum: int = 5) -> dict:
             weaknesses.append(dict(kind="clock", value=len(low_clock), games=len({m.game_id for _, m in low_clock}), severity=10 * len(low_clock) / count * 3))
         weaknesses.sort(key=lambda w: -w["severity"])
         weaknesses = [{k: v for k, v in w.items() if k != "severity"} for w in weaknesses[:3]]
-    items = list(db.scalars(select(TrainingItem).where(TrainingItem.player_id == player_id)))
+    items = list(db.scalars(select(TrainingItem).where(TrainingItem.player_id == player_id, TrainingItem.profile == profile)))
     attempts = db.scalar(select(func.count()).select_from(TrainingAttempt).where(TrainingAttempt.item_id.in_([i.id for i in items]))) if items else 0
     ends = [g.end_time_utc for g, _, _ in games if g.end_time_utc]
     accuracies = [(g.end_time_utc or 0, (run.summary_json.get(link.player_color) or {}).get("accuracy")) for g, link, run in games]

@@ -1134,6 +1134,12 @@ export interface components {
             /** Migration */
             migration: string | null;
             engine: components["schemas"]["EngineHealth"];
+            /**
+             * Mode
+             * @default local
+             * @enum {string}
+             */
+            mode: "local" | "public";
         };
         /** ImportPgn */
         ImportPgn: {

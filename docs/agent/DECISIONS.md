@@ -10,3 +10,4 @@
 - Bind gate evidence to a digest of the code. Evidence for another revision does not count.
 - Keep commits and pull requests free of agent attribution (owner request, 2026-12-10).
 - Run everything on the owner's Mac and use GitHub only for source control, versions and backup (owner request, 2026-12-10). See ADR 0002. Production waits for the approval of all four milestones.
+- Serve a public copy of the site from the owner's Mac through a Cloudflare tunnel as milestone 5 (owner request, 2026-12-15): its own database and port, a private cookie per browser, no owner actions and no AI guide, limits per visitor and address, visitor data forgotten after 30 days. No rented server; the only cost is the domain. It opens to the public only after milestone 5 passes its gate. See docs/agent/M5-PLAN.md and docs/public-site.md.

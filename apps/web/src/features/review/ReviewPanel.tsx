@@ -10,8 +10,9 @@ import { Overview } from './Overview';
 import { Saved } from './Saved';
 import { ToolsTab } from '@/features/tools/ToolsTab';
 import { CoachTab } from '@/features/coach/CoachTab';
+import { usePublic } from '@/lib/site';
 
-const TABS = ['overview', 'moves', 'tools', 'coach', 'saved'] as const;
+const ALL = ['overview', 'moves', 'tools', 'coach', 'saved'] as const;
 
 interface Props {
   detail: GameDetail;
@@ -23,7 +24,9 @@ interface Props {
 
 export function ReviewPanel({ detail, review, ply, onPly, onLine }: Props) {
   const { t } = useSettings();
-  const [tab, setTab] = useState<(typeof TABS)[number]>('overview');
+  const [tab, setTab] = useState<(typeof ALL)[number]>('overview');
+  const open = usePublic();
+  const TABS: readonly (typeof ALL)[number][] = open ? ALL.filter((name) => name !== 'coach') : ALL;  // no AI guide on the public site
   const [filter, setFilter] = useState<Category | null>(null);
   const { run, running } = review;
   const total = detail.moves.length;
@@ -60,7 +63,7 @@ export function ReviewPanel({ detail, review, ply, onPly, onLine }: Props) {
         {tab === 'overview' && (run ? <Overview run={run} detail={detail} ply={ply} onPly={onPly} onCategory={choose} /> : <p className="muted">{t('analysis.empty')}</p>)}
         {tab === 'moves' && <MoveTable moves={detail.moves} run={run} ply={ply} total={total} onPly={onPly} filter={filter} onFilter={setFilter} />}
         {tab === 'tools' && <ToolsTab detail={detail} ply={ply} onPly={onPly} onLine={onLine} />}
-        {tab === 'coach' && <CoachTab detail={detail} runId={run?.status === 'completed' && !run.summary?.provisional ? run.id : null} ply={ply} onPly={onPly} onLine={onLine} />}
+        {tab === 'coach' && !open && <CoachTab detail={detail} runId={run?.status === 'completed' && !run.summary?.provisional ? run.id : null} ply={ply} onPly={onPly} onLine={onLine} />}
         {tab === 'saved' && <Saved gameId={detail.game.id} onPly={onPly} />}
       </div>
     </div>

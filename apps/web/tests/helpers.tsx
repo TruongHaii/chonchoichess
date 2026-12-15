@@ -16,6 +16,7 @@ export const analysis = example<Analysis>('analysis');
 export const events = example<RunEvent[]>('events');
 export const gamePage = example<GamePage>('games');
 export const playerReply = example<PlayerReply>('player');
+export const health = example<{ mode: string }>('health');
 export const savedMoves = example<{ items: SavedMove[] }>('saved-moves');
 export const copy = <T,>(value: T): T => structuredClone(value);
 
@@ -31,6 +32,8 @@ export function serve(routes: Routes) {
     const url = new URL(input, 'http://lab.test');
     const key = `${init.method ?? 'GET'} ${url.pathname.replace('/api/v1', '')}`;
     const body = init.body ? JSON.parse(String(init.body)) : undefined;
+    // Which site this is: the owner's, unless a test serves the public one. Not counted among the calls.
+    if (key === 'GET /health' && !routes[key]) return new Response(JSON.stringify({ ...health, mode: 'local' }));
     calls.push({ key, body });
     const route = routes[key];
     if (!route) unexpected.push(key);
@@ -69,3 +72,10 @@ export const gameRoutes = (detail: GameDetail = gameDetail): Routes => ({
   [`GET /games/${detail.game.id}`]: () => ({ body: detail }),
   'GET /saved-moves': () => ({ body: { items: [] } }),
 });
+
+/** A study plan with enough reviewed games, for the practice page. */
+export const PLAN = {
+  sample: { reviewed: 3, stored: 44, enough: false, minimum: 5, first: null, last: null }, phases: { opening: 90, middlegame: 70, endgame: null },
+  mistakes: { perGame: 1.3, byPhase: {}, categories: { mistake: 4 } }, weaknesses: [], practice: { items: 1, solved: 0, attempts: 0, due: 1 },
+  days: [1, 2, 3, 4, 5, 6, 7].map((day) => ({ day, focus: 'review', task: day % 2 ? 'practice' : 'replay' })), progress: null,
+};

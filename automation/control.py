@@ -20,7 +20,7 @@ import sandbox
 import worker
 
 ROOT = Path(__file__).resolve().parents[1]
-LAST = 4               # the last product milestone
+LAST = 5               # the last product milestone (5: the public site, docs/agent/M5-PLAN.md)
 MAX_ATTEMPTS = 3       # rejected candidates
 MAX_PROVIDER_ERRORS = 3  # consecutive CLI failures that are not limits
 MAX_REOPENED = 3       # late rejections of one integrated task
@@ -508,8 +508,8 @@ def main():
 
 
 def milestone(value):
-    if value is None or not re.fullmatch(r'[0-4]', value):
-        raise ValueError('Specify a milestone number from 0 to 4')
+    if value is None or not re.fullmatch(r'[0-5]', value):
+        raise ValueError('Specify a milestone number from 0 to 5')
     return int(value)
 
 
