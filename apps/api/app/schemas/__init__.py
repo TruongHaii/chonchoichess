@@ -65,6 +65,7 @@ class Resources(Model):
     jobs: dict[str, int]
     storage: dict[str, int]
     optional: list[OptionalPart]
+    coach: dict[str, Any] | None = None  # provider, model, available, reason, mode
 
 
 class Health(Model):
@@ -522,3 +523,116 @@ class ToolRunReply(Model):
 
 class ToolRuns(Model):
     items: list[ToolRunReply]
+
+
+# --- Milestone 4: the coach and practice ---
+
+CoachKind = Literal["move", "best", "game", "question", "plan"]
+
+
+class CoachStatus(Model):
+    """Which coach answers: a local model, or fixed templates. Never a remote service."""
+    provider: str
+    model: str | None
+    endpoint: str | None
+    remote: bool
+    available: bool
+    reason: str | None
+    mode: Literal["model", "template"]
+
+
+class CoachAsk(Model):
+    kind: CoachKind
+    game_id: str | None = None
+    player: str | None = Field(default=None, max_length=64)
+    ply: int | None = Field(default=None, ge=1, le=2000)
+    run_id: str | None = None
+    question: str = Field(default="", max_length=500)
+    language: Literal["vi", "en"] = "vi"
+    level: Literal["beginner", "intermediate", "advanced"] = "beginner"
+
+
+class CoachReply(Model):
+    id: str
+    kind: CoachKind
+    game_id: str | None
+    run_id: str | None
+    ply: int | None
+    language: str
+    level: str
+    question: str
+    status: Literal["queued", "running", "completed", "failed", "cancelled"]
+    answer: dict[str, Any] | None   # section 8.4: summary, claims, recommendations with their verified lines, boardAnnotations, uncertainties, provider
+    validation: Literal["valid", "repaired", "fallback", "template"] | None
+    problems: list[dict[str, Any]]
+    provider: str | None
+    model: str | None
+    error_code: str | None
+    created_at: datetime
+    finished_at: datetime | None
+    seconds: float | None
+
+
+class CoachHistory(Model):
+    items: list[CoachReply]
+
+
+class CoachExport(Model):
+    version: int
+    exported_at: datetime
+    threads: list[dict[str, Any]]
+    messages: list[dict[str, Any]]
+    practice: list[dict[str, Any]]
+    attempts: list[dict[str, Any]]
+
+
+class PracticeItem(Model):
+    """Solutions, the played move and the margin appear only once the item is solved or revealed."""
+    id: str
+    game_id: str
+    run_id: str
+    ply: int
+    fen: str
+    side: Literal["white", "black"]
+    state: Literal["new", "tried", "solved", "revealed"]
+    hints: int
+    motifs: list[str]
+    due_at: datetime
+    created_at: datetime
+    attempts: list[dict[str, Any]]
+    solutions: list[dict[str, Any]] | None = None
+    played: str | None = None
+    best_chance: float | None = None
+    margin: float | None = None
+
+
+class PracticeList(Model):
+    items: list[PracticeItem]
+    added: int = 0
+
+
+class PracticeMove(Model):
+    move: str = Field(min_length=2, max_length=10)
+
+
+class PracticeVerdict(Model):
+    verdict: Literal["correct", "wrong", "unverified"]
+    verified_by: Literal["stored", "engine", "none"]
+    san: str
+    win_chance: float | None
+    item: PracticeItem
+
+
+class PracticeHint(Model):
+    level: int
+    hints: list[dict[str, Any]]
+
+
+class StudyPlan(Model):
+    sample: dict[str, Any]
+    phases: dict[str, Any]
+    mistakes: dict[str, Any]
+    weaknesses: list[dict[str, Any]]
+    practice: dict[str, Any]
+    days: list[dict[str, Any]]
+    progress: dict[str, Any] | None

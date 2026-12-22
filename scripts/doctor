@@ -41,6 +41,11 @@ print(f"[{'ok' if config.lc0_weights and config.lc0_weights.is_file() else 'not 
 print(f"[{'ok' if optional.maia_nets(config.maia) else 'not set'}] Maia: {sorted(optional.maia_nets(config.maia)) or 'CHESS_LAB_MAIA'}")
 tables = optional.table_files(config.syzygy)
 print(f"[{'ok' if tables else 'not set'}] Syzygy: {f'{len(tables)} tables, up to {optional.table_pieces(tables)} pieces' if tables else 'CHESS_LAB_SYZYGY'}")
+from app.coach.provider import Ollama
+coach = Ollama(config.coach_url, config.coach_model).status() if config.coach_model else dict(available=False, reason="NO_MODEL")
+hint = {"NOT_RUNNING": "brew install ollama, then: brew services start ollama", "MODEL_NOT_INSTALLED": f"ollama pull {config.coach_model}",
+        "NO_MODEL": "set CHESS_LAB_COACH_MODEL", "ENDPOINT_NOT_LOCAL": "CHESS_LAB_COACH_URL must be on this Mac"}.get(coach.get("reason"), "")
+print(f"[{'ok' if coach['available'] else 'templates only'}] AI guide: {config.coach_model or 'no model'} at {config.coach_url}{'' if coach['available'] else ' (' + hint + ')'}")
 print("\nEverything is ready: scripts/start" if not bad else "\nFix the missing parts, then run scripts/doctor again.")
 sys.exit(bool(bad))
 PYTHON

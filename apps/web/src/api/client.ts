@@ -21,6 +21,12 @@ export type Preset = Schemas['AnalysisRequest']['preset'];
 export type ToolCard = Schemas['ToolCard'];
 export type ToolRun = Schemas['ToolRunReply'];
 export type ToolRunRequest = Schemas['ToolRunRequest'];
+export type CoachStatus = Schemas['CoachStatus'];
+export type CoachAsk = Schemas['CoachAsk'];
+export type CoachReply = Schemas['CoachReply'];
+export type PracticeItem = Schemas['PracticeItem'];
+export type PracticeVerdict = Schemas['PracticeVerdict'];
+export type StudyPlan = Schemas['StudyPlan'];
 
 /** Every failure has the code of the server, or NETWORK when the server was not reached. */
 export class ApiError extends Error {
@@ -71,4 +77,20 @@ export const api = {
   toolRun: (id: string, signal?: AbortSignal) => call<ToolRun>('GET', `/tool-runs/${name(id)}`, undefined, signal),
   cancelTool: (id: string) => call<ToolRun>('POST', `/tool-runs/${name(id)}/cancel`),
   gameToolRuns: (game: string, signal?: AbortSignal) => call<Schemas['ToolRuns']>('GET', `/games/${name(game)}/tool-runs`, undefined, signal),
+  coach: (signal?: AbortSignal) => call<CoachStatus>('GET', '/coach', undefined, signal),
+  ask: (body: CoachAsk) => call<CoachReply>('POST', '/coach/questions', body),
+  answer: (id: string, signal?: AbortSignal) => call<CoachReply>('GET', `/coach/questions/${name(id)}`, undefined, signal),
+  cancelAnswer: (id: string) => call<CoachReply>('POST', `/coach/questions/${name(id)}/cancel`),
+  coachHistory: (query: { gameId?: string; player?: string }, signal?: AbortSignal) =>
+    call<Schemas['CoachHistory']>('GET', `/coach/history?${new URLSearchParams(Object.entries(query).filter(([, v]) => v) as [string, string][])}`, undefined, signal),
+  clearCoach: (query: { gameId?: string; player?: string } = {}) =>
+    call<Schemas['Deleted']>('DELETE', `/coach/history?${new URLSearchParams(Object.entries(query).filter(([, v]) => v) as [string, string][])}`),
+  coachExport: () => call<Schemas['CoachExport']>('GET', '/coach/export'),
+  plan: (username: string, signal?: AbortSignal) => call<StudyPlan>('GET', `/players/${name(username)}/plan`, undefined, signal),
+  practice: (username: string, signal?: AbortSignal) => call<Schemas['PracticeList']>('GET', `/players/${name(username)}/practice`, undefined, signal),
+  buildPractice: (username: string) => call<Schemas['PracticeList']>('POST', `/players/${name(username)}/practice`),
+  clearPractice: (username: string) => call<Schemas['Deleted']>('DELETE', `/players/${name(username)}/practice`),
+  attempt: (item: string, move: string) => call<PracticeVerdict>('POST', `/practice/${name(item)}/attempts`, { move }),
+  hint: (item: string) => call<Schemas['PracticeHint']>('POST', `/practice/${name(item)}/hint`),
+  reveal: (item: string) => call<PracticeItem>('POST', `/practice/${name(item)}/reveal`),
 };

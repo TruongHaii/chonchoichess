@@ -59,7 +59,7 @@ def resources(request: Request) -> s.Resources:
                 s.OptionalPart(name="calibration", installed=performance.installed() is not None, env="CHESS_LAB_CALIBRATION")]
     return s.Resources(engine=s.EngineHealth(available=version is not None, version=version, reason=reason), engine_path=config.engine, settings=settings,
                        presets=[s.PresetInfo(name=p.name, depth=p.depth, seconds=p.seconds, multipv=p.multipv) for p in pipeline.PRESETS.values()],
-                       jobs=jobs, storage=storage, optional=optional)
+                       jobs=jobs, storage=storage, optional=optional, coach=state.coach.status())
 
 
 def _player(row) -> s.Player:
@@ -367,3 +367,130 @@ def game_tool_runs(game_id: str, request: Request) -> s.ToolRuns:
     with request.app.state.factory() as session:
         games.game(session, game_id)
     return s.ToolRuns(items=[_tool_run(row) for row in request.app.state.tools.runs(game_id)])
+
+
+# --- Milestone 4: the coach and practice ---
+
+def _coach(request: Request, rows) -> list[s.CoachReply]:
+    """Replies with the game of each question's thread."""
+    from ..db.models import CoachThread
+    with request.app.state.factory() as session:
+        game_of = dict(session.execute(select(CoachThread.id, CoachThread.game_id).where(CoachThread.id.in_({r.thread_id for r in rows}))).all()) if rows else {}
+    return [s.CoachReply(id=r.id, kind=r.kind, game_id=game_of.get(r.thread_id), run_id=r.run_id, ply=r.ply, language=r.language, level=r.level,
+                         question=r.question, status=r.status, answer=r.answer_json, validation=r.validation, problems=r.problems_json or [],
+                         provider=r.provider, model=r.model, error_code=r.error_code, created_at=r.created_at, finished_at=r.finished_at, seconds=r.seconds)
+            for r in rows]
+
+
+@router.get("/coach")
+def coach_status(request: Request) -> s.CoachStatus:
+    """Which coach answers now. A model only when it runs on this Mac and is installed; otherwise templates."""
+    return s.CoachStatus(**request.app.state.coach.status())
+
+
+@router.post("/coach/questions", status_code=202)
+def coach_ask(body: s.CoachAsk, request: Request) -> s.CoachReply:
+    row = request.app.state.coach.ask(body.kind, body.game_id, body.player, body.ply, body.run_id, body.question, body.language, body.level)
+    return _coach(request, [row])[0]
+
+
+@router.get("/coach/questions/{message_id}")
+def coach_answer(message_id: str, request: Request) -> s.CoachReply:
+    return _coach(request, [request.app.state.coach.get(message_id)])[0]
+
+
+@router.post("/coach/questions/{message_id}/cancel")
+def coach_cancel(message_id: str, request: Request) -> s.CoachReply:
+    return _coach(request, [request.app.state.coach.cancel(message_id)])[0]
+
+
+@router.get("/coach/history")
+def coach_history(request: Request, game_id: Annotated[str | None, Query(alias="gameId")] = None, player: str | None = None) -> s.CoachHistory:
+    return s.CoachHistory(items=_coach(request, request.app.state.coach.history(game_id, player)))
+
+
+@router.delete("/coach/history")
+def coach_clear(request: Request, game_id: Annotated[str | None, Query(alias="gameId")] = None, player: str | None = None) -> s.Deleted:
+    """Without gameId and player, every coach answer is deleted. With them, only that game's or player's."""
+    return s.Deleted(deleted=request.app.state.coach.clear(game_id, player))
+
+
+@router.get("/coach/export")
+def coach_export(request: Request) -> s.CoachExport:
+    return s.CoachExport(**request.app.state.coach.export())
+
+
+@router.get("/players/{username}/plan")
+def study_plan(username: str, request: Request) -> s.StudyPlan:
+    from ..coach.plan import ensure_moves, study
+    factory = request.app.state.factory
+    with factory() as session:
+        player = games.player(session, username).id
+    ensure_moves(factory, player)
+    with factory() as session:
+        return s.StudyPlan(**study(session, player))
+
+
+def _practice(item, attempts=()) -> s.PracticeItem:
+    from ..coach import training
+    return s.PracticeItem(**training.view(item, list(attempts)))
+
+
+@router.get("/players/{username}/practice")
+def practice_list(username: str, request: Request) -> s.PracticeList:
+    from ..coach import training
+    from ..db.models import TrainingItem
+    with request.app.state.factory() as session:
+        player = games.player(session, username)
+        rows = list(session.scalars(select(TrainingItem).where(TrainingItem.player_id == player.id).order_by(TrainingItem.due_at, TrainingItem.created_at)))
+        return s.PracticeList(items=[_practice(r, training.attempts(session, r.id)) for r in rows])
+
+
+@router.post("/players/{username}/practice")
+def practice_build(username: str, request: Request) -> s.PracticeList:
+    """Adds practice positions from the player's reviewed games that do not have one yet."""
+    from ..coach import training
+    from ..coach.plan import ensure_moves
+    factory = request.app.state.factory
+    with factory() as session:
+        player = games.player(session, username).id
+    ensure_moves(factory, player)
+    with factory.begin() as session:
+        added = training.build(session, player)
+    reply = practice_list(username, request)
+    reply.added = added
+    return reply
+
+
+@router.delete("/players/{username}/practice")
+def practice_clear(username: str, request: Request) -> s.Deleted:
+    from ..coach import training
+    with request.app.state.factory.begin() as session:
+        return s.Deleted(deleted=training.clear(session, games.player(session, username).id))
+
+
+@router.post("/practice/{item_id}/attempts")
+def practice_attempt(item_id: str, body: s.PracticeMove, request: Request) -> s.PracticeVerdict:
+    from ..coach import training
+    with request.app.state.factory.begin() as session:
+        row, item = training.attempt(session, item_id, body.move.strip(), request.app.state.lend)
+        session.flush()
+        return s.PracticeVerdict(verdict=row.verdict, verified_by=row.verified_by, san=row.san, win_chance=row.win_chance,
+                                 item=_practice(item, training.attempts(session, item.id)))
+
+
+@router.post("/practice/{item_id}/hint")
+def practice_hint(item_id: str, request: Request) -> s.PracticeHint:
+    from ..coach import training
+    with request.app.state.factory.begin() as session:
+        found = training.hint(session, item_id)
+        return s.PracticeHint(level=found["level"], hints=found.get("hints") or [])
+
+
+@router.post("/practice/{item_id}/reveal")
+def practice_reveal(item_id: str, request: Request) -> s.PracticeItem:
+    from ..coach import training
+    with request.app.state.factory.begin() as session:
+        item = training.reveal(session, item_id)
+        session.flush()
+        return _practice(item, training.attempts(session, item.id))
