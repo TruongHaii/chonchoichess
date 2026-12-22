@@ -127,7 +127,7 @@ export function History({ username, selected, onSelect }: { username: string | n
       {games.data && list.length === 0 && !(days && cover.isFetching) && <p className="muted">{t(username === null ? 'history.emptyStudy' : period && !period.complete ? 'history.emptySoFar' : limited ? 'history.emptyFilter' : 'history.empty')}</p>}
       {groups.map(([day, items], index) => (
         <section key={day || 'all'} className="day-group">
-          {day && <h3><span>{showDay(day, lang, { weekday: 'long', day: 'numeric', month: 'numeric', year: 'numeric' })}</span>
+          {day && <h3><span>{day.split('-').reverse().join('/')}</span>
             {(index < groups.length - 1 || !games.hasNextPage) && <span className="muted number">{t('calendar.games', { n: items.length })}</span>}</h3>}
           <ul className="cards">
             {items.map((game) => <li key={game.id}><Card game={game} zone={zone} selected={game.id === selected} onSelect={() => onSelect(game.id)} /></li>)}
