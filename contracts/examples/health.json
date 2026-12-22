@@ -1,0 +1,11 @@
+{
+  "status": "ok",
+  "version": "1.0.0",
+  "database": "ok",
+  "migration": "0001",
+  "engine": {
+    "available": true,
+    "version": "scripted",
+    "reason": null
+  }
+}

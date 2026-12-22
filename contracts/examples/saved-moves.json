@@ -1,0 +1,36 @@
+{
+  "items": [
+    {
+      "id": 2,
+      "gameId": "p779e20782ecddd538763",
+      "ply": 7,
+      "runId": null,
+      "kind": "manual",
+      "category": null,
+      "note": "Mate",
+      "createdAt": "2026-12-11T00:00:00Z",
+      "san": "Qxf7#",
+      "side": "white",
+      "fullmove": 4,
+      "fenAfter": "r1bqkb1r/pppp1Qpp/2n2n2/4p3/2B1P3/8/PPPP1PPP/RNB1K1NR b KQkq - 0 4",
+      "white": "Alpha",
+      "black": "Beta"
+    },
+    {
+      "id": 1,
+      "gameId": "p779e20782ecddd538763",
+      "ply": 7,
+      "runId": "00000000000000000000000000000000",
+      "kind": "auto",
+      "category": "great",
+      "note": "",
+      "createdAt": "2026-12-11T00:00:00Z",
+      "san": "Qxf7#",
+      "side": "white",
+      "fullmove": 4,
+      "fenAfter": "r1bqkb1r/pppp1Qpp/2n2n2/4p3/2B1P3/8/PPPP1PPP/RNB1K1NR b KQkq - 0 4",
+      "white": "Alpha",
+      "black": "Beta"
+    }
+  ]
+}

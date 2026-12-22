@@ -1,0 +1,48 @@
+{
+  "checks": {
+    "milestone": {
+      "command": "sh scripts/verify-milestone 1",
+      "exit": 0,
+      "output": "202 passed, 9 passed, 15 live checks passed",
+      "result": "pass",
+      "revision": "32542f18e8fae970bf3abcf029ef36abb2dca0d8",
+      "seconds": 75,
+      "skipped": []
+    },
+    "tests": {
+      "command": "./lab test",
+      "exit": 0,
+      "output": "The decoys of these tests lie in shared temporary folders, which are closed anyway. Without that rule the others still have to hold. ... ok\ntest_launch_services_cannot_start_anything_outside (test_units.SandboxTest.test_launch_services_cannot_start_anything_outside) ... skipped 'uses the login session: LAB_TEST_LAUNCHD=1'\ntest_local_sockets_are_denied_with_and_without_internet (test_units.SandboxTest.test_local_sockets_are_denied_with_and_without_internet) ... ok\ntest_network_is_loopback_only (test_units.SandboxTest.test_network_is_loopback_only) ... ok\ntest_process_escape (test_units.SandboxTest.test_process_escape) ... ok\ntest_session_services_are_denied_by_the_profile (test_units.SandboxTest.test_session_services_are_denied_by_the_profile)\nStatic on purpose: a probe would touch the owner's session if confinement ever broke. ... ok\ntest_shared_temporary_folders_are_out_of_reach (test_units.SandboxTest.test_shared_temporary_folders_are_out_of_reach)\nOther programs of the owner leave files there. Only the folder of this run is readable. ... ok\ntest_terminals_outside_are_out_of_reach (test_units.SandboxTest.test_terminals_outside_are_out_of_reach) ... ok\ntest_skips_are_named_by_their_test_also_with_a_docstring (test_units.SkipTest.test_skips_are_named_by_their_test_also_with_a_docstring) ... ok\n\n----------------------------------------------------------------------\nRan 166 tests in 554.078s\n\nOK (skipped=2)",
+      "result": "pass",
+      "revision": "32542f18e8fae970bf3abcf029ef36abb2dca0d8",
+      "seconds": 555,
+      "skipped": [
+        "test_real_service_completes_a_task_and_uninstalls (test_service.ServiceTest.test_real_service_completes_a_task_and_uninstalls)",
+        "test_launch_services_cannot_start_anything_outside (test_units.SandboxTest.test_launch_services_cannot_start_anything_outside)"
+      ]
+    }
+  },
+  "digest": "bc99f02ff193fc351fc3cdc1e5e94eb37bde8d22aef4d663f39ced854adb950d",
+  "reviews": {
+    "claude": {
+      "checks": "13d8bc9b6e4a9f92e26cecc0dbdd7c416138dcd419b337526428ee316b5eb64b",
+      "findings": [
+        "apps/api/app/schemas/__init__.py:240 together with apps/api/app/routes/__init__.py:162 and :115: the round-8 fix made `acpl_moves: int` a required field of `SideSummary`. `pipeline.summarize` only writes it into newly stored summaries (apps/api/app/analysis/pipeline.py:264). There is no data migration: summaries live in the free-form `summary_json` column and 0001_core_tables.py is the only migration. `GET /analyses/{id}` builds `s.Analysis(..., summary=run.summary_json)` straight from the stored dict, so any completed review saved before this commit (pipeline_v1\u2013v3) raises a pydantic ValidationError. That error is not an AppError or RequestValidationError, so the API answers 500. The review log says these older reviews are deliberately kept ('Earlier reviews keep their version'). `game_detail` still picks them as `latestRunId` because it chooses the newest completed run of any version (routes/__init__.py:115). Scenario: the owner upgrades, or restores a backup, and opens a game reviewed before this commit. The right panel shows an error instead of the stored review until a new review finishes. If the field were read leniently, Overview.tsx:30 would show 'undefined/N' instead. No test loads a summary without `acplMoves`. Fix: give the field a default or a nullable fallback (for example, compute it from the stored rows), or migrate the stored summaries, and add a test that reads a pre-v4 summary."
+      ],
+      "revision": "e321aacc04870a3bed366580f1d41cb265ba0c4d",
+      "verdict": "FAIL"
+    },
+    "codex": {
+      "checks": "13d8bc9b6e4a9f92e26cecc0dbdd7c416138dcd419b337526428ee316b5eb64b",
+      "findings": [
+        "apps/api/app/analysis/engine.py:122\u2013126 \u2014 Cancellation monitoring starts only after `process.analysis()` returns. If Stockfish answers `uci` but stalls on the first `isready`, a cancellation or expired job deadline leaves the queue blocked until the handshake times out or the watchdog fires. The regression at apps/api/tests/integration/test_engine.py:257\u2013268 always answers `isready`, so it misses this case.",
+        "apps/api/app/analysis/pipeline.py:181\u2013189 \u2014 Great and Brilliant are marked confirmed whenever the higher-target search returns a played line. A time-limited confirmation can actually reach a lower depth than the first search and still award the special label. The code compares depths within each search but never checks that confirmation actually went deeper.",
+        "apps/api/app/analysis/pipeline.py:226\u2013232 \u2014 Brilliant can rely on a bounded evaluation of the sacrifice acceptance line. If the mover\u2019s score is an upper bound above 48%, the true score can be below 48% even when the PV is legal and meets the material and length checks. The code treats the bound as an exact score and can save the move as Brilliant.",
+        "apps/api/app/services/games.py:162\u2013175,194\u2013207 \u2014 Deleting a player while an archive download is in flight removes the archive row before the sync\u2019s write transaction. The transaction then dereferences `None` on either a 200 or 304 response and returns an HTTP 500.",
+        "apps/web/src/features/board/BoardPanel.tsx:33\u201338,102\u2013111 \u2014 The board follows the variation cursor, but captured pieces and material still use the mainline ply and FEN. If the recorded move captures a piece and the displayed best line leaves it on the board, the capture tray and material score still report the recorded capture."
+      ],
+      "revision": "853a9f299e4faba5343cb6be1257c6cb22a3eb63",
+      "verdict": "FAIL"
+    }
+  }
+}

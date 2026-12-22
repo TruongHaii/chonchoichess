@@ -1,0 +1,39 @@
+#!/bin/sh
+# Say what works and what is missing. Changes nothing.
+. "$(dirname "$0")/common.sh"
+ready
+cd apps/api
+exec "$PY" - <<'PYTHON'
+import platform, shutil, subprocess, sys
+from app import db
+from app.settings import settings
+
+config, bad = settings(), 0
+def line(ok, name, text):
+    global bad
+    bad += not ok
+    print(f"[{'ok' if ok else 'MISSING'}] {name}: {text}")
+
+line(sys.version_info >= (3, 12), "Python", platform.python_version())
+node = shutil.which("node")
+line(bool(node), "Node.js", subprocess.run([node, "--version"], capture_output=True, text=True).stdout.strip() if node else "brew install node")
+try:
+    from app.analysis.engine import Engine
+    engine = Engine(config.engine, config.threads, config.hash_mb)
+    engine.start()
+    line(True, "Stockfish", f"{engine.name}, {config.threads} threads, {config.hash_mb} MB")
+    engine.close()
+except Exception as error:
+    line(False, "Stockfish", f"{type(error).__name__}. Install it: brew install stockfish")
+line((config.web_dist / "index.html").exists(), "Website", "built" if (config.web_dist / "index.html").exists() else "run scripts/setup")
+if config.database.exists():
+    try:
+        db.check(config.database)
+        line(True, "Database", str(config.database))
+    except Exception as error:
+        line(False, "Database", f"{config.database} is damaged ({type(error).__name__}). Restore a backup with scripts/backup --restore FILE")
+else:
+    line(True, "Database", "will be created at the first start")
+print("\nEverything is ready: scripts/start" if not bad else "\nFix the missing parts, then run scripts/doctor again.")
+sys.exit(bool(bad))
+PYTHON

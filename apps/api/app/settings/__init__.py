@@ -1,0 +1,50 @@
+"""Every setting comes from the environment. Nothing here can be changed from the UI."""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from functools import lru_cache
+import os
+from pathlib import Path
+import shutil
+
+ROOT = Path(__file__).resolve().parents[4]
+VERSION = "1.0.0"
+
+
+def _int(name: str, default: int, low: int, high: int) -> int:
+    value = int(os.environ.get(name, default))
+    if not low <= value <= high:
+        raise ValueError(f"{name} must be between {low} and {high}")
+    return value
+
+
+def find_engine() -> str | None:
+    """CHESS_LAB_ENGINE first, then the usual Homebrew, MacPorts and Linux locations."""
+    given = os.environ.get("CHESS_LAB_ENGINE")
+    if given:
+        return given
+    places = ("/opt/homebrew/bin/stockfish", "/usr/local/bin/stockfish", "/opt/local/bin/stockfish", "/usr/games/stockfish")
+    return shutil.which("stockfish") or next((p for p in places if os.access(p, os.X_OK)), None)
+
+
+@dataclass(frozen=True)
+class Settings:
+    database: Path = field(default_factory=lambda: Path(os.environ.get("CHESS_LAB_DB", ROOT / ".runtime/chess-lab.sqlite")))
+    engine: str | None = field(default_factory=find_engine)
+    port: int = field(default_factory=lambda: _int("CHESS_LAB_PORT", 8100, 1024, 65535))
+    web_port: int = field(default_factory=lambda: _int("CHESS_LAB_WEB_PORT", 5273, 1024, 65535))
+    threads: int = field(default_factory=lambda: _int("CHESS_LAB_THREADS", 2, 1, 16))
+    hash_mb: int = field(default_factory=lambda: _int("CHESS_LAB_HASH_MB", 128, 16, 4096))
+    queue: int = field(default_factory=lambda: _int("CHESS_LAB_QUEUE", 5, 1, 50))
+    job_seconds: int = field(default_factory=lambda: _int("CHESS_LAB_JOB_SECONDS", 3600, 1, 86400))
+    max_pgn_bytes: int = field(default_factory=lambda: _int("CHESS_LAB_MAX_PGN_BYTES", 256 * 1024, 1024, 4 * 1024 * 1024))
+    max_plies: int = field(default_factory=lambda: _int("CHESS_LAB_MAX_PLIES", 600, 10, 2000))
+    # Sent to Chess.com only when the owner sets it.
+    contact: str = field(default_factory=lambda: os.environ.get("CHESS_LAB_CONTACT", "").strip())
+    chesscom: str = field(default_factory=lambda: os.environ.get("CHESS_LAB_CHESSCOM_URL", "https://api.chess.com"))
+    web_dist: Path = field(default_factory=lambda: Path(os.environ.get("CHESS_LAB_WEB_DIST", ROOT / "apps/web/dist")))
+
+
+@lru_cache
+def settings() -> Settings:
+    return Settings()

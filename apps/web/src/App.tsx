@@ -1,0 +1,43 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { useState } from 'react';
+import { BrowserRouter, Navigate, Route, Routes, useParams } from 'react-router';
+import { ApiError } from './api/client';
+import { SettingsProvider } from './i18n';
+import { Entry } from './pages/Entry';
+import { Workspace } from './pages/Workspace';
+
+export const queryClient = () => new QueryClient({
+  defaultOptions: {
+    queries: { staleTime: 60_000, refetchOnWindowFocus: false, retry: (count, error) => count < 1 && error instanceof ApiError && error.code === 'NETWORK', retryDelay: 400 },
+  },
+});
+
+/** A new key per player: nothing of the previous one can stay on the screen. */
+function Player() {
+  const { username = '' } = useParams();
+  const name = username.toLowerCase();
+  return <Workspace key={name} username={name} />;
+}
+
+export function Screens() {
+  return (
+    <Routes>
+      <Route path="/" element={<Entry />} />
+      <Route path="/players/:username" element={<Player />} />
+      <Route path="/study" element={<Workspace key="study" username={null} />} />
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
+  );
+}
+
+export function App() {
+  const [client] = useState(queryClient);
+  return (
+    <QueryClientProvider client={client}>
+      <SettingsProvider>
+        {/* Without transitions each key press is on the screen before the next one is handled. */}
+        <BrowserRouter useTransitions={false}><Screens /></BrowserRouter>
+      </SettingsProvider>
+    </QueryClientProvider>
+  );
+}
