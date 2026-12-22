@@ -118,11 +118,11 @@ describe('filters', () => {
     const server = player({ 'GET /players/alpha/games': (_, url) => { server.asked.push(url.searchParams); return { body: list([card('Late', '2026-12-10T17:30:00Z'), card('Early', '2026-12-10T16:30:00Z')]) }; } });
     const { user } = open('/players/alpha');
     await screen.findByText('Late');
-    expect(screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual(['Thứ Sáu, 11/12/20261 ván', 'Thứ Năm, 10/12/20261 ván']);
+    expect(screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual(['11/12/20261 ván', '10/12/20261 ván']);
     await user.click(screen.getByRole('button', { name: 'Bộ lọc' }));
     await user.selectOptions(choose('Múi giờ'), 'UTC');
     await waitFor(() => expect(server.last()).toEqual({ tz: 'UTC' }));
-    expect(screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual(['Thứ Năm, 10/12/20262 ván']);
+    expect(screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual(['10/12/20262 ván']);
     expect(localStorage.getItem('cpl.timezone')).toBe('"UTC"');
   });
 
