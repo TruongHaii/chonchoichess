@@ -37,6 +37,12 @@ def to_row(run_id: str, row: dict) -> MoveAnalysis:
                         confidence=row["confidence"], evidence_json=row["evidence"])
 
 
+def cache_key(game_id: str, pgn_hash: str, fingerprint, profile: dict, versions: dict) -> str:
+    """A finished review is reused while its game, engine, settings and rule versions stay the same."""
+    identity = dict(game=game_id, pgn=pgn_hash, engine=fingerprint, profile=profile, versions=versions)
+    return hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
+
+
 def from_row(row: MoveAnalysis, move) -> dict:
     return dict(ply=row.ply, side=move.side, san=move.san, uci=move.uci, fenBefore=move.before_fen, fenAfter=move.after_fen, positionBefore=row.position_before,
                 positionAfter=row.position_after, best=row.best_json, played=row.played_json, candidates=row.candidates, lossCp=row.loss_cp, lossWinPct=row.loss_win_pct,
@@ -52,6 +58,7 @@ class Jobs:
         self._wake, self._closing = threading.Condition(), False
         self._cancel: dict[str, threading.Event] = {}
         self._events: OrderedDict[str, list[dict]] = OrderedDict()
+        self._events_lock = threading.Lock()  # requests and the worker both write events
         self._unsaved: dict[str, AnalysisRun] = {}  # ended, but the database refused to note it
         self._thread = threading.Thread(target=self._loop, name="analysis", daemon=True)
 
@@ -82,8 +89,7 @@ class Jobs:
             raise AppError("NO_MOVES", 422, "This game has no moves to review")
         info, chosen = self.engine_info(), pipeline.PRESETS[preset]
         profile = dict(preset=preset, depth=chosen.depth, seconds=chosen.seconds, multipv=chosen.multipv, threads=info["threads"], hashMb=info["hashMb"])
-        identity = dict(game=game.id, pgn=game.pgn_hash, engine=info["fingerprint"], profile=profile, versions=pipeline.versions())
-        key = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
+        key = cache_key(game.id, game.pgn_hash, info["fingerprint"], profile, pipeline.versions())
         same = select(AnalysisRun).where(AnalysisRun.cache_key == key)
         with self._wake:
             with self._factory() as db:
@@ -95,7 +101,7 @@ class Jobs:
                 if db.scalar(select(func.count()).select_from(AnalysisRun).where(AnalysisRun.status == "queued")) >= self._settings.queue:
                     raise AppError("QUEUE_FULL", 429, "Too many games are waiting. Try again when one is done", True, limit=self._settings.queue)
             run = AnalysisRun(id=uuid.uuid4().hex, game_id=game.id, status="queued", preset=preset, engine_json=dict(name=None, **info), profile_json=profile,
-                              versions_json=identity["versions"], input_hash=game.pgn_hash, cache_key=key, progress=0, total=game.ply_count, created_at=int(time.time()))
+                              versions_json=pipeline.versions(), input_hash=game.pgn_hash, cache_key=key, progress=0, total=game.ply_count, created_at=int(time.time()))
             try:
                 with self._factory.begin() as db:
                     db.add(run)
@@ -140,18 +146,20 @@ class Jobs:
     # --- events ---
 
     def _emit(self, run: AnalysisRun, kind: str, payload: dict) -> None:
-        events = self._events.setdefault(run.id, [])
-        self._events.move_to_end(run.id)
-        events.append(dict(runId=run.id, gameId=run.game_id, seq=len(events) + 1, type=kind, payload=payload))
-        # Only finished reviews are forgotten. A client still counts the events of the others.
-        ended = [name for name, kept in self._events.items() if name != run.id and kept[-1]["type"] in DONE]
-        for name in ended[:max(0, len(self._events) - KEEP_EVENTS)]:
-            del self._events[name]
+        with self._events_lock:
+            events = self._events.setdefault(run.id, [])
+            self._events.move_to_end(run.id)
+            events.append(dict(runId=run.id, gameId=run.game_id, seq=len(events) + 1, type=kind, payload=payload))
+            # Only finished reviews are forgotten. A client still counts the events of the others.
+            ended = [name for name, kept in self._events.items() if name != run.id and kept[-1]["type"] in DONE]
+            for name in ended[:max(0, len(self._events) - KEEP_EVENTS)]:
+                del self._events[name]
 
     def events(self, run_id: str, after: int) -> list[dict] | None:
         """None: nothing is kept for this run, so the client has to read its snapshot."""
-        events = self._events.get(run_id)
-        return None if events is None else events[after:]
+        with self._events_lock:
+            events = self._events.get(run_id)
+            return None if events is None else events[after:]
 
     # --- worker ---
 
@@ -193,7 +201,8 @@ class Jobs:
             log.exception("review %s failed", run.id)
             self._unsaved[run.id] = run
         finally:
-            self._cancel.pop(run.id, None)
+            with self._wake:  # `stop` goes through these flags while it holds the same lock
+                self._cancel.pop(run.id, None)
 
     def _work(self, run: AnalysisRun, flag: threading.Event) -> None:
         deadline = time.monotonic() + self._settings.job_seconds
@@ -239,6 +248,9 @@ class Jobs:
             if not kept:
                 status, code = "cancelled", "DELETED"
             if status == "completed":
+                # A bookmark of the same move and run may already exist. It stays as written and the review adds nothing for it.
+                # The run row was written first in this transaction, so no other writer can add one before these.
+                taken = set(db.scalars(select(SavedMove.ply).where(SavedMove.run_id == run.id)))
                 db.add_all(SavedMove(profile="local", game_id=run.game_id, ply=r["ply"], run_id=run.id, kind="auto", category=r["classification"], note="", created_at=int(time.time()))
-                           for r in rows if r["classification"] in ("brilliant", "great"))
+                           for r in rows if r["classification"] in ("brilliant", "great") and r["ply"] not in taken)
         self._emit(run, status, dict(errorCode=code, done=len(rows), total=run.total))

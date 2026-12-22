@@ -1,0 +1,62 @@
+#!/bin/sh
+# The public copy of the site (milestone 5), which the Cloudflare tunnel serves as https://chonchoichess.com.
+# It has its own database and port; the owner's site (scripts/start, port 8100) and its data are never touched.
+#
+#   sh scripts/public            run it here, Ctrl+C stops it
+#   sh scripts/public install    start it now and at every login (a LaunchAgent in ~/Library/LaunchAgents)
+#   sh scripts/public off        stop it at once and do not start it again
+#   sh scripts/public status     whether it answers
+#
+# See docs/public-site.md for the tunnel, the domain and the Cloudflare settings.
+. "$(dirname "$0")/common.sh"
+LABEL=com.chonchoichess.public
+PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
+export CHESS_LAB_PUBLIC=1
+export CHESS_LAB_PUBLIC_ORIGIN="${CHESS_LAB_PUBLIC_ORIGIN:-https://chonchoichess.com}"
+export CHESS_LAB_DB="${CHESS_LAB_PUBLIC_DB:-$ROOT/.runtime/public/chess-lab.sqlite}"
+export CHESS_LAB_PORT="${CHESS_LAB_PUBLIC_PORT:-8200}"
+export CHESS_LAB_COACH_MODEL=""  # no AI guide for visitors: one model on one Mac cannot serve them
+# Stockfish gets part of the Mac, so it stays usable: two threads, a short queue, and no review longer than 15 minutes.
+export CHESS_LAB_THREADS="${CHESS_LAB_PUBLIC_THREADS:-2}" CHESS_LAB_HASH_MB="${CHESS_LAB_PUBLIC_HASH_MB:-128}"
+export CHESS_LAB_QUEUE="${CHESS_LAB_PUBLIC_QUEUE:-8}" CHESS_LAB_JOB_SECONDS="${CHESS_LAB_PUBLIC_JOB_SECONDS:-900}"
+mkdir -p "$(dirname "$CHESS_LAB_DB")"
+
+case "${1:-run}" in
+  run)
+    ready
+    if [ ! -f apps/web/dist/index.html ] || [ -n "$(find apps/web/src apps/web/public apps/web/index.html -newer apps/web/dist/index.html -print -quit)" ]; then npm --prefix apps/web run build; fi
+    echo "Public copy for $CHESS_LAB_PUBLIC_ORIGIN on http://127.0.0.1:$CHESS_LAB_PORT"
+    cd apps/api
+    exec "$PY" -m app
+    ;;
+  install)
+    ready
+    mkdir -p "$HOME/Library/LaunchAgents"
+    cat > "$PLIST" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>$LABEL</string>
+  <key>ProgramArguments</key><array><string>/bin/sh</string><string>$ROOT/scripts/public</string><string>run</string></array>
+  <key>EnvironmentVariables</key><dict><key>PATH</key><string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string></dict>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>ThrottleInterval</key><integer>30</integer>
+  <key>StandardOutPath</key><string>$ROOT/.runtime/public/server.log</string>
+  <key>StandardErrorPath</key><string>$ROOT/.runtime/public/server.log</string>
+</dict></plist>
+EOF
+    launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
+    launchctl bootstrap "gui/$(id -u)" "$PLIST"
+    echo "Installed. It starts now and at every login. Log: .runtime/public/server.log"
+    ;;
+  off)
+    launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
+    rm -f "$PLIST"
+    echo "The public copy is off and will not start again. The tunnel now shows Cloudflare's error page."
+    ;;
+  status)
+    if curl -fsS -H "Host: $(echo "$CHESS_LAB_PUBLIC_ORIGIN" | sed 's#https://##')" "http://127.0.0.1:$CHESS_LAB_PORT/api/v1/health"; then echo; else echo "The public copy does not answer on port $CHESS_LAB_PORT"; exit 1; fi
+    ;;
+  *) echo "Use: sh scripts/public [run|install|off|status]" >&2; exit 2 ;;
+esac

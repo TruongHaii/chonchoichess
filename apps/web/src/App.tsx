@@ -3,8 +3,16 @@ import { useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useParams } from 'react-router';
 import { ApiError } from './api/client';
 import { SettingsProvider } from './i18n';
+import { Dashboard } from './pages/Dashboard';
 import { Entry } from './pages/Entry';
 import { Workspace } from './pages/Workspace';
+import { Resources } from '@/pages/Resources';
+import { Practice } from './pages/Practice';
+import { Privacy } from './pages/Privacy';
+import { Download } from './pages/Download';
+import { registerWorker } from './lib/install';
+import { usePublic } from './lib/site';
+import { useEffect } from 'react';
 
 export const queryClient = () => new QueryClient({
   defaultOptions: {
@@ -20,10 +28,17 @@ function Player() {
 }
 
 export function Screens() {
+  const publicSite = usePublic();
+  useEffect(() => { if (publicSite) registerWorker(); }, [publicSite]);  // the public site can be installed on a phone
   return (
     <Routes>
       <Route path="/" element={<Entry />} />
       <Route path="/players/:username" element={<Player />} />
+      <Route path="/players/:username/dashboard" element={<Dashboard />} />
+      <Route path="/players/:username/practice" element={<Practice />} />
+      <Route path="/resources" element={<Resources />} />
+      <Route path="/privacy" element={<Privacy />} />
+      <Route path="/download" element={<Download />} />
       <Route path="/study" element={<Workspace key="study" username={null} />} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

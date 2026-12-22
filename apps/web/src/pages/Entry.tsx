@@ -4,6 +4,7 @@ import { Link, useNavigate } from 'react-router';
 import { api, ApiError } from '@/api/client';
 import { PgnDialog } from '@/components/PgnDialog';
 import { Failure, Preferences, SITE } from '@/components/ui';
+import { usePublic } from '@/lib/site';
 import { store, useSettings, useStored } from '@/i18n';
 import { bareName, keyFor, type Site, siteName, siteOf, validName } from '@/lib/players';
 
@@ -29,6 +30,7 @@ export function Entry() {
       void navigate(`/players/${encodeURIComponent(username)}`);
     },
   });
+  const open = usePublic();
   const submit = (event: FormEvent) => { event.preventDefault(); load.mutate(keyFor(site, name)); };
   const pick = (other: string) => { setSite(siteOf(other)); setName(bareName(other)); load.mutate(other); };
 
@@ -38,7 +40,7 @@ export function Entry() {
       <main className="entry-card">
         <p className="entry-brand"><img src="/mark.svg" alt="" width="52" height="52" />{SITE}</p>
         <h1>{t('entry.title')}</h1>
-        <p className="muted">{t('entry.lead')}</p>
+        {!open && <p className="muted">{t('entry.lead')}</p>}  {/* the public site asks for the name only (owner's wish, 2026-12-15) */}
         <form onSubmit={submit} noValidate>
           <fieldset className="segmented">
             <legend>{t('entry.site')}</legend>
@@ -48,8 +50,8 @@ export function Entry() {
           </fieldset>
           <label htmlFor="username">{t('entry.label', { site: siteName(site).toUpperCase() })}</label>
           <input id="username" name="username" value={name} onChange={(event) => setName(event.target.value)} autoComplete="off" autoCapitalize="none" spellCheck={false} autoFocus
-            aria-describedby="username-hint" aria-invalid={load.error instanceof ApiError && load.error.code === 'INVALID_USERNAME'} />
-          <p id="username-hint" className="muted small-text">{t('entry.hint')}</p>
+            aria-describedby={open ? undefined : 'username-hint'} aria-invalid={load.error instanceof ApiError && load.error.code === 'INVALID_USERNAME'} />
+          {!open && <p id="username-hint" className="muted small-text">{t('entry.hint')}</p>}
           <button type="submit" className="button primary wide" disabled={load.isPending}>{t(load.isPending ? 'entry.loading' : 'entry.submit')}</button>
         </form>
         {load.error && <Failure error={load.error} retry={load.error instanceof ApiError && load.error.retryable ? () => load.mutate(keyFor(site, name)) : undefined} />}
@@ -59,12 +61,14 @@ export function Entry() {
             <div className="chips">{recent.map((other) => <button type="button" key={other} className="chip" disabled={load.isPending} onClick={() => pick(other)}>{bareName(other)}{siteOf(other) === 'lichess' && <> <span className="site-tag">Lichess</span></>}</button>)}</div>
           </section>
         )}
-        <div className="entry-more">
-          <button type="button" className="link" onClick={() => setPgn(true)}>{t('entry.pgn')}</button>
-          <Link to="/study">{t('entry.study')}</Link>
-        </div>
+        {!open && (
+          <div className="entry-more">
+            <button type="button" className="link" onClick={() => setPgn(true)}>{t('entry.pgn')}</button>
+            <Link to="/study">{t('entry.study')}</Link>
+          </div>
+        )}
       </main>
-      <footer className="muted small-text">{t('app.about')}</footer>
+      <footer className="muted small-text">{open ? <Link to="/privacy">{t('privacy.title')}</Link> : t('app.about')}</footer>
       {pgn && <PgnDialog onClose={() => setPgn(false)} onImported={(id) => void navigate(`/study?game=${id}`)} />}
     </div>
   );

@@ -11,14 +11,22 @@ from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse
 from starlette.exceptions import HTTPException
 
 from . import db as database
+from .analysis import calibration, performance
 from .analysis.engine import Engine, EngineFailed, fingerprint
 from .errors import AppError
+from . import public
 from .routes import router
 from .services import chesscom, lichess
+from .tools import default_tools
+from .tools.registry import Registry
+from .tools.runner import ToolRuns
+from .coach.provider import Budget as CoachBudget, Ollama
+from .coach.service import Coach
 from .services.jobs import Jobs
 from .settings import VERSION, Settings, settings
 
@@ -49,21 +57,51 @@ def engine_probe(config: Settings):
     return probe
 
 
-def create(config: Settings | None = None, *, transport=None, make_engine=None, sleep=time.sleep) -> FastAPI:
+def calibrated(config: Settings):
+    """The validated performance model, if one is configured. A broken or unvalidated file shows no number and is logged."""
+    if not config.calibration:
+        return None
+    try:
+        return calibration.Model.load(config.calibration)
+    except (OSError, ValueError, KeyError) as error:
+        log.warning("the performance model was not loaded: %s", type(error).__name__)
+        return None
+
+
+def create(config: Settings | None = None, *, transport=None, make_engine=None, sleep=time.sleep, tools=None, coach=None) -> FastAPI:
     config = config or settings()
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
+        app.state.config = config
         app.state.database = database.connect(config.database)
         database.migrate(app.state.database)
         app.state.factory = database.sessions(app.state.database)
+        performance.install(calibrated(config))
         app.state.providers = dict(chesscom=chesscom.Client(transport, sleep), lichess=lichess.Client(transport, sleep))
         app.state.jobs = Jobs(app.state.factory, config, make_engine)
         app.state.engine_version = (lambda: ("scripted", None)) if make_engine else engine_probe(config)
+        runtime = lambda: dict(engine=app.state.engine_version()[0], settings=config)
+        lend = make_engine or (lambda: Engine(config.engine, config.threads, config.hash_mb))  # for tools that search themselves
+        app.state.tools = ToolRuns(app.state.factory, Registry(default_tools() if tools is None else tools), runtime, config.job_seconds, lend, config.queue)
+        model = coach if coach is not None else (Ollama(config.coach_url, config.coach_model) if config.coach_model else None)
+        app.state.coach = Coach(app.state.factory, model, lend if config.engine or make_engine else None,
+                                CoachBudget(seconds=config.coach_seconds, tokens=config.coach_tokens, context=config.coach_context), config.queue)
+        app.state.lend = lend if config.engine or make_engine else None
+        app.state.limits, app.state.owners, app.state.seen = public.Limits(), public.Owners(), public.Seen(app.state.factory)
+        forgetter = public.Forgetter(app.state.factory) if config.public else None
         app.state.jobs.start()
+        app.state.tools.start()
+        app.state.coach.start()
+        if forgetter:
+            forgetter.start()
         try:
             yield
         finally:
+            if forgetter:
+                forgetter.stop()
+            app.state.coach.stop()
+            app.state.tools.stop()
             app.state.jobs.stop()
             for provider in app.state.providers.values():
                 provider.close()
@@ -89,15 +127,34 @@ def create(config: Settings | None = None, *, transport=None, make_engine=None, 
     async def http(request: Request, error: HTTPException):
         return failure(request, error.status_code, {404: "NOT_FOUND", 405: "METHOD_NOT_ALLOWED"}.get(error.status_code, "HTTP_ERROR"), "Not found" if error.status_code == 404 else "Not allowed")
 
+    site = urlsplit(config.public_origin).hostname if config.public else None
+
     @app.middleware("http")
     async def guard(request: Request, call_next):
-        """Names other than this computer are refused, so a website cannot reach the API through DNS or a form."""
+        """Names other than this computer, and on the public copy its own name, are refused, so a website cannot reach
+        the API through DNS or a form."""
         request.state.id, begin = uuid.uuid4().hex[:12], time.monotonic()
         host, origin = request.headers.get("host", ""), request.headers.get("origin")
-        if host.rsplit(":", 1)[0] not in LOCAL:
+        name = host.rsplit(":", 1)[0] if not host.startswith("[") else host.split("]")[0] + "]"
+        outside = config.public and name == site
+        if name not in LOCAL and not outside:
             return failure(request, 403, "FORBIDDEN_HOST", "Only this computer may use the app")
+        request.state.profile, fresh = "local", None
+        if config.public:
+            token, new = public.token(request.cookies.get(public.COOKIE))
+            request.state.profile, request.state.address = public.profile(token), public.address(request.client and request.client.host, request.headers)
+            fresh = token if new else None
+            if public.owner_only(request.method, request.url.path):
+                error = public.refused()
+                return failure(request, error.status, error.code, error.message)
+            if request.url.path.startswith("/api/"):
+                try:
+                    app.state.limits.take("request", request.state.profile, request.state.address)
+                except AppError as error:
+                    return failure(request, error.status, error.code, error.message, True, error.details)
+                await run_in_threadpool(app.state.seen.touch, request.state.profile)
         if request.method not in ("GET", "HEAD"):
-            allowed = {f"http://{name}:{port}" for name in LOCAL for port in (config.port, config.web_port)}
+            allowed = {f"http://{name}:{port}" for name in LOCAL for port in (config.port, config.web_port)} | ({config.public_origin} if config.public else set())
             if (origin is not None and origin not in allowed) or request.headers.get("sec-fetch-site") in ("cross-site", "same-site"):
                 return failure(request, 403, "FORBIDDEN_ORIGIN", "This request came from another website")
             size = request.headers.get("content-length", "0")
@@ -109,6 +166,10 @@ def create(config: Settings | None = None, *, transport=None, make_engine=None, 
             log.exception("request %s failed", request.state.id)
             response = failure(request, 500, "INTERNAL", "Something went wrong. The log has the details", True)
         response.headers.update({"X-Request-ID": request.state.id, "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "Content-Security-Policy": POLICY})
+        if outside:
+            response.headers["Strict-Transport-Security"] = "max-age=31536000"
+        if fresh:
+            response.set_cookie(public.COOKIE, fresh, max_age=365 * public.DAY, path="/", httponly=True, samesite="lax", secure=bool(outside))
         if request.url.path.startswith("/api/"):
             response.headers.setdefault("Cache-Control", "no-store")
             route = request.scope.get("route")  # the pattern, so the log does not list the players somebody looked up

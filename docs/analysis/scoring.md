@@ -1,11 +1,11 @@
 # How a review is calculated
 
-These are the app's own public rules. They are not the formulas of Chess.com or of any other product, and the numbers are not comparable with theirs. Each stored review records the versions below, so an old review keeps its meaning after a rule changes.
+These are the app's own public rules. They are not the formulas of Chess.com or of any other product. Since `scoring_v2` the accuracy is fitted to Chess.com's published game accuracies, so it comes close to theirs, usually within a few points, but it is never the same number (see [accuracy-fit.md](accuracy-fit.md)). Each stored review records the versions below, so an old review keeps its meaning after a rule changes.
 
 | Version | Covers |
 |---|---|
-| `pipeline_v3` | Which positions are searched, and how |
-| `scoring_v1`, `public_formula_v1` | Winning chance, loss, accuracy |
+| `pipeline_v5` | Which positions are searched, and how. v4 keeps Stockfish's WDL of every evaluation; v5 compares the played move with every candidate at one budget and checks a sacrifice over four plies |
+| `scoring_v2`, `fitted_v1` | Winning chance, loss, accuracy. `scoring_v1` with `public_formula_v1` used the weighted and harmonic mean of the Lichess accuracy formula; `scripts/rescore` recalculates such reviews from their stored evaluations |
 | `classifier_v1` | The ten move labels |
 | `phase_v1` | Opening, middlegame, endgame |
 | `lichess-openings@…` | The pinned opening data, see `licenses/THIRD_PARTY.md` |
@@ -28,8 +28,8 @@ Every evaluation is stored from White's side.
 - Winning chance: `W = 100 / (1 + exp(-0.00368208 × cp))`, with cp limited to ±1000. A mate counts as 100 or 0, a drawn final position as 50.
 - Loss for a label: W of the best move minus W of the played move, both from the same position and budget, never below 0.
 - Centipawn loss: only when both are centipawn values. A move into or out of a forced mate has no centipawn loss and is marked with a reason instead. The average leaves such moves out.
-- Accuracy of one move: `103.1668 × exp(-0.04354 × loss) - 3.1669`, limited to 0 to 100. The loss here is between the position before and the position after the move.
-- Accuracy of one side: the middle between a weighted mean and the harmonic mean. The weight is the spread of W in a window of 2 to 8 positions around the move (N / 10), limited to 0.5 to 12, so moves in sharp positions count more. Phases use the same calculation on their own moves.
+- Accuracy of one move: the loss in an accuracy winning chance `A = 100 / (1 + exp(-0.0030656 × cp))` between the position before and the position after the move, read off a fitted curve with straight lines between its points: loss 0 → 100, 1 → 99.06, 2 → 96.46, 3.5 → 80.67, 5 → 58.85, 7.5 → 45.7, 10 → 17.62, 15 → 4.17, 20 or more → 0. Mates and final positions count as for W.
+- Accuracy of one side: the power mean with exponent 0.4711 of its scored moves, `(mean of a^0.4711)^(1/0.4711)`, so one bad move costs more than in an average. Phases use the same calculation on their own moves.
 - A missing value stays missing. It is shown as `—`, never as 0, and the summary is marked as provisional.
 
 ## Labels

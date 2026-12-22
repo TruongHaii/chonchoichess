@@ -1,5 +1,15 @@
 import { expect, type Page, test as base } from '@playwright/test';
 
+/** Requests to any other origin are stopped before they leave the browser, and recorded. Origins are compared whole,
+ * so another port that merely starts with the same digits is another server. */
+const guard = (page: Page, baseURL: string, problems: string[]) => {
+  const origin = new URL(baseURL).origin;
+  return page.context().route((url) => url.protocol !== 'data:' && url.origin !== origin, (route) => {
+    problems.push(`request: ${route.request().url()}`);
+    return route.abort('blockedbyclient');
+  });
+};
+
 /** Every test also fails on an unhandled error, an error in the console or a request to another server. */
 const test = base.extend<{ allowed: RegExp[] }>({
   allowed: [[], { option: true }],
@@ -7,10 +17,21 @@ const test = base.extend<{ allowed: RegExp[] }>({
     const problems: string[] = [];
     page.on('pageerror', (error) => problems.push(`error: ${error.message}`));
     page.on('console', (message) => { if (['error', 'warning'].includes(message.type()) && !allowed.some((rule) => rule.test(message.text()))) problems.push(`console: ${message.text()}`); });
-    page.on('request', (request) => { if (!request.url().startsWith(baseURL!) && !request.url().startsWith('data:')) problems.push(`request: ${request.url()}`); });
+    await guard(page, baseURL!, problems);
     await use(page);
     expect(problems).toEqual([]);
   },
+});
+
+base('a request to another origin is stopped and recorded, even when it would reach this app', async ({ page, baseURL }) => {
+  const problems: string[] = [];
+  await guard(page, baseURL!, problems);
+  const other = new URL('/api/v1/health', baseURL!);
+  other.hostname = 'localhost';  // the same running app under another origin
+  // A navigation, because the app's own content policy already stops scripts from calling other origins.
+  const reached = await page.goto(other.href).then(() => true, () => false);
+  expect(reached).toBe(false);
+  expect(problems).toEqual([`request: ${other.href}`]);
 });
 
 const ply = (page: Page) => Number(new URL(page.url()).searchParams.get('ply') ?? 0);
@@ -271,6 +292,39 @@ test('the whole path works with the keyboard alone', async ({ page }) => {
   await expect(menu).toBeFocused();
 });
 
+test('the AI guide explains a reviewed move, replays its line, keeps its answer and leads to practice', async ({ page }) => {
+  await enter(page);
+  await openGame(page, 'Duke_and_Count');
+  // An earlier test may have reviewed this game on the same server already; then its review opens at once.
+  // The button shows for a moment while a stored review loads, so wait for the review before deciding.
+  const stored = await page.getByRole('row', { name: /^Độ chính xác/ }).waitFor({ timeout: 5_000 }).then(() => true, () => false);
+  if (!stored) await analyze(page);
+  await finished(page);
+  await page.getByRole('tab', { name: 'Các nước' }).click();
+  await page.locator('.moves tbody tr', { hasText: 'Nxb5' }).first().click();
+  const at = ply(page);
+  await page.getByRole('tab', { name: 'Trợ lý AI' }).click();
+  await expect(page.getByText(/Chế độ mẫu cố định, không phải AI/)).toBeVisible();
+  await page.getByRole('button', { name: 'Giải thích nước tốt nhất' }).click();
+  const answer = page.getByRole('article', { name: 'Nước tốt nhất' });
+  await expect(answer).toBeVisible({ timeout: 30_000 });
+  await expect(answer.locator('.badge')).toContainText('Mẫu cố định');
+  await expect(answer).toContainText('không phải AI');
+  await answer.getByRole('button', { name: 'Xem biến trên bàn cờ' }).click();
+  expect(ply(page)).toBe(at - 1);
+  await shot(page, '7-guide');
+
+  await page.goto(page.url().replace(/ply=\d+/, `ply=${at}`));
+  await page.getByRole('tab', { name: 'Trợ lý AI' }).click();
+  await expect(page.getByRole('article', { name: 'Nước tốt nhất' })).toBeVisible();  // kept after a reload
+  await page.getByRole('link', { name: 'Kế hoạch và bài luyện tập' }).click();
+  await expect(page.getByRole('region', { name: 'Kế hoạch 7 ngày' })).toContainText('Cần ít nhất 5 ván đã phân tích');
+  await page.getByRole('button', { name: 'Tạo bài từ các ván đã phân tích' }).click();
+  await expect(page.getByText(/Thêm \d+ bài\./)).toBeVisible();
+  await shot(page, '8-practice');
+  expect(await overflow(page)).toBeLessThanOrEqual(0);
+});
+
 test.describe('refused input', () => {
   test.use({ allowed: [/status of (404|422|400)/] });
   test('is explained, and a correct game still opens', async ({ page }) => {
@@ -289,4 +343,41 @@ test.describe('refused input', () => {
     await expect(page.locator('[data-square="h4"]')).toHaveAttribute('data-piece', 'bQ');
     expect(new URL(page.url()).pathname).toBe('/study');
   });
+});
+
+test('the analysis tools answer on a real review, replay a line and the overview of the player opens', async ({ page }) => {
+  await enter(page);
+  await openGame(page, 'Duke_and_Count');
+  // An earlier test may have reviewed this game already; the tools reuse that review.
+  await page.getByLabel('Mức phân tích').selectOption('quick');
+  // The start button shows for a moment while a stored review loads, so wait for the review before deciding.
+  const stored = await page.getByRole('row', { name: /^Độ chính xác/ }).waitFor({ timeout: 5_000 }).then(() => true, () => false);
+  if (!stored) await analyze(page);
+  await finished(page);
+  await page.getByRole('tab', { name: 'Công cụ' }).click();
+  const moments = page.getByRole('article', { name: 'Thời điểm then chốt' });
+  await moments.getByRole('button', { name: 'Chạy' }).click();
+  await expect(moments.getByText('Số thời điểm')).toBeVisible();
+  const first = moments.locator('.tool-list button.link').first();
+  const target = Number(((await first.textContent()) ?? '').match(/^(\d+)/)![1]);
+  await first.click();
+  expect(Math.ceil(ply(page) / 2)).toBe(target);
+  const tactics = page.getByRole('article', { name: 'Chiến thuật' });
+  await tactics.getByRole('button', { name: 'Chạy' }).click();
+  await expect(tactics.getByText('Bộ dò đơn giản có thể bỏ sót đòn.')).toBeVisible();
+  const lc0 = page.getByRole('article', { name: 'So sánh với LCZero' });
+  await expect(lc0.getByRole('button', { name: 'Chạy' })).toBeDisabled();
+  await expect(lc0.getByText(/Chưa cài LCZero/)).toBeVisible();
+  await page.locator('label', { hasText: 'Nước đang chọn' }).click();
+  await expect(page.getByRole('radio', { name: 'Nước đang chọn' })).toBeChecked();
+  const lines = page.getByRole('article', { name: 'Các phương án ứng viên' });
+  await lines.getByRole('button', { name: 'Chạy' }).click();
+  await lines.getByRole('button', { name: 'Xem đường đi' }).first().click();
+  await expect(page.getByRole('region', { name: 'Các lần chạy đã lưu' })).toContainText('Thời điểm then chốt');
+  await shot(page, '9-tools');
+  await page.getByRole('link', { name: 'Tổng quan người chơi' }).click();
+  await expect(page.getByRole('region', { name: 'Phong độ' })).toContainText('Độ chính xác');
+  await expect(page.getByRole('region', { name: 'Phong cách chơi' })).toBeVisible();
+  expect(await overflow(page)).toBe(0);
+  await shot(page, '10-overview');
 });

@@ -20,7 +20,7 @@ import sandbox
 import worker
 
 ROOT = Path(__file__).resolve().parents[1]
-LAST = 4               # the last product milestone
+LAST = 5               # the last product milestone (5: the public site, docs/agent/M5-PLAN.md)
 MAX_ATTEMPTS = 3       # rejected candidates
 MAX_PROVIDER_ERRORS = 3  # consecutive CLI failures that are not limits
 MAX_REOPENED = 3       # late rejections of one integrated task
@@ -342,6 +342,12 @@ def skips(output):
     return found
 
 
+def product_skips(output):
+    """Skipped product tests as `pytest -rs` lists them: file, line and reason, each kept short. Nothing else of the output is kept."""
+    found = re.findall(r'^SKIPPED \[\d+\] ([\w./-]{1,200}\.py:\d{1,6}): (.{1,200})$', output, re.M)
+    return [f'{place}: {reason.strip()}' for place, reason in found][:50]
+
+
 def unproven(n, revision='HEAD'):
     """Exists while the last verification of this code has not passed. One marker per version of the code."""
     return state_dir() / f'unproven-m{n}-{evidence.digest(ROOT, revision)[:20]}'
@@ -417,8 +423,9 @@ def collect(db, n, state, head, registry):
         print(processes.end(worker.redact(output), 6000))
         # Agents write this script and what it prints. Only its counts go into a file that is meant for Git.
         counts = ', '.join(re.findall(r'\b\d{1,6} (?:live checks passed|passed|failed|skipped)\b', output))
-        return evidence.store(ROOT, n, head, checks=dict(milestone=outcome(
-            code, counts, command=' '.join(command), seconds=round(time.time() - begin), revision=head)))
+        row = outcome(code, counts, command=' '.join(command), seconds=round(time.time() - begin), revision=head)
+        row['skipped'] = product_skips(worker.redact(output))  # which integrations were missing, never a silent pass
+        return evidence.store(ROOT, n, head, checks=dict(milestone=row))
 
 
 def release_review(db, state, n, provider):
@@ -501,8 +508,8 @@ def main():
 
 
 def milestone(value):
-    if value is None or not re.fullmatch(r'[0-4]', value):
-        raise ValueError('Specify a milestone number from 0 to 4')
+    if value is None or not re.fullmatch(r'[0-5]', value):
+        raise ValueError('Specify a milestone number from 0 to 5')
     return int(value)
 
 

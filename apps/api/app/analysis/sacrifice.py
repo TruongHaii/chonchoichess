@@ -5,6 +5,7 @@ import chess
 
 VALUE = {chess.PAWN: 1, chess.KNIGHT: 3, chess.BISHOP: 3, chess.ROOK: 5, chess.QUEEN: 9, chess.KING: 0}
 MINIMUM = 2  # points given up after the exchange is resolved
+CHECKED = 4  # plies of the acceptance line that must be playable
 
 
 def material(board: chess.Board, color: chess.Color) -> int:
@@ -52,6 +53,8 @@ def verify(after: chess.Board, line: list[chess.Move], mover: chess.Color, start
         sans.append(board.san(step))
         board.push(step)
         deltas.append(material(board, mover) - start)
-    if len(deltas) < 2 or deltas[0] > -MINIMUM or deltas[1] > -MINIMUM:
+    if not deltas or deltas[0] > -MINIMUM or (len(deltas) > 1 and deltas[1] > -MINIMUM):
         return None
+    if len(deltas) < CHECKED and not board.is_game_over():
+        return None  # section 5.4: compensation over four to eight plies, unless the game ends sooner
     return {"line": [m.uci() for m in line[: len(deltas)]], "san": sans, "materialDelta": deltas}

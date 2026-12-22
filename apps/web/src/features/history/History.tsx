@@ -1,7 +1,7 @@
 import { type InfiniteData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { api, ApiError, type GameCard, type GamePage } from '@/api/client';
-import { useNavigate } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 import { PgnDialog } from '@/components/PgnDialog';
 import { Dialog, Failure, Icon, IconButton, Notice } from '@/components/ui';
 import { type Key, store, stored, useSettings, useStored } from '@/i18n';
@@ -11,6 +11,7 @@ import { FilterPanel } from './FilterPanel';
 import { CLASSES, daysOf, type Filters, PERIODS, query, toText, useFilters } from './filters';
 import { useCover } from './useCover';
 import { bareName, siteName, siteOf } from '@/lib/players';
+import { usePublic } from '@/lib/site';
 
 /** A link to a player nobody opened here before still works: the import runs first. */
 async function firstPage(username: string, filters: string, cursor: string | undefined, signal: AbortSignal): Promise<GamePage> {
@@ -126,7 +127,7 @@ export function History({ username, selected, onSelect }: { username: string | n
       {games.data && list.length === 0 && !(days && cover.isFetching) && <p className="muted">{t(username === null ? 'history.emptyStudy' : period && !period.complete ? 'history.emptySoFar' : limited ? 'history.emptyFilter' : 'history.empty')}</p>}
       {groups.map(([day, items], index) => (
         <section key={day || 'all'} className="day-group">
-          {day && <h3><span>{showDay(day, lang, { weekday: 'long', day: 'numeric', month: 'numeric', year: 'numeric' })}</span>
+          {day && <h3><span>{showDay(day, lang, { day: 'numeric', month: 'numeric', year: 'numeric' })}</span>
             {(index < groups.length - 1 || !games.hasNextPage) && <span className="muted number">{t('calendar.games', { n: items.length })}</span>}</h3>}
           <ul className="cards">
             {items.map((game) => <li key={game.id}><Card game={game} zone={zone} selected={game.id === selected} onSelect={() => onSelect(game.id)} /></li>)}
@@ -152,6 +153,7 @@ function LocalData({ username, selected }: { username: string | null; selected: 
   const client = useQueryClient();
   const navigate = useNavigate();
   const [asking, setAsking] = useState(false);
+  const open = usePublic();
   const player = username !== null;
   const name = username ?? '';
   const remove = useMutation({
@@ -172,9 +174,11 @@ function LocalData({ username, selected }: { username: string | null; selected: 
   });
   return (
     <details className="local-data small-text">
-      <summary>{t('data.title')}</summary>
-      <a className="button quiet small" href="/api/v1/export" download>{t('data.export')}</a>
-      {(player || selected) && <button type="button" className="button quiet small" onClick={() => setAsking(true)}>{player ? t('data.removePlayer', { name }) : t('data.removeGame')}</button>}
+      <summary>{t(open ? 'data.titlePublic' : 'data.title')}</summary>
+      {/* On the public site the data is shared: no full export, and a player is never deleted, only one's own PGN game. */}
+      {open && <p className="muted">{t('data.public')} <Link to="/privacy">{t('privacy.title')}</Link></p>}
+      {!open && <a className="button quiet small" href="/api/v1/export" download>{t('data.export')}</a>}
+      {((player && !open) || (!player && selected)) && <button type="button" className="button quiet small" onClick={() => setAsking(true)}>{player ? t('data.removePlayer', { name }) : t('data.removeGame')}</button>}
       {asking && (
         <Dialog title={player ? t('data.removePlayer', { name }) : t('data.removeGame')} onClose={() => setAsking(false)}>
           <p>{player ? t('data.confirmPlayer', { name }) : t('data.confirmGame')}</p>

@@ -1,0 +1,23 @@
+#!/bin/sh
+# scripts/rescore    give finished reviews of an older scoring version the current accuracy, from their stored evaluations.
+# A backup is saved first. Old reviews stay; each recalculated one is added beside it. CHESS_LAB_DB names another database.
+. "$(dirname "$0")/common.sh"
+ready
+cd apps/api
+exec "$PY" - <<'PYTHON'
+from datetime import datetime
+import sys
+from app import db
+from app.services.rescore import rescore
+from app.settings import settings
+
+config = settings()
+if not config.database.exists():
+    sys.exit("There is no database yet.")
+engine = db.connect(config.database)
+if not db.current(engine):
+    sys.exit("Start the app once with this version first, so the database is up to date.")
+saved = db.backup(config.database, config.database.parent / "backups" / f"chess-lab-before-rescore-{datetime.now():%Y%m%d-%H%M%S}.sqlite")
+print("Saved", saved)
+print("Recalculated", rescore(db.sessions(engine)), "reviews")
+PYTHON

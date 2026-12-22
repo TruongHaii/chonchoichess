@@ -9,9 +9,9 @@ import chess
 from . import classification, opening as book, phase, sacrifice, scoring
 from .engine import Budget, Cancelled, EngineFailed, Line, Search, legal
 from .performance import estimate
-from .scoring import Eval, chance, white_chance
+from .scoring import Eval, chance
 
-VERSION = "pipeline_v3"
+VERSION = "pipeline_v5"  # v4 keeps the WDL of every evaluation; v5 compares every candidate and checks sacrifices over four plies
 
 
 @dataclass(frozen=True)
@@ -30,7 +30,8 @@ class Preset:
         return Budget(self.depth + 4, self.seconds * 3)
 
 
-PRESETS = {"quick": Preset("quick", 13, 2.0, 2), "standard": Preset("standard", 18, 10.0, 3)}
+# Deep is a whole-game opt-in. Its time is bounded by the job limit like every review; the deep-check tool re-searches only critical moments.
+PRESETS = {"quick": Preset("quick", 13, 2.0, 2), "standard": Preset("standard", 18, 10.0, 3), "deep": Preset("deep", 24, 30.0, 5)}
 
 
 def versions() -> dict:
@@ -143,19 +144,16 @@ class Review:
         for _ in range(2):
             if goal is None:
                 break
-            # The wider search missed the move, or the two were not searched equally deep. Both are compared in one search.
-            again = self._search(board, Budget(goal, budget.seconds * 2), 2, [best.move, move])
-            if again is None or len(again.lines) < 2:
+            # The wider search missed the move, or the two were not searched equally deep. They are compared in one search,
+            # with every other candidate of the wide search, so a move left out cannot be stronger than the one called best.
+            moves = [best.move, move, *(line.move for line in lines if line.move not in (best.move, move))]
+            again = self._search(board, Budget(goal, budget.seconds * 2), len(moves), moves)
+            if again is None or {line.move for line in again.lines} != set(moves):
                 return Root(best, played, second, lines, False, False, notes)
             notes.append(_note("comparison", again))
-            pair, (best, other) = {best.move, move}, again.lines[:2]
-            played = best if best.move == move else other
-            rest = [line for line in lines if line.move not in pair]
-            second = other
-            for line in rest:  # not part of the comparison, but maybe the closest alternative
-                if _better(line.eval, second.eval, white):
-                    second = line
-            lines = (best, other, *rest)
+            lines = again.lines
+            best, second = lines[0], lines[1]
+            played = next(line for line in lines if line.move == move)
             goal = _shared(best, played)
         exact = all(line.eval.bound == "exact-or-unspecified" for line in (best, played))
         return Root(best, played, second, lines, best.move == move, exact and goal is None, notes)
@@ -175,7 +173,7 @@ class Review:
         def judge(r: Root, confirmed: bool, offer: dict | None):
             return classification.classify(classification.Evidence(
                 white=white, legal_moves=legal_count, played_is_top=r.top, best=r.best and r.best.eval, played=r.played and r.played.eval,
-                second=runner_up(r), book=in_book, stable=r.stable, confirmed=confirmed, sacrifice=offer, previous_loss=previous_loss,
+                second=runner_up(r), book=in_book, stable=r.stable, confirmed=confirmed, sacrifice=offer, previous_loss=previous_loss, before=before[0],
                 recapture=bool(earlier and board.is_capture(move) and earlier.to_square == move.to_square and self.parsed.boards[ply - 2].is_capture(earlier))))
 
         offers = sacrifice.offers(board, move)
@@ -198,7 +196,7 @@ class Review:
         best, played = root.best and root.best.eval, root.played and root.played.eval
         win_best, win_played = chance(best, white), chance(played, white)
         loss = None if win_best is None or win_played is None or not root.stable else max(0.0, win_best - win_played)
-        accuracy_loss = scoring.chance_loss(before[0], after[0], white)
+        accuracy_loss = scoring.accuracy_loss(before[0], after[0], white)
         if loss is not None and accuracy_loss is not None and abs(accuracy_loss - loss) >= 15:
             flags = [*flags, "inconsistent"]
         reached = before[1] is not None and (before[1].depth or 0) >= self.preset.depth
@@ -254,20 +252,15 @@ def _line(board: chess.Board, line: Line | None, move: chess.Move | None = None)
 
 def summarize(rows: list[dict], plies: int, opening: dict, phases: dict) -> dict:
     """Aggregates over the stored rows. Incomplete coverage is marked provisional."""
-    chances: list[float | None] = [None] * (plies + 1)
-    for row in rows:
-        chances[row["ply"] - 1] = white_chance(Eval(**row["positionBefore"]))
-        chances[row["ply"]] = white_chance(Eval(**row["positionAfter"]))
-    weight = scoring.weights(chances)
-
     def side(name: str) -> dict:
         mine = [r for r in rows if r["side"] == name]
-        score = lambda chosen: scoring.aggregate([r["accuracy"] for r in chosen], [weight[r["ply"] - 1] for r in chosen])
+        score = lambda chosen: scoring.aggregate([r["accuracy"] for r in chosen])
         losses = [r["lossCp"] for r in mine]
-        return dict(moves=len(mine), accuracy=score(mine), acpl=scoring.mean(losses), acplMoves=sum(v is not None for v in losses),
-                    counts={c: sum(r["classification"] == c for r in mine) for c in classification.CATEGORIES},
-                    pending=sum(r["classification"] is None for r in mine), forced=sum("forced" in r["flags"] for r in mine),
-                    phases={p: score([r for r in mine if r["phase"] == p]) for p in phase.PHASES}, performance=estimate(dict(side=name)))
+        found = dict(moves=len(mine), accuracy=score(mine), acpl=scoring.mean(losses), acplMoves=sum(v is not None for v in losses),
+                     counts={c: sum(r["classification"] == c for r in mine) for c in classification.CATEGORIES},
+                     pending=sum(r["classification"] is None for r in mine), forced=sum("forced" in r["flags"] for r in mine),
+                     phases={p: score([r for r in mine if r["phase"] == p]) for p in phase.PHASES})
+        return dict(found, performance=estimate(found))
     scored = sum(r["accuracy"] is not None for r in rows)
     graded = sum(r["classification"] is not None for r in rows)
     return dict(provisional=min(scored, graded) < plies, coverage=dict(analyzed=len(rows), scored=scored, total=plies), white=side("white"), black=side("black"),

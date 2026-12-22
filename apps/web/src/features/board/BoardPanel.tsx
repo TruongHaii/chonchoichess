@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Analysis, Color, GameDetail, MoveReview } from '@/api/client';
 import { IconButton } from '@/components/ui';
-import { useSettings, useStored } from '@/i18n';
+import { useSettings } from '@/i18n';
 import { buildLine, clock, type Line, material, number, play, showClock } from '@/lib/chess';
 import { Board, Piece } from './Board';
 import { EvalBar } from './EvalBar';
+import { useMarks } from './marks';
 
-export const SPEEDS = [500, 1000, 2000];
 const typing = (target: EventTarget | null) => target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName));
 
 interface Props {
@@ -24,7 +24,6 @@ export function BoardPanel({ detail, run, ply, onPly, line, onLine }: Props) {
   const total = moves.length;
   const [bottom, setBottom] = useState<Color>(game.playerColor ?? 'white');
   const [playing, setPlaying] = useState(false);
-  const [speed, setSpeed] = useStored('speed', 1000);
   const [note, setNote] = useState('');
   const [typed, setTyped] = useState('');
   const [illegal, setIllegal] = useState(false);
@@ -78,9 +77,9 @@ export function BoardPanel({ detail, run, ply, onPly, line, onLine }: Props) {
   useEffect(() => {
     if (!playing) return;
     if (at >= end) return setPlaying(false);
-    const timer = setTimeout(() => next.current(), speed);
+    const timer = setTimeout(() => next.current(), 1000);
     return () => clearTimeout(timer);
-  }, [playing, at, end, speed]);
+  }, [playing, at, end]);
 
   // One listener that always calls the newest handler, so quick key presses never use an old position.
   const keys = useRef<(event: KeyboardEvent) => void>(() => {});
@@ -114,6 +113,9 @@ export function BoardPanel({ detail, run, ply, onPly, line, onLine }: Props) {
   };
   const other: Color = bottom === 'white' ? 'black' : 'white';
   const manual = (next: number) => { setPlaying(false); go(next); };
+  const { marks, setMarks } = useMarks();
+  const shown = marks && !line && marks.ply === ply && marks.squares.length ? marks : null;  // only on the position they were made for
+  useEffect(() => () => setMarks(null), [setMarks]);  // another game starts without them
 
   return (
     <section className="board-panel" id="board" aria-label={`${game.white.name} – ${game.black.name}`}>
@@ -121,36 +123,42 @@ export function BoardPanel({ detail, run, ply, onPly, line, onLine }: Props) {
       <div className="board-row">
         <EvalBar value={evaluation} bottom={bottom} />
         <Board fen={fen} bottom={bottom} last={step ? { from: step.from, to: step.to } : line ? null : move ? { from: move.uci.slice(0, 2), to: move.uci.slice(2, 4) } : null}
-          grade={line ? null : reviewed?.classification} onMove={tryMove} />
+          grade={line ? null : reviewed?.classification} marked={shown?.squares} onMove={tryMove} />
       </div>
+      {shown && <p className="marks-note small-text" role="status">{t('marks.shown', { label: shown.label })} <button type="button" className="link" onClick={() => setMarks(null)}>{t('marks.hide')}</button></p>}
       {player(bottom)}
-      <div className="controls" role="group" aria-label={t('board.keys')} title={t('board.keys')}>
-        <IconButton icon="first" label={t('board.first')} onClick={() => manual(0)} disabled={at === 0} />
-        <IconButton icon="previous" label={t('board.previous')} onClick={() => manual(at - 1)} disabled={at === 0} />
-        <output className="position" aria-live="polite">
-          <span className="number">{line ? `${line.cursor} / ${end}` : t('board.position', { ply, total })}</span>
-          <strong>{line ? (step?.san ?? '·') : move ? `${number(move)} ${move.san}` : t('board.start')}</strong>
-        </output>
-        <IconButton icon="next" label={t('board.next')} onClick={() => manual(at + 1)} disabled={at === end} />
-        <IconButton icon="last" label={t('board.last')} onClick={() => manual(end)} disabled={at === end} />
-        <IconButton icon={playing ? 'pause' : 'play'} label={t(playing ? 'board.pause' : 'board.play')} onClick={() => setPlaying(!playing)} disabled={at === end && !playing} />
-        <select aria-label={t('board.speed')} value={speed} onChange={(event) => setSpeed(Number(event.target.value))}>{SPEEDS.map((ms) => <option key={ms} value={ms}>{ms / 1000}s</option>)}</select>
-        <IconButton icon="flip" label={t('board.flip')} onClick={() => setBottom(other)} />
+      <div className="board-navigation">
+        <div className="controls" role="group" aria-label={t('board.keys')} title={t('board.keys')}>
+          <IconButton icon="first" label={t('board.first')} onClick={() => manual(0)} disabled={at === 0} />
+          <IconButton icon="previous" label={t('board.previous')} onClick={() => manual(at - 1)} disabled={at === 0} />
+          <output className="position" aria-live="polite">
+            <span className="number">{line ? `${line.cursor} / ${end}` : t('board.position', { ply, total })}</span>
+            <strong>{line ? (step?.san ?? '·') : move ? `${number(move)} ${move.san}` : t('board.start')}</strong>
+          </output>
+          <IconButton icon="next" label={t('board.next')} onClick={() => manual(at + 1)} disabled={at === end} />
+          <IconButton icon="last" label={t('board.last')} onClick={() => manual(end)} disabled={at === end} />
+        </div>
+        <div className="control-secondary">
+          <IconButton icon={playing ? 'pause' : 'play'} label={t(playing ? 'board.pause' : 'board.play')} onClick={() => setPlaying(!playing)} disabled={at === end && !playing} />
+          <IconButton icon="flip" label={t('board.flip')} onClick={() => setBottom(other)} />
+        </div>
       </div>
-      {line ? (
+      {line && (
         <div className="variation" role="region" aria-label={t(line.kind === 'best' ? 'variation.best' : 'variation.title')}>
           <strong>{t(line.kind === 'best' ? 'variation.best' : 'variation.title')}</strong>
           <ol>{line.moves.map((item, index) => <li key={index}><button type="button" className={index + 1 === line.cursor ? 'current' : ''} aria-current={index + 1 === line.cursor || undefined} onClick={() => go(index + 1)}>{item.san}</button></li>)}</ol>
           <button type="button" className="button small" onClick={() => onLine(null)}>{t('variation.back')}</button>
         </div>
-      ) : <p className="muted small-text hint">{t('variation.hint')}</p>}
+      )}
       <div className="board-tools">
         <form onSubmit={(event) => { event.preventDefault(); if (typed.trim()) tryMove(typed); }}>
-          <input value={typed} onChange={(event) => { setTyped(event.target.value); setIllegal(false); }} aria-label={t('variation.input')} placeholder={t('variation.input')} aria-invalid={illegal} autoComplete="off" spellCheck={false} />
+          <input value={typed} onChange={(event) => { setTyped(event.target.value); setIllegal(false); }} aria-label={t('variation.input')} placeholder={t(line ? 'variation.input' : 'variation.hint')} aria-invalid={illegal} autoComplete="off" spellCheck={false} />
           <button type="submit" className="button small">{t('variation.go')}</button>
         </form>
-        <button type="button" className="button quiet small" onClick={() => void copy(fen)}>{t('board.fen')}</button>
-        <button type="button" className="button quiet small" onClick={() => void copy(detail.pgn)}>{t('board.pgn')}</button>
+        <div className="board-copy">
+          <button type="button" className="button quiet small" onClick={() => void copy(fen)}>{t('board.fen')}</button>
+          <button type="button" className="button quiet small" onClick={() => void copy(detail.pgn)}>{t('board.pgn')}</button>
+        </div>
         <span role="status" className="small-text">{illegal ? t('variation.illegal') : note}</span>
       </div>
     </section>

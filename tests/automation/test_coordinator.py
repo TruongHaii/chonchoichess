@@ -219,17 +219,17 @@ class AvailabilityTest(Project):
         self.make(behave=self.LIMITED % 'codex')
         self.lab('start')
         head = self.git('rev-parse', 'HEAD')
-        for n in range(1, 5):
+        for n in range(1, 6):
             self.sql(f"INSERT OR REPLACE INTO approvals(milestone,revision) VALUES({n},'{head}')")
-        self.sql('UPDATE scheduler SET milestone=5')
+        self.sql('UPDATE scheduler SET milestone=6')
         self.behave("reply = (fail('late-defect') if 'already integrated' in prompt else PASS) if role == 'review' else edit(src__answer='repaired')")
         self.sql('UPDATE providers SET until=0')
         self.lab('service')
         self.assertEqual(self.git('show', 'HEAD:src/answer'), 'repaired')
-        self.assertEqual(self.status()['milestone'], 4)
-        self.assertNotIn('4', self.status()['approvals'])
-        self.evidence(4)
-        self.lab('approve', '4', say='APPROVE M4')
+        self.assertEqual(self.status()['milestone'], 5)  # the public site is the last milestone
+        self.assertNotIn('5', self.status()['approvals'])
+        self.evidence(5)
+        self.lab('approve', '5', say='APPROVE M5')
 
     def test_late_rejection_reopens_the_task(self):
         self.make(behave=self.LIMITED % 'codex')
@@ -1019,7 +1019,7 @@ class GateTest(Project):
         self.env['HOME'] = str(home)
         (self.root / 'scripts').mkdir()
         (self.root / 'scripts/verify-milestone').write_text(
-            f'cat {home}/decoy && echo HOME-OPEN || echo HOME-CLOSED\ncat {self.root}/.git/chess-lab/queue.sqlite >/dev/null && echo STATE-OPEN || echo STATE-CLOSED\necho "== 3 passed, 1 skipped in 2 s"\nexit 7\n')
+            f'cat {home}/decoy && echo HOME-OPEN || echo HOME-CLOSED\ncat {self.root}/.git/chess-lab/queue.sqlite >/dev/null && echo STATE-OPEN || echo STATE-CLOSED\necho "SKIPPED [1] tests/integration/test_optional_adapters.py:182: LCZero or its network is not installed"\necho "== 3 passed, 1 skipped in 2 s"\nexit 7\n')
         for name, text in {'apps/api/requirements.lock': '', 'apps/web/package.json': '{"name":"x","version":"1.0.0"}',
                            'apps/web/package-lock.json': '{"name":"x","version":"1.0.0","lockfileVersion":3,"packages":{"":{"name":"x","version":"1.0.0"}}}'}.items():
             (self.root / name).parent.mkdir(parents=True, exist_ok=True)
@@ -1035,6 +1035,8 @@ class GateTest(Project):
         self.assertEqual((checks['milestone']['exit'], checks['tests']['exit']), (7, 0))
         # The script and what it prints are written by agents, and this file goes into Git.
         self.assertEqual(checks['milestone']['output'], '3 passed, 1 skipped')
+        # Which tests were skipped, and why, is kept: an unavailable integration is never taken for a verified one.
+        self.assertEqual(checks['milestone']['skipped'], ['tests/integration/test_optional_adapters.py:182: LCZero or its network is not installed'])
 
     @unittest.skipUnless(sys.platform == 'darwin', 'verification is sandboxed on macOS')
     def test_candidate_code_cannot_reach_coordinator_state(self):

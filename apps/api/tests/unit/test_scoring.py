@@ -2,7 +2,7 @@ import math
 
 import pytest
 
-from app.analysis.scoring import Eval, aggregate, centipawn_loss, chance, chance_loss, move_accuracy, weights, white_chance
+from app.analysis.scoring import ACCURACY_K, ACCURACY_POWER, Eval, accuracy_chance, accuracy_loss, aggregate, centipawn_loss, chance, chance_loss, move_accuracy, white_chance
 
 
 def cp(value):
@@ -40,15 +40,23 @@ def test_losses_never_go_negative_or_mix_mate_with_cp():
 
 def test_move_accuracy_bounds():
     assert move_accuracy(0) == 100 and move_accuracy(None) is None and move_accuracy(100) == 0
-    assert move_accuracy(10) == pytest.approx(103.1668 * math.exp(-0.4354) - 3.1669)
     assert all(0 <= move_accuracy(x / 10) <= 100 for x in range(1001))
+    values = [move_accuracy(x / 10) for x in range(1001)]
+    assert values == sorted(values, reverse=True)  # a bigger drop never scores better
 
 
-def test_weights_and_aggregate():
-    assert weights([50, 50, 50]) == [.5, .5]
-    assert weights([0, 100]) == [12]
-    assert weights([50, None, None]) == [None, None]
-    assert len(weights([50.0] * 79)) == 78
-    assert aggregate([100, 50], [1, 1]) == pytest.approx((75 + 200 / 3) / 2)
-    assert aggregate([100, 0], [1, 1]) == 25
-    assert aggregate([None], [1]) is None and aggregate([], []) is None
+def test_accuracy_uses_its_own_fitted_conversion():
+    # Accuracy is fitted to Chess.com's published game accuracies; the labels keep the shared winning chance.
+    assert accuracy_chance(cp(0), True) == 50
+    assert accuracy_chance(cp(100), True) == pytest.approx(100 / (1 + math.exp(-ACCURACY_K * 100)))
+    assert accuracy_chance(cp(100), True) == pytest.approx(accuracy_chance(cp(-100), False))
+    assert accuracy_loss(cp(10), cp(60), True) == 0 and accuracy_loss(None, cp(0), True) is None
+    assert accuracy_loss(cp(0), mate(-2), True) == 50
+
+
+def test_aggregate_is_a_power_mean():
+    assert aggregate([100, 100]) == 100
+    assert aggregate([100, 0]) == pytest.approx(100 * 0.5 ** (1 / ACCURACY_POWER))
+    assert aggregate([80, 40]) < 60  # a bad move costs more than an average would show
+    assert aggregate([None, 90]) == 90
+    assert aggregate([None]) is None and aggregate([]) is None

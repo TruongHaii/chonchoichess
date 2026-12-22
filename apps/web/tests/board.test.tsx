@@ -65,10 +65,14 @@ describe('navigation', () => {
   });
 
   it('plays by itself, stops at the end and stops on a manual move', async () => {
+    localStorage.setItem('cpl.speed', '500');
     const { ply } = await start('timeout');
+    expect(screen.queryByRole('combobox', { name: /Tốc độ|Playback speed/i })).toBeNull();
     vi.useFakeTimers();
     key(' ');
-    act(() => { vi.advanceTimersByTime(1000); });
+    act(() => { vi.advanceTimersByTime(999); });
+    expect(ply()).toBe(0);
+    act(() => { vi.advanceTimersByTime(1); });
     expect(ply()).toBe(1);
     key('ArrowLeft');
     act(() => { vi.advanceTimersByTime(5000); });

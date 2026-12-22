@@ -113,11 +113,13 @@ def test_rate_limit_is_respected_then_reported(client, provider, waits):
     provider.add("2026-01", provider_game(1))
     provider.script = [httpx.Response(429, headers={"Retry-After": "2"})]
     assert add(client).status_code == 200 and waits == [2.0]
+    provider.script = [httpx.Response(429, headers={"Retry-After": b"\xb2"})]  # "²" passes isdigit() but is no number
+    assert add(client).status_code == 200 and len(waits) == 2
     provider.script = [httpx.Response(429, headers={"Retry-After": "120"})]
     provider.name = "beta"
     reply = add(client, "beta")
     assert (reply.status_code, reply.headers["retry-after"], reply.json()["error"]["retryable"]) == (429, "120", True)
-    assert waits == [2.0]  # a long pause is reported, not slept through
+    assert len(waits) == 2  # a long pause is reported, not slept through
 
 
 def test_retries_are_bounded(client, provider, waits):
@@ -161,6 +163,15 @@ def test_game_detail_and_moves(client, provider):
     assert client.get(f"{API}/games/{card['id']}").json()["game"]["outcome"] is None
     with client.app.state.factory() as db:
         assert db.query(Move).count() == 6
+
+
+def test_a_rating_in_other_digits_is_ignored(client):
+    pgn = golden.MATE.replace("[Result", '[WhiteElo "\u00b2"]\n[BlackElo "\u0661\u0665\u0660\u0660"]\n[Result', 1)
+    assert '[WhiteElo "\u00b2"]' in pgn
+    reply = client.post(f"{API}/games/import-pgn", json=dict(pgn=pgn))
+    assert reply.status_code in (200, 201), reply.text
+    game = client.get(f"{API}/games/{reply.json()['id']}").json()["game"]
+    assert (game["white"]["rating"], game["black"]["rating"]) == (None, None)
 
 
 def test_pgn_import_is_separate_from_players(client, provider):
