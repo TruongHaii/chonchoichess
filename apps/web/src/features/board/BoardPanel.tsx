@@ -152,7 +152,7 @@ export function BoardPanel({ detail, run, ply, onPly, line, onLine }: Props) {
       )}
       <div className="board-tools">
         <form onSubmit={(event) => { event.preventDefault(); if (typed.trim()) tryMove(typed); }}>
-          <input value={typed} onChange={(event) => { setTyped(event.target.value); setIllegal(false); }} aria-label={t('variation.hint')} placeholder={t(line ? 'variation.input' : 'variation.hint')} aria-invalid={illegal} autoComplete="off" spellCheck={false} />
+          <input value={typed} onChange={(event) => { setTyped(event.target.value); setIllegal(false); }} aria-label={t('variation.input')} placeholder={t(line ? 'variation.input' : 'variation.hint')} aria-invalid={illegal} autoComplete="off" spellCheck={false} />
           <button type="submit" className="button small">{t('variation.go')}</button>
         </form>
         <div className="board-copy">
