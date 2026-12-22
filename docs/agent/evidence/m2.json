@@ -2,47 +2,26 @@
   "checks": {
     "milestone": {
       "command": "sh scripts/verify-milestone 2",
-      "exit": 0,
-      "output": "261 passed, 11 passed, 19 live checks passed",
-      "result": "pass",
-      "revision": "2c228ac83baff63fb7ac63751da80340ca2c800f",
-      "seconds": 125,
+      "exit": 1,
+      "output": "267 passed, 11 passed",
+      "result": "fail",
+      "revision": "1427eb983a502475b6c2f3b96e69141a1bba7855",
+      "seconds": 153,
       "skipped": []
     },
     "tests": {
       "command": "./lab test",
       "exit": 0,
-      "output": "The decoys of these tests lie in shared temporary folders, which are closed anyway. Without that rule the others still have to hold. ... ok\ntest_launch_services_cannot_start_anything_outside (test_units.SandboxTest.test_launch_services_cannot_start_anything_outside) ... skipped 'uses the login session: LAB_TEST_LAUNCHD=1'\ntest_local_sockets_are_denied_with_and_without_internet (test_units.SandboxTest.test_local_sockets_are_denied_with_and_without_internet) ... ok\ntest_network_is_loopback_only (test_units.SandboxTest.test_network_is_loopback_only) ... ok\ntest_process_escape (test_units.SandboxTest.test_process_escape) ... ok\ntest_session_services_are_denied_by_the_profile (test_units.SandboxTest.test_session_services_are_denied_by_the_profile)\nStatic on purpose: a probe would touch the owner's session if confinement ever broke. ... ok\ntest_shared_temporary_folders_are_out_of_reach (test_units.SandboxTest.test_shared_temporary_folders_are_out_of_reach)\nOther programs of the owner leave files there. Only the folder of this run is readable. ... ok\ntest_terminals_outside_are_out_of_reach (test_units.SandboxTest.test_terminals_outside_are_out_of_reach) ... ok\ntest_skips_are_named_by_their_test_also_with_a_docstring (test_units.SkipTest.test_skips_are_named_by_their_test_also_with_a_docstring) ... ok\n\n----------------------------------------------------------------------\nRan 163 tests in 548.454s\n\nOK (skipped=2)",
+      "output": "The decoys of these tests lie in shared temporary folders, which are closed anyway. Without that rule the others still have to hold. ... ok\ntest_launch_services_cannot_start_anything_outside (test_units.SandboxTest.test_launch_services_cannot_start_anything_outside) ... skipped 'uses the login session: LAB_TEST_LAUNCHD=1'\ntest_local_sockets_are_denied_with_and_without_internet (test_units.SandboxTest.test_local_sockets_are_denied_with_and_without_internet) ... ok\ntest_network_is_loopback_only (test_units.SandboxTest.test_network_is_loopback_only) ... ok\ntest_process_escape (test_units.SandboxTest.test_process_escape) ... ok\ntest_session_services_are_denied_by_the_profile (test_units.SandboxTest.test_session_services_are_denied_by_the_profile)\nStatic on purpose: a probe would touch the owner's session if confinement ever broke. ... ok\ntest_shared_temporary_folders_are_out_of_reach (test_units.SandboxTest.test_shared_temporary_folders_are_out_of_reach)\nOther programs of the owner leave files there. Only the folder of this run is readable. ... ok\ntest_terminals_outside_are_out_of_reach (test_units.SandboxTest.test_terminals_outside_are_out_of_reach) ... ok\ntest_skips_are_named_by_their_test_also_with_a_docstring (test_units.SkipTest.test_skips_are_named_by_their_test_also_with_a_docstring) ... ok\n\n----------------------------------------------------------------------\nRan 166 tests in 535.468s\n\nOK (skipped=2)",
       "result": "pass",
-      "revision": "2c228ac83baff63fb7ac63751da80340ca2c800f",
-      "seconds": 550,
+      "revision": "1427eb983a502475b6c2f3b96e69141a1bba7855",
+      "seconds": 536,
       "skipped": [
         "test_real_service_completes_a_task_and_uninstalls (test_service.ServiceTest.test_real_service_completes_a_task_and_uninstalls)",
         "test_launch_services_cannot_start_anything_outside (test_units.SandboxTest.test_launch_services_cannot_start_anything_outside)"
       ]
     }
   },
-  "digest": "c1418bd089b52ce29d6973fa9907279e5c914f583e4593cfc47b3a0a0530ddb6",
-  "reviews": {
-    "claude": {
-      "checks": "c58217dac62ba38ea116a8a5cfdfa083660669bb2ca95f9cbf29109c330d24dc",
-      "findings": [
-        "apps/api/app/services/games.py:111-124 together with apps/api/app/services/history.py:108-109. For a Lichess player, the list of months (from account creation to `now()`) is computed locally, and it is marked fresh for a fixed hour (`index_json = dict(freshUntil=now() + 3600)`). No server sends that freshness value. `Known.state` treats any month that is missing from `archives` as certainly `empty` while `index_fresh > now`. Scenario: a Lichess player is imported or refreshed at 2026-12-31 23:30 UTC, so the months run up to 2026-12 and the list is fresh until 00:30. At 2027-01-01 00:20 the user picks 'Today' (UTC), plays some games, or opens the calendar. `months()` returns 2026-12 (stale) and 2027-01 (`empty`). `cover()` drops `empty` months from `due` (history.py:165, 170), so it downloads only December and never asks Lichess about January. After that, `certain()` reports `complete=True`. `month_days` marks 1 January as `known=True` with count 0, and Calendar.tsx:61 shows it as a certain zero ('\u00b7'). The list shows a complete total of 0 even though games were played in January. This breaks \u00a76.1 and \u00a76.3 ('distinguish unknown/loading from true zero', 'A failed fetch does not falsely show 0 games'). Chess.com is not affected in the same way, because its month list comes from the server with the server's own max-age. Here the month list is computed locally, so a month that starts during the invented hour can never be in it. No test in test_lichess.py or test_calendar.py covers a month starting while the Lichess month list is still marked fresh. Possible fix: for Lichess, keep the list fresh at most until the next UTC month begins, or treat months after the computed list as `notLoaded`."
-      ],
-      "revision": "28c01880771b5ebd2e2d49cb5dc1d12dd26b3f62",
-      "verdict": "FAIL"
-    },
-    "codex": {
-      "checks": "c58217dac62ba38ea116a8a5cfdfa083660669bb2ca95f9cbf29109c330d24dc",
-      "findings": [
-        "apps/api/app/services/games.py:111\u2013127 and apps/api/app/services/history.py:105\u2013109, 165\u2013172. The previously reported Lichess month-rollover defect is still present. If the generated index is refreshed at 23:30 UTC on December 31, it stays fresh until 00:30. A game completed at 00:10 on January 1 is omitted from a January 1 query because coverage treats the missing January archive as empty and skips downloading it. The calendar and history can both report a complete zero.",
-        "apps/api/app/services/history.py:97\u2013103, 115\u2013126 and apps/api/app/services/lichess.py:58\u201364. Selecting December 2 can report a complete zero for a Lichess correspondence game that started on November 29 and finished on December 2. Coverage looks back only to December 1, so it never requests November. The accepted ADR limitation covers games still in progress when their start archive was last downloaded. This failure also occurs when the game had already finished before the first import and its start archive has never been downloaded.",
-        "apps/api/app/routes/__init__.py:65\u201367 and apps/api/app/services/history.py:78\u201381. The history cursor signature includes filters and sort but omits the player. A cursor from Chess.com `gamma` is accepted by `lichess:gamma` with the same filters, where its timestamp and game ID can silently skip matches in the second profile.",
-        "apps/web/src/pages/Workspace.tsx:34\u201335 and apps/web/src/features/history/useCover.ts:9\u201315. Opening a deep link to an older game on a local database that has the player but lacks the archive sends the game request before the date coverage download. The request returns `GAME_NOT_FOUND`. When coverage imports the game and refreshes the history, the workspace detail query stays in error because it uses `['game', \u2026]` and coverage invalidates only `['games', \u2026]`. The link leaves the board in an error state even after the requested game arrives.",
-        "apps/api/app/services/history.py:166\u2013169 and apps/api/app/services/games.py:104\u2013127, 415\u2013425. A Lichess calendar coverage request can recreate a profile after the user deletes it. If the request reaches month-index refresh and waits on the provider profile response, deletion can commit first. When the response arrives, `_index_lichess` creates the missing profile and archive rows, and coverage can start downloading games again."
-      ],
-      "revision": "8d1be30281e652b9b0eb4df5c21a3d52e2676234",
-      "verdict": "FAIL"
-    }
-  }
+  "digest": "6973eb30eb2f76ec27fd6c744350cda676293e1f9d639c40e83a0ef67d5a758b",
+  "reviews": {}
 }
