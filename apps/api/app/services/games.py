@@ -5,6 +5,7 @@ import base64
 import calendar
 import hashlib
 import json
+import re
 import time
 
 from sqlalchemy import func, select, tuple_
@@ -12,7 +13,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from ..db.models import AnalysisRun, Archive, Game, Move, Player, PlayerGame, SavedMove
 from ..errors import AppError
-from . import chesscom, pgn
+from . import chesscom, lichess, pgn
 
 FIRST_PAGE, FIRST_MONTHS, MAX_MONTHS = 30, 4, 12
 RECHECK = 600  # seconds
@@ -24,8 +25,24 @@ def now() -> int:
     return int(time.time())
 
 
+def key(value: str, provider: str | None = None) -> str:
+    """How a player is named in addresses and storage: `name` on Chess.com, `lichess:name` on Lichess. Neither site allows a colon."""
+    text = value.strip()
+    if text[:8].casefold() == "lichess:" and provider in (None, "lichess"):
+        provider, text = "lichess", text[8:]
+    return "lichess:" + lichess.username(text) if provider == "lichess" else chesscom.username(text)
+
+
+def provider_of(name: str) -> str:
+    return "lichess" if name.startswith("lichess:") else "chesscom"
+
+
+def bare(name: str) -> str:
+    return name.split(":", 1)[-1]
+
+
 def player(db: Session, name: str) -> Player:
-    row = db.scalar(select(Player).where(Player.normalized_username == chesscom.username(name)))
+    row = db.scalar(select(Player).where(Player.normalized_username == key(name)))
     if row is None:
         raise AppError("PLAYER_NOT_IMPORTED", 404, "This player has not been imported yet")
     return row
@@ -38,9 +55,9 @@ def game(db: Session, game_id: str) -> Game:
     return row
 
 
-def import_player(factory: sessionmaker[Session], client: chesscom.Client, value: str) -> dict:
+def import_player(factory: sessionmaker[Session], client: dict, value: str, provider: str | None = None) -> dict:
     """Profile, month list and enough recent months for a first page. Offline, stored data is used."""
-    name = chesscom.username(value)
+    name = key(value, provider)
     with factory() as db:
         known = db.scalar(select(Player).where(Player.normalized_username == name))
     try:
@@ -57,17 +74,17 @@ def import_player(factory: sessionmaker[Session], client: chesscom.Client, value
         return dict(player=row, coverage=coverage(db, row), offline=offline)
 
 
-def _index(factory, client, name: str, known: Player | None) -> None:
+def _index(factory, client: dict, name: str, known: Player | None) -> None:
+    if provider_of(name) == "lichess":
+        return _index_lichess(factory, client["lichess"], name, known)
+    client = client["chesscom"]
     profile = client.profile(name)
     meta = known.index_json if known else {}
     index = client.archives(name, meta.get("etag"), meta.get("lastModified"))
     data = profile.data or {}
     kept = {k: data[k] for k in ("username", "name", "title", "country", "joined", "status", "url") if isinstance(data.get(k), (str, int))}
     with factory.begin() as db:
-        row = db.scalar(select(Player).where(Player.normalized_username == name))
-        if row is None:
-            row = Player(provider="chesscom", normalized_username=name, index_json={})
-            db.add(row)
+        row = _own_row(db, name, "chesscom", known)
         # The profile URL keeps the owner's spelling of the name; `username` itself is lower case.
         shown = pgn.clean(str(kept.get("url", "")).rsplit("/", 1)[-1], 40)
         row.display_name = shown if shown.casefold() == name else name
@@ -81,9 +98,49 @@ def _index(factory, client, name: str, known: Player | None) -> None:
             db.add_all(Archive(player_id=row.id, year_month=m, status="known", fresh_until=0, stored=0, skipped_json={}) for m in sorted(months - have))
 
 
-def sync(factory, client, value: str, months: list[str] | None = None, older: int = 0, first: bool = False) -> list[dict]:
+def _own_row(db: Session, name: str, provider: str, known: Player | None) -> Player:
+    """Only a first import makes a player. One deleted while its month list was on its way stays deleted."""
+    row = db.scalar(select(Player).where(Player.normalized_username == name))
+    if row is None:
+        if known is not None:
+            raise AppError("PLAYER_NOT_IMPORTED", 404, "This player has not been imported yet")
+        row = Player(provider=provider, normalized_username=name, index_json={})
+        db.add(row)
+    return row
+
+
+def _next_month(moment: int) -> int:
+    year, month = time.gmtime(moment)[:2]
+    return calendar.timegm((year + month // 12, month % 12 + 1, 1, 0, 0, 0))
+
+
+def _index_lichess(factory, client: lichess.Client, name: str, known: Player | None = None) -> None:
+    """Lichess lists no months, so every month since the account was made is one."""
+    data = client.profile(bare(name)).data
+    joined = data.get("createdAt") if isinstance(data.get("createdAt"), int) else now() * 1000
+    shown = pgn.clean(str(data.get("username", "")), 40)
+    kept = dict(username=shown, title=data.get("title"), url=f"https://lichess.org/@/{bare(name)}", joined=joined // 1000,
+                status="closed" if data.get("closed") or data.get("disabled") else "active")
+    first, last = time.strftime("%Y-%m", time.gmtime(joined // 1000)), time.strftime("%Y-%m", time.gmtime(now()))
+    months, month = set(), first
+    while month <= last:
+        months.add(month)
+        year, number = map(int, month.split("-"))
+        month = f"{year + number // 12}-{number % 12 + 1:02}"
+    with factory.begin() as db:
+        row = _own_row(db, name, "lichess", known)
+        row.display_name = shown if shown.casefold() == bare(name) else bare(name)
+        row.profile_json = {k: pgn.clean(v, 200) if isinstance(v, str) else v for k, v in kept.items() if v is not None}
+        # The list is made here, from today's date, so it is out of date when the next UTC month begins.
+        row.fetched_at, row.index_json = now(), dict(freshUntil=min(now() + 3600, _next_month(now())))
+        db.flush()
+        have = set(db.scalars(select(Archive.year_month).where(Archive.player_id == row.id)))
+        db.add_all(Archive(player_id=row.id, year_month=m, status="known", fresh_until=0, stored=0, skipped_json={}) for m in sorted(months - have))
+
+
+def sync(factory, client: dict, value: str, months: list[str] | None = None, older: int = 0, first: bool = False) -> list[dict]:
     """Download named months, the next older ones, or everything new. Newest first, one at a time."""
-    name, done = chesscom.username(value), []
+    name, done = key(value), []
     with factory() as db:
         row = player(db, name)
     if months is None and not older and not first and row.index_json.get("freshUntil", 0) <= now():
@@ -93,7 +150,7 @@ def sync(factory, client, value: str, months: list[str] | None = None, older: in
     if months is not None:
         unknown = sorted(set(months) - {m for m, *_ in known})
         if unknown:
-            raise AppError("MONTH_NOT_AVAILABLE", 404, "Chess.com lists no games for this month", months=unknown)
+            raise AppError("MONTH_NOT_AVAILABLE", 404, "The site lists no games for this month", months=unknown)
         wanted = sorted(set(months), reverse=True)[:MAX_MONTHS]
     elif older:
         wanted = [m for m, status, _ in known if status != "synced"][:min(older, MAX_MONTHS)]
@@ -112,39 +169,6 @@ def sync(factory, client, value: str, months: list[str] | None = None, older: in
     return done
 
 
-def cover(factory, client, value: str, start: int, end: int) -> None:
-    """Download what Chess.com may have for a short period before it is shown. Its months are in UTC.
-
-    Nothing is asked twice within ten minutes. A month that was never downloaded has to work, so that a failed download
-    never looks like a day without games. A refresh of stored games may fail.
-    """
-    name = chesscom.username(value)
-    if start > now():
-        return
-    wanted = {time.strftime("%Y-%m", time.gmtime(moment)) for moment in (start, min(end - 1, now()))}
-    row, months = _months(factory, name)
-    if max(wanted) > max(months, default="") and max(row.index_json.get("freshUntil", 0), row.fetched_at + RECHECK) <= now():
-        _index(factory, client, name, row)
-        row, months = _months(factory, name)
-    for month in sorted(wanted & months.keys(), reverse=True):
-        status, seen = months[month]
-        if status != "synced":
-            _month(factory, client, name, month)
-        elif seen < min(end + 86400, now() - RECHECK):  # Chess.com can be a day late
-            try:
-                _month(factory, client, name, month)
-            except AppError as error:
-                if not error.retryable:
-                    raise
-
-
-def _months(factory, name: str) -> tuple[Player, dict]:
-    with factory() as db:
-        row = player(db, name)
-        return row, {m: (status, seen) for m, status, seen in db.execute(
-            select(Archive.year_month, Archive.status, Archive.last_success_at).where(Archive.player_id == row.id))}
-
-
 def _end(month: str) -> int:
     """When a month is surely complete: Chess.com can be a day late."""
     year, number = map(int, month.split("-"))
@@ -156,14 +180,15 @@ def _stored(factory, name: str) -> int:
         return db.scalar(select(func.count()).select_from(PlayerGame).join(Player).where(Player.normalized_username == name))
 
 
-def _month(factory, client, name: str, month: str) -> dict:
+def _month(factory, client: dict, name: str, month: str) -> dict:
     find = select(Archive).join(Player, Player.id == Archive.player_id).where(Player.normalized_username == name, Archive.year_month == month)
     with factory() as db:
         archive = db.scalar(find)
     if archive.status == "synced" and archive.fresh_until > now():
         return dict(month=month, status="fresh", added=0)
     try:
-        reply = client.month(name, month, archive.etag, archive.last_modified)
+        lichess_player = provider_of(name) == "lichess"
+        reply = client["lichess"].month(bare(name), month) if lichess_player else client["chesscom"].month(name, month, archive.etag, archive.last_modified)
     except AppError:
         with factory.begin() as db:
             row = db.scalar(find)
@@ -176,14 +201,15 @@ def _month(factory, client, name: str, month: str) -> dict:
         return dict(month=month, status="unchanged", added=0)
     items = reply.data.get("games")
     if not isinstance(items, list):
-        raise AppError("PROVIDER_ERROR", 502, "Chess.com gave an unexpected answer")
+        raise AppError("PROVIDER_ERROR", 502, "The site gave an unexpected answer")
+    find_key, convert = (_lichess_key, _convert_lichess) if lichess_player else (_key, _convert)
     with factory() as db:
-        keys = {k for k in map(_key, items) if k}
+        keys = {k for k in map(find_key, items) if k}
         stored = set(db.scalars(select(Game.source_game_key).where(Game.source_game_key.in_(sorted(keys))))) if len(keys) < 30000 else set()
     skipped: dict[str, int] = {}
     fresh, links = [], []
     for item in items:
-        values, reason = _convert(item, name, stored)
+        values, reason = convert(item, bare(name), stored)
         if reason:
             skipped[reason] = skipped.get(reason, 0) + 1
             continue
@@ -255,6 +281,52 @@ def _convert(item, name: str, stored: set[str]) -> tuple[dict, str | None]:
         rated=item.get("rated") if isinstance(item.get("rated"), bool) else None, **_common(parsed))), None
 
 
+SPEEDS = dict(ultraBullet="bullet", bullet="bullet", blitz="blitz", rapid="rapid", classical="rapid", correspondence="daily")
+ENDINGS = dict(mate="checkmated", resign="resigned", outoftime="timeout", timeout="abandoned", stalemate="stalemate")
+UNFINISHED = ("created", "started", "aborted", "noStart", "unknownFinish")
+
+
+def _lichess_key(item) -> str | None:
+    found = item.get("id") if isinstance(item, dict) else None
+    return f"lichess:{found}" if isinstance(found, str) and re.fullmatch(r"[A-Za-z0-9]{8}", found) else None
+
+
+def _convert_lichess(item, name: str, stored: set[str]) -> tuple[dict, str | None]:
+    """One Lichess game, or the reason it is left out. The PGN decides the result, the JSON only has to agree with it."""
+    key = _lichess_key(item)
+    if key is None:
+        return {}, "invalid"
+    if item.get("variant") != "standard":
+        return {}, "variant"
+    players = item.get("players") if isinstance(item.get("players"), dict) else {}
+    sides = {side: players.get(side) if isinstance(players.get(side), dict) else {} for side in ("white", "black")}
+    person = lambda side: sides[side].get("user") if isinstance(sides[side].get("user"), dict) else {}
+    color = next((side for side in sides if str(person(side).get("id", "")).casefold() == name), None)
+    if color is None:
+        return {}, "invalid"
+    if key in stored:
+        return dict(key=key, color=color, game=None), None
+    if item.get("status") in UNFINISHED or not isinstance(item.get("pgn"), str) or not isinstance(item.get("lastMoveAt"), int):
+        return {}, "unfinished"
+    try:
+        parsed = pgn.parse(item["pgn"])
+    except AppError as error:
+        return {}, "unfinished" if error.code == "GAME_UNFINISHED" else "variant" if error.code == "VARIANT_UNSUPPORTED" else "invalid"
+    if {"white": "1-0", "black": "0-1"}.get(item.get("winner"), "1/2-1/2") != parsed.result:
+        return {}, "invalid"
+    shown = lambda side: person(side).get("name") or (f"Stockfish level {sides[side]['aiLevel']}" if isinstance(sides[side].get("aiLevel"), int) else "?")
+    rating = lambda side: sides[side].get("rating") if isinstance(sides[side].get("rating"), int) else None
+    clock = item.get("clock") if isinstance(item.get("clock"), dict) else {}
+    control = f"{clock.get('initial')}+{clock.get('increment')}" if clock else f"1/{item['daysPerTurn'] * 86400}" if isinstance(item.get("daysPerTurn"), int) else None
+    return dict(key=key, color=color, game=dict(
+        id="l" + hashlib.sha256(key.encode()).hexdigest()[:20], source="lichess", source_game_key=key, url=f"https://lichess.org/{key[8:]}",
+        raw_hash=hashlib.sha256(json.dumps(item, sort_keys=True).encode()).hexdigest(),
+        white_name=pgn.clean(shown("white"), 40), black_name=pgn.clean(shown("black"), 40), white_rating=rating("white"), black_rating=rating("black"),
+        white_result=None, black_result=None, termination=ENDINGS.get(item["status"], parsed.termination), end_time_utc=item["lastMoveAt"] // 1000,
+        time_class=SPEEDS.get(item.get("speed")), time_control=pgn.clean(control, 40) if control else None,
+        rated=item.get("rated") if isinstance(item.get("rated"), bool) else None, **_common(parsed))), None
+
+
 def _provider_result(codes: dict[str, str]) -> str | None:
     if codes["white"] == "win":
         return "1-0"
@@ -317,25 +389,28 @@ def coverage(db: Session, row: Player) -> dict:
                 last_synced_at=max((a.last_success_at for a in synced), default=None), games_stored=sum(a.stored for a in synced), skipped=skipped)
 
 
-def _cursor(text: str | None):
+def _cursor(text: str | None, owner: str):
     if not text:
         return None
     try:
-        moment, name = json.loads(base64.urlsafe_b64decode(text.encode() + b"=="))
+        moment, name, made_for = json.loads(base64.urlsafe_b64decode(text.encode() + b"=="))
+        if made_for != owner:
+            raise ValueError("another list")
         return int(moment), str(name)
     except (ValueError, TypeError) as error:
-        raise AppError("INVALID_CURSOR", 422, "The cursor is not valid") from error
+        raise AppError("INVALID_CURSOR", 422, "The cursor is not valid for this list") from error
 
 
-def page(db: Session, rows, cursor: str | None, limit: int, order) -> tuple[list, str | None]:
+def page(db: Session, rows, cursor: str | None, limit: int, order, owner: str = "", oldest: bool = False) -> tuple[list, str | None]:
     """Keyset pages: a game that arrives later can neither repeat nor hide an earlier one."""
-    if at := _cursor(cursor):
-        rows = rows.where(tuple_(order, Game.id) < at)
-    found = list(db.execute(rows.order_by(order.desc(), Game.id.desc()).limit(limit + 1)))
+    key = tuple_(order, Game.id)
+    if at := _cursor(cursor, owner):
+        rows = rows.where(key > at if oldest else key < at)
+    found = list(db.execute(rows.order_by(*((order, Game.id) if oldest else (order.desc(), Game.id.desc()))).limit(limit + 1)))
     more = None
     if len(found) > limit:
         last = found[limit - 1][0]
-        more = base64.urlsafe_b64encode(json.dumps([getattr(last, order.key), last.id]).encode()).decode().rstrip("=")
+        more = base64.urlsafe_b64encode(json.dumps([getattr(last, order.key), last.id, owner]).encode()).decode().rstrip("=")
     return found[:limit], more
 
 

@@ -54,7 +54,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       explain: (error) => {
         const code = error instanceof ApiError ? error.code : 'CLIENT';
         const key = `error.${code}` as Key;
-        return key in words ? t(key, { seconds: error instanceof ApiError ? Number(error.details.retryAfter ?? 60) : 60 }) : t('error.unknown', { code });
+        return key in words ? t(key, { seconds: error instanceof ApiError ? Number(error.details.retryAfter ?? 60) : 60, site: error instanceof ApiError ? String(error.details.site ?? 'Chess.com') : 'Chess.com' }) : t('error.unknown', { code });
       },
       toggleLang: () => setLang(lang === 'vi' ? 'en' : 'vi'),
       toggleTheme: () => setTheme(theme === 'dark' ? 'light' : 'dark'),

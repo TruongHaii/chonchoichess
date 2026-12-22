@@ -26,7 +26,7 @@
       "review": "none"
     }
   ],
-  "nextCursor": "WzE3NjczMDAwMDIsICJnNWY4ZTc1MTE5YzFmZDgyNTE4ODQiXQ",
+  "nextCursor": "WzE3NjczMDAwMDIsICJnNWY4ZTc1MTE5YzFmZDgyNTE4ODQiLCAiYTIzOTc4MDU2NjVjIl0",
   "coverage": {
     "monthsAvailable": 1,
     "monthsSynced": 1,
@@ -38,5 +38,17 @@
     "skipped": {
       "variant": 1
     }
+  },
+  "totals": {
+    "total": 2,
+    "wins": 0,
+    "draws": 1,
+    "losses": 1
+  },
+  "period": {
+    "complete": true,
+    "notLoaded": 0,
+    "failed": 0,
+    "stale": 0
   }
 }

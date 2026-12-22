@@ -1,6 +1,7 @@
 {
   "player": {
     "username": "alpha",
+    "provider": "chesscom",
     "displayName": "Alpha",
     "name": "A. Fixture",
     "title": null,

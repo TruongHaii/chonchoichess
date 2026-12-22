@@ -325,10 +325,38 @@
     ]
   },
   {
+    "id": "M2-LICHESS",
+    "milestone": 2,
+    "dependencies": [
+      "M2-COVERAGE"
+    ],
+    "owner": "codex",
+    "scope": [
+      "apps/api/app/services",
+      "apps/api/app/db",
+      "apps/api/app/routes",
+      "apps/api/app/schemas",
+      "apps/api/tests",
+      "docs/analysis"
+    ],
+    "acceptance": "Owner addition of 2026-12-11. Import completed standard games of a public Lichess player beside Chess.com, with the same months, filters, coverage and deletion. Keep both providers apart, respect the rate limit, test unknown players, 429, variants and offline use.",
+    "verify": [
+      "python3",
+      "-m",
+      "pytest",
+      "-q",
+      "apps/api/tests/integration/test_lichess.py"
+    ],
+    "environments": [
+      "python"
+    ]
+  },
+  {
     "id": "M2-QA",
     "milestone": 2,
     "dependencies": [
-      "M2-CALENDAR"
+      "M2-CALENDAR",
+      "M2-LICHESS"
     ],
     "owner": "codex",
     "scope": [
@@ -503,6 +531,31 @@
     ]
   },
   {
+    "id": "M3-STYLE",
+    "milestone": 3,
+    "dependencies": [
+      "M3-HISTORY"
+    ],
+    "owner": "codex",
+    "scope": [
+      "apps/api/app/analysis",
+      "apps/api/app/db",
+      "apps/api/tests",
+      "docs/analysis"
+    ],
+    "acceptance": "Owner addition of 2026-12-11. Describe the playing style of a player from many reviewed games with public, documented measures, sample size and uncertainty. Report unavailable below the minimum sample. Never present it as a personality or rating.",
+    "verify": [
+      "python3",
+      "-m",
+      "pytest",
+      "-q",
+      "apps/api/tests/integration/test_style.py"
+    ],
+    "environments": [
+      "python"
+    ]
+  },
+  {
     "id": "M3-LAB",
     "milestone": 3,
     "dependencies": [
@@ -533,10 +586,38 @@
     ]
   },
   {
+    "id": "M3-DASHBOARD",
+    "milestone": 3,
+    "dependencies": [
+      "M3-LAB",
+      "M3-STYLE"
+    ],
+    "owner": "claude",
+    "scope": [
+      "apps/web",
+      "tests/e2e"
+    ],
+    "acceptance": "Owner addition of 2026-12-11. One page per player with trends, phases, openings, time use, recurring mistakes and playing style, built only from stored tool results, with filters, sample sizes and missing data shown.",
+    "verify": [
+      "npm",
+      "--prefix",
+      "apps/web",
+      "run",
+      "test",
+      "--",
+      "--run",
+      "tests/dashboard.test.tsx"
+    ],
+    "environments": [
+      "npm"
+    ]
+  },
+  {
     "id": "M3-QA",
     "milestone": 3,
     "dependencies": [
-      "M3-LAB"
+      "M3-LAB",
+      "M3-DASHBOARD"
     ],
     "owner": "codex",
     "scope": [

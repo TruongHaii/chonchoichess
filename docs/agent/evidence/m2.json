@@ -1,0 +1,27 @@
+{
+  "checks": {
+    "milestone": {
+      "command": "sh scripts/verify-milestone 2",
+      "exit": 1,
+      "output": "267 passed, 11 passed",
+      "result": "fail",
+      "revision": "1427eb983a502475b6c2f3b96e69141a1bba7855",
+      "seconds": 153,
+      "skipped": []
+    },
+    "tests": {
+      "command": "./lab test",
+      "exit": 0,
+      "output": "The decoys of these tests lie in shared temporary folders, which are closed anyway. Without that rule the others still have to hold. ... ok\ntest_launch_services_cannot_start_anything_outside (test_units.SandboxTest.test_launch_services_cannot_start_anything_outside) ... skipped 'uses the login session: LAB_TEST_LAUNCHD=1'\ntest_local_sockets_are_denied_with_and_without_internet (test_units.SandboxTest.test_local_sockets_are_denied_with_and_without_internet) ... ok\ntest_network_is_loopback_only (test_units.SandboxTest.test_network_is_loopback_only) ... ok\ntest_process_escape (test_units.SandboxTest.test_process_escape) ... ok\ntest_session_services_are_denied_by_the_profile (test_units.SandboxTest.test_session_services_are_denied_by_the_profile)\nStatic on purpose: a probe would touch the owner's session if confinement ever broke. ... ok\ntest_shared_temporary_folders_are_out_of_reach (test_units.SandboxTest.test_shared_temporary_folders_are_out_of_reach)\nOther programs of the owner leave files there. Only the folder of this run is readable. ... ok\ntest_terminals_outside_are_out_of_reach (test_units.SandboxTest.test_terminals_outside_are_out_of_reach) ... ok\ntest_skips_are_named_by_their_test_also_with_a_docstring (test_units.SkipTest.test_skips_are_named_by_their_test_also_with_a_docstring) ... ok\n\n----------------------------------------------------------------------\nRan 166 tests in 535.468s\n\nOK (skipped=2)",
+      "result": "pass",
+      "revision": "1427eb983a502475b6c2f3b96e69141a1bba7855",
+      "seconds": 536,
+      "skipped": [
+        "test_real_service_completes_a_task_and_uninstalls (test_service.ServiceTest.test_real_service_completes_a_task_and_uninstalls)",
+        "test_launch_services_cannot_start_anything_outside (test_units.SandboxTest.test_launch_services_cannot_start_anything_outside)"
+      ]
+    }
+  },
+  "digest": "6973eb30eb2f76ec27fd6c744350cda676293e1f9d639c40e83a0ef67d5a758b",
+  "reviews": {}
+}

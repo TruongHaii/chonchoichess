@@ -10,6 +10,8 @@ from sqlalchemy.exc import IntegrityError
 from app import db as database
 from app.db.models import AnalysisRun, Base, Game, SavedMove
 from app.main import create
+from app.settings import Settings
+from unittest import mock
 from tests.conftest import ORIGIN, ScriptedEngine, provider_game
 from tests.fixtures import golden
 
@@ -23,7 +25,7 @@ def test_fresh_database_matches_the_models(tmp_path):
     engine = database.connect(tmp_path / "new.sqlite")
     database.migrate(engine)
     database.migrate(engine)  # nothing left to do
-    assert database.revision(engine) == "0001"
+    assert database.revision(engine) == "0002"
     assert tables(tmp_path / "new.sqlite") == set(Base.metadata.tables) | {"alembic_version"}
     with engine.connect() as db:
         assert db.execute(text("PRAGMA journal_mode")).scalar() == "wal" and db.execute(text("PRAGMA foreign_keys")).scalar() == 1
@@ -229,3 +231,58 @@ def test_saved_moves_have_their_real_number_and_go_at_once(client):
     assert set(listed()) == {("manual", 2), ("auto", 1), ("auto", 3)}
     client.delete(f"/api/v1/saved-moves/{listed()['auto', 3]}")
     assert set(listed()) == {("manual", 2), ("auto", 1)}
+
+
+def test_the_lichess_migration_keeps_every_row_and_link(tmp_path, provider, scripted):
+    """Copying `game` with foreign keys on would delete its moves and reviews. Every row has to be there afterwards."""
+    path = tmp_path / "old.sqlite"
+    engine = database.connect(path)
+    database.migrate(engine, "0001")
+    config = dataclasses.replace(Settings(), database=path, port=8100, web_port=5273, web_dist=tmp_path / "dist", queue=3)
+    provider.add("2026-01", provider_game(1), provider_game(2, golden.MATE, results=("win", "checkmated")))
+    real_migrate = database.migrate
+    with mock.patch.object(database, "migrate", lambda engine: None):  # the app must not upgrade it yet
+        with TestClient(create(config, transport=httpx.MockTransport(provider), make_engine=lambda: scripted), base_url=ORIGIN) as client:
+            assert client.post("/api/v1/players/import", json=dict(username="alpha")).is_success
+            game = client.get("/api/v1/players/alpha/games").json()["items"][0]["id"]
+            client.get(f"/api/v1/games/{game}")
+            run = client.post(f"/api/v1/games/{game}/analyses", json={}).json()
+            client.app.state.jobs.wait(run["id"])
+            assert client.post("/api/v1/saved-moves", json=dict(gameId=game, ply=1, note="mine")).is_success
+    before = everything(path)
+    assert before["move"] and before["analysis_run"] and before["player_game"] and before["saved_move"]
+    real_migrate(engine)
+    assert database.revision(engine) == "0002"
+    assert everything(path) == before
+    with sqlite3.connect(path) as db:
+        assert db.execute("PRAGMA foreign_key_check").fetchall() == [] and db.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+        assert "lichess" in db.execute("SELECT sql FROM sqlite_master WHERE name='game'").fetchone()[0]
+    with engine.connect() as db:
+        assert db.execute(text("PRAGMA foreign_keys")).scalar() == 1  # and they are on again
+        from alembic.autogenerate import compare_metadata
+        from alembic.runtime.migration import MigrationContext
+        assert compare_metadata(MigrationContext.configure(db), Base.metadata) == []
+    saved, = tmp_path.glob("old.before-0002-*.sqlite")
+    assert everything(saved) == before
+
+
+def everything(path) -> dict:
+    with sqlite3.connect(path) as db:
+        names = [n for (n,) in db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name != 'alembic_version' ORDER BY name")]
+        return {n: sorted(map(repr, db.execute(f'SELECT * FROM "{n}"'))) for n in names}
+
+
+def test_a_migration_that_breaks_a_link_changes_nothing(tmp_path, monkeypatch, client, imported):
+    game = imported()
+    client.get(f"/api/v1/games/{game}")
+    engine = client.app.state.database
+    with engine.begin() as db:
+        db.execute(text("UPDATE alembic_version SET version_num='0001'"))
+    before = everything(engine.url.database)
+
+    def careless(config, _target):
+        config.attributes["connection"].execute(text("DELETE FROM game"))  # its moves stay behind
+    monkeypatch.setattr(database.command, "upgrade", careless)
+    with pytest.raises(RuntimeError, match="broken links"):
+        database.migrate(engine)
+    assert everything(engine.url.database) == before
