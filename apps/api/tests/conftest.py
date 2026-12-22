@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import dataclasses
+import os
 import json
 import threading
 
@@ -105,9 +106,16 @@ def scripted():
     return ScriptedEngine()
 
 
+def installed() -> Settings:
+    """This Mac's LCZero, Maia and Syzygy paths only with CHESS_LAB_TEST_OPTIONAL=1, so the ordinary tests never open or start them."""
+    if os.environ.get("CHESS_LAB_TEST_OPTIONAL") == "1":
+        return Settings()
+    return dataclasses.replace(Settings(), lc0=None, lc0_weights=None, maia=None, syzygy=())
+
+
 @pytest.fixture
 def config(tmp_path):
-    return dataclasses.replace(Settings(), database=tmp_path / "lab.sqlite", port=8100, web_port=5273, web_dist=tmp_path / "dist", queue=3)
+    return dataclasses.replace(installed(), database=tmp_path / "lab.sqlite", port=8100, web_port=5273, web_dist=tmp_path / "dist", queue=3)
 
 
 @pytest.fixture

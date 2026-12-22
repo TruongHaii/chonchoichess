@@ -204,6 +204,14 @@ def test_stockfish_reviews_a_game(config, provider, tmp_path):
                     copy.push_uci(uci)
         assert "Stockfish" in data["engine"]["name"] and len(data["engine"]["fingerprint"]) == 64
         assert begin(client, game, preset="quick").json()["cacheHit"] is True
+        assert all(len(m["positionAfter"]["wdl"]) == 3 for m in data["moves"][:-1])  # Stockfish reports WDL for every searched position
+        # Every review tool gives a real result on this review, and none of them changes it.
+        for tool in ("centipawn-loss", "win-chance", "accuracy", "candidate-lines", "critical-moments", "expected-points"):
+            done = client.post(f"{API}/tools/{tool}/runs", json=dict(gameId=game)).json()
+            assert done["status"] == "completed" and done["reviewId"] == run and done["result"]["metrics"], (tool, done)
+        lines = client.post(f"{API}/tools/candidate-lines/runs", json=dict(gameId=game, ply=5)).json()["result"]["data"]
+        assert lines["lines"] and lines["played"]["san"] == data["moves"][4]["san"] and lines["depth"]
+        assert client.get(f"{API}/analyses/{run}").json() == data
     assert started(notes) and not running(notes)
 
 

@@ -2,8 +2,8 @@
 # Every check of one milestone, on this Mac. Needs the internet, Stockfish and the test browser.
 . "$(dirname "$0")/common.sh"
 case "${1:-}" in
-  1|2) ;;  # milestone 2 includes every check of milestone 1
-  *) echo 'Only milestones 1 and 2 have product checks. ./lab verify 0 checks the coordinator.' >&2; exit 2 ;;
+  1|2|3) ;;  # each milestone includes every check of the ones before
+  *) echo 'Only milestones 1 to 3 have product checks. ./lab verify 0 checks the coordinator.' >&2; exit 2 ;;
 esac
 # The checks run with another home folder. The browser stays where Playwright installed it.
 real=$("$PY" -c 'import os, pwd; print(pwd.getpwuid(os.getuid()).pw_dir)')
@@ -13,7 +13,7 @@ need stockfish 'brew install stockfish'
 say 'Versions'
 "$PY" --version; node --version; echo quit | stockfish | head -1
 say 'API, scoring, storage and engine tests'
-(cd apps/api && "$PY" -m pytest -q -p no:cacheprovider)
+(cd apps/api && "$PY" -m pytest -q -rs -p no:cacheprovider)  # -rs names each skipped test and its reason for the evidence
 say 'The website uses the types of the checked-in contract'
 before=$(cksum < apps/web/src/api/schema.d.ts)
 npm --prefix apps/web run --silent api >/dev/null
@@ -25,4 +25,10 @@ say 'Browser tests with the real engine'
 npm --prefix apps/web run e2e
 say 'Real Chess.com and real Stockfish'
 "$PY" tests/live/smoke.py
+if [ "$1" -ge 3 ]; then
+  say 'Every analysis tool on a real game reviewed by the real Stockfish'
+  "$PY" tests/live/tools.py
+  say 'Optional engines, models and tables found on this Mac (missing ones are reported, not faked)'
+  sh scripts/doctor | sed -n '/^Optional/,/^$/p'
+fi
 say "Milestone $1: every check passed"

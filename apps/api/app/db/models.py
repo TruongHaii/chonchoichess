@@ -155,3 +155,25 @@ class SavedMove(Base):
     category: Mapped[str | None]
     note: Mapped[str] = mapped_column(default="")
     created_at: Mapped[int]
+
+
+class ToolRun(Base):
+    """One run of a milestone 3 tool. It sits beside the review and never changes it."""
+    __tablename__ = "tool_run"
+    __table_args__ = (Index(None, "cache_key", "status"), Index(None, "game_id", "tool_id"),
+                      CheckConstraint("status in ('queued','running','completed','partial','unavailable','failed','cancelled')", name="status"))
+    id: Mapped[str] = mapped_column(primary_key=True)
+    tool_id: Mapped[str]
+    tool_version: Mapped[str]
+    game_id: Mapped[str | None] = mapped_column(ForeignKey("game.id", ondelete="CASCADE"))
+    player_id: Mapped[int | None] = mapped_column(ForeignKey("player.id", ondelete="CASCADE"))
+    review_id: Mapped[str | None] = mapped_column(ForeignKey("analysis_run.id", ondelete="CASCADE"))
+    ply: Mapped[int | None]
+    settings_json: Mapped[dict[str, Any]]
+    cache_key: Mapped[str]
+    status: Mapped[str]
+    result_json: Mapped[dict[str, Any] | None]
+    error_code: Mapped[str | None]
+    created_at: Mapped[int]
+    finished_at: Mapped[int | None]
+    seconds: Mapped[float | None]

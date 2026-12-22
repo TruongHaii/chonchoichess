@@ -1,0 +1,57 @@
+{
+  "checks": {
+    "milestone": {
+      "command": "sh scripts/verify-milestone 3",
+      "exit": 0,
+      "output": "334 passed, 3 skipped, 12 passed, 19 live checks passed",
+      "result": "pass",
+      "revision": "ecb47ce733a7f7e79a8206e44ea41bbf9f71fc21",
+      "seconds": 171,
+      "skipped": []
+    },
+    "tests": {
+      "command": "./lab test",
+      "exit": 0,
+      "output": "The decoys of these tests lie in shared temporary folders, which are closed anyway. Without that rule the others still have to hold. ... ok\ntest_launch_services_cannot_start_anything_outside (test_units.SandboxTest.test_launch_services_cannot_start_anything_outside) ... skipped 'uses the login session: LAB_TEST_LAUNCHD=1'\ntest_local_sockets_are_denied_with_and_without_internet (test_units.SandboxTest.test_local_sockets_are_denied_with_and_without_internet) ... ok\ntest_network_is_loopback_only (test_units.SandboxTest.test_network_is_loopback_only) ... ok\ntest_process_escape (test_units.SandboxTest.test_process_escape) ... ok\ntest_session_services_are_denied_by_the_profile (test_units.SandboxTest.test_session_services_are_denied_by_the_profile)\nStatic on purpose: a probe would touch the owner's session if confinement ever broke. ... ok\ntest_shared_temporary_folders_are_out_of_reach (test_units.SandboxTest.test_shared_temporary_folders_are_out_of_reach)\nOther programs of the owner leave files there. Only the folder of this run is readable. ... ok\ntest_terminals_outside_are_out_of_reach (test_units.SandboxTest.test_terminals_outside_are_out_of_reach) ... ok\ntest_skips_are_named_by_their_test_also_with_a_docstring (test_units.SkipTest.test_skips_are_named_by_their_test_also_with_a_docstring) ... ok\n\n----------------------------------------------------------------------\nRan 163 tests in 547.424s\n\nOK (skipped=2)",
+      "result": "pass",
+      "revision": "ecb47ce733a7f7e79a8206e44ea41bbf9f71fc21",
+      "seconds": 548,
+      "skipped": [
+        "test_real_service_completes_a_task_and_uninstalls (test_service.ServiceTest.test_real_service_completes_a_task_and_uninstalls)",
+        "test_launch_services_cannot_start_anything_outside (test_units.SandboxTest.test_launch_services_cannot_start_anything_outside)"
+      ]
+    }
+  },
+  "digest": "422027f13144f94d368a6a3821f8621ecc1a1db3f19afe7648beee5bb3e84025",
+  "reviews": {
+    "claude": {
+      "checks": "7c9a63a4e9e5397a0fb0980d222c668804615a523b0511df8bf12c2f9cb1582b",
+      "findings": [
+        "apps/api/app/tools/runner.py:222-224: `_history` builds `tactics[review_id]` from every completed `tactics` ToolRun of the player's games. It does not filter on `ToolRun.ply IS NULL`. The Tools tab starts move-scope runs (ToolsTab.tsx:22,69 sends `ply`), and a move-scope run holds only that one ply's events. Scenario: the owner runs tactics on a whole game, then opens one move in move scope. The newer single-ply run replaces the game result for that review (the loop is ordered by created_at), so `performance-trends` `_motifs` (history.py:105-117) counts only that move's motifs for the game. The player's played/missed motif counts on the trends card and the dashboard come out too low, and the result is still marked completed. This breaks the 7.6 rule that historical aggregates match the DB. The `found[\"tactics\"]` cache input (runner.py:144) has the same missing filter.",
+        "apps/api/app/tools/history.py:170-179 with runner.py:218-233: performance-trends calls games compatible when they share the scoring, accuracy and classifier versions. It ignores the review level. `_history` takes the newest review of each game whatever its preset, so Quick (depth 13, MultiPV 2), Standard (depth 18, MultiPV 3) and Deep (depth 24, MultiPV 5) reviews (pipeline.py:34) are averaged into one ACPL, accuracy and error-rate interval. Depth and MultiPV change the losses and labels; for example, the second-line gap behind Great/Miss needs MultiPV \u2265 2 at a common depth. Section 7.3 requires like-for-like comparison and 7.2 requires no mixing of incompatible runs. The rows in `data.games` do not show the preset, so the reader cannot see the mix. The only test (test_tool_history.py:54-57) uses `preset=\"standard\"` everywhere, so it cannot catch this.",
+        "apps/api/app/tools/history.py:203-211 and metrics.py:25-26/178, tactics.py:158-159, history.py:43-44: ADR 0005 ('Settings are checked before a run is stored') says out-of-range settings are refused with 422 TOOL_SETTINGS. Several tools skip this. `PerformanceTrends.validate` only calls `check_range`, which never checks `last`. `CriticalMoments`, `Tactics` and `TimeManagement` use a no-op validate even though they have numeric settings (`limit`/`threshold`, `threshold`, `pressureShare`/`pressureSeconds`/`important`). Scenario: POST /tools/performance-trends/runs with `settings: {last: -3}`, or /tools/critical-moments/runs with `{limit: -1}`. The slice `games[:-3]` / `moments[:-1]` quietly drops the oldest games or the smallest moment, and the run is stored and cached as `completed`. A non-numeric value (e.g. `{threshold: \"x\"}`) is stored and then fails as TOOL_FAILED instead of being refused at submit."
+      ],
+      "revision": "58b912e44a4693bd879ee80714534fe8083a9dbf",
+      "verdict": "FAIL"
+    },
+    "codex": {
+      "checks": "7c9a63a4e9e5397a0fb0980d222c668804615a523b0511df8bf12c2f9cb1582b",
+      "findings": [
+        "apps/api/tests/integration/test_optional_adapters.py:180\u2013204 \u2014 The ordinary milestone pytest run discovers and reads Syzygy and Maia directories from the environment during collection. When configured, the tests also open those external files and launch the configured LCZero executable. A developer with optional resources outside the project therefore runs tests against those paths without a separate opt-in.",
+        "apps/api/app/tools/runner.py:75\u201394 \u2014 The engine-tool queue has no admission limit. Submit Deep Check repeatedly with distinct valid depth and time settings while a search is running, and each request adds another queued job. The configured queue capacity never reaches ToolRuns.",
+        "apps/api/app/tools/runner.py:247\u2013274 and apps/api/app/analysis/optional.py:64\u201380 \u2014 A failed LCZero startup or UCI timeout escapes the exception handlers that finalize a run. The worker logs the exception and moves on, leaving the row marked running. A retry with the same inputs reuses that stranded row, and cancellation has no flag left to signal.",
+        "apps/api/app/tools/runner.py:75\u201383, 126\u2013135 \u2014 Game-scoped cache keys omit the game ID. Import the same PGN from Chess.com and as an offline study, then run an independent tool such as Tablebase on both. The second request can return the first game's run, which is absent from the second game's stored results.",
+        "apps/api/app/tools/runner.py:222\u2013224 \u2014 A newer single-move tactics result replaces the full-game result in player history because both are keyed only by review ID. After analyzing a whole game and then one move, Performance Trends can count motifs from that one move while reporting the game as covered.",
+        "apps/api/app/tools/history.py:170\u2013179 \u2014 Performance Trends groups reviews by scoring, accuracy, and classifier versions alone. Quick and Deep reviews with those same versions go into one ACPL, accuracy, and error-rate aggregate despite different depth and MultiPV budgets, and the returned game rows omit the preset.",
+        "apps/api/app/tools/history.py:203\u2013211, apps/api/app/tools/metrics.py:25\u201326, 177\u2013198, and apps/api/app/tools/tactics.py:158\u2013159 \u2014 Numeric settings bypass validation before a run is stored. Sending `last: -3` to Performance Trends or `limit: -1` to Critical Moments silently slices off results and stores a completed run. Sending a nonnumeric tactics threshold can store a failed run instead of returning `422 TOOL_SETTINGS`.",
+        "apps/api/app/tools/metrics.py:207\u2013223 \u2014 Expected Points computes loss from consecutive board-position WDL values. Section 5.3 requires best-versus-played root WDL at the same position. If the played move is the engine's best and the next position search reports a lower WDL, the card can charge a loss for choosing the best move.",
+        "apps/api/app/tools/adapters.py:58\u201370 \u2014 Tablebase ranks and labels legal moves by raw successor WDL. It applies the current halfmove clock only to the starting position. Near the 50-move limit, the tool can recommend a non-resetting move that allows a draw and report no change when that move was played.",
+        "apps/web/src/features/tools/ToolsTab.tsx:38, 49, 65\u201370 \u2014 After running a tool set, switching back to All resets `go` to zero. Cards that remain mounted treat that reset as a fresh run command. An idle Deep Check card can submit another request when the user only changes the tool filter.",
+        "apps/web/src/features/tools/ToolsTab.tsx:49, 103\u2013104, 117\u2013120 \u2014 Switching to another ply remounts the tool card and loses its tracked run ID. Returning to the original ply does not restore it, and Stored Runs hides active jobs. A move-scoped engine run can keep working while the user has no cancel control for it.",
+        "automation/control.py:334\u2013342, 415\u2013421 and scripts/verify-milestone:16 \u2014 The gate reduces milestone output to aggregate counts before parsing skipped tests. With LCZero, Maia, and Syzygy absent, the evidence records `3 skipped` alongside an empty `skipped` list, losing the test names and skip reasons required to distinguish unavailable integrations from verified ones."
+      ],
+      "revision": "2662319bc659c35f06b4491045e96c661516cf92",
+      "verdict": "FAIL"
+    }
+  }
+}

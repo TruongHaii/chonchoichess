@@ -11,7 +11,7 @@ from .engine import Budget, Cancelled, EngineFailed, Line, Search, legal
 from .performance import estimate
 from .scoring import Eval, chance, white_chance
 
-VERSION = "pipeline_v4"
+VERSION = "pipeline_v5"  # v4 keeps the WDL of every evaluation; v5 compares every candidate and checks sacrifices over four plies
 
 
 @dataclass(frozen=True)
@@ -30,7 +30,8 @@ class Preset:
         return Budget(self.depth + 4, self.seconds * 3)
 
 
-PRESETS = {"quick": Preset("quick", 13, 2.0, 2), "standard": Preset("standard", 18, 10.0, 3)}
+# Deep is a whole-game opt-in. Its time is bounded by the job limit like every review; the deep-check tool re-searches only critical moments.
+PRESETS = {"quick": Preset("quick", 13, 2.0, 2), "standard": Preset("standard", 18, 10.0, 3), "deep": Preset("deep", 24, 30.0, 5)}
 
 
 def versions() -> dict:
@@ -261,10 +262,11 @@ def summarize(rows: list[dict], plies: int, opening: dict, phases: dict) -> dict
         mine = [r for r in rows if r["side"] == name]
         score = lambda chosen: scoring.aggregate([r["accuracy"] for r in chosen], [weight[r["ply"] - 1] for r in chosen])
         losses = [r["lossCp"] for r in mine]
-        return dict(moves=len(mine), accuracy=score(mine), acpl=scoring.mean(losses), acplMoves=sum(v is not None for v in losses),
-                    counts={c: sum(r["classification"] == c for r in mine) for c in classification.CATEGORIES},
-                    pending=sum(r["classification"] is None for r in mine), forced=sum("forced" in r["flags"] for r in mine),
-                    phases={p: score([r for r in mine if r["phase"] == p]) for p in phase.PHASES}, performance=estimate(dict(side=name)))
+        found = dict(moves=len(mine), accuracy=score(mine), acpl=scoring.mean(losses), acplMoves=sum(v is not None for v in losses),
+                     counts={c: sum(r["classification"] == c for r in mine) for c in classification.CATEGORIES},
+                     pending=sum(r["classification"] is None for r in mine), forced=sum("forced" in r["flags"] for r in mine),
+                     phases={p: score([r for r in mine if r["phase"] == p]) for p in phase.PHASES})
+        return dict(found, performance=estimate(found))
     scored = sum(r["accuracy"] is not None for r in rows)
     graded = sum(r["classification"] is not None for r in rows)
     return dict(provisional=min(scored, graded) < plies, coverage=dict(analyzed=len(rows), scored=scored, total=plies), white=side("white"), black=side("black"),

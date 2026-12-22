@@ -18,6 +18,9 @@ export type RunEvent = Schemas['RunEvent'];
 export type Color = MoveRow['side'];
 export type Category = NonNullable<MoveReview['classification']>;
 export type Preset = Schemas['AnalysisRequest']['preset'];
+export type ToolCard = Schemas['ToolCard'];
+export type ToolRun = Schemas['ToolRunReply'];
+export type ToolRunRequest = Schemas['ToolRunRequest'];
 
 /** Every failure has the code of the server, or NETWORK when the server was not reached. */
 export class ApiError extends Error {
@@ -45,6 +48,7 @@ async function call<T>(method: string, path: string, body?: unknown, signal?: Ab
 const name = encodeURIComponent;
 
 export const api = {
+  resources: (signal?: AbortSignal) => call<Schemas['Resources']>('GET', '/resources', undefined, signal),
   importPlayer: (username: string) => call<PlayerReply>('POST', '/players/import', { username }),
   games: (username: string, filters: string, cursor?: string, signal?: AbortSignal) => call<GamePage>('GET', `/players/${name(username)}/games?limit=30&${filters}${cursor ? `&cursor=${name(cursor)}` : ''}`, undefined, signal),
   calendar: (username: string, month: string, filters: string, signal?: AbortSignal) => call<Schemas['CalendarMonth']>('GET', `/players/${name(username)}/calendar?month=${month}&${filters}`, undefined, signal),
@@ -62,4 +66,9 @@ export const api = {
   savedMoves: (game: string, signal?: AbortSignal) => call<Schemas['SavedMoves']>('GET', `/saved-moves?gameId=${name(game)}`, undefined, signal),
   saveMove: (gameId: string, ply: number, note: string) => call<SavedMove>('POST', '/saved-moves', { gameId, ply, note }),
   removeSaved: (id: number) => call<Schemas['Deleted']>('DELETE', `/saved-moves/${id}`),
+  tools: (signal?: AbortSignal) => call<Schemas['ToolCatalog']>('GET', '/tools', undefined, signal),
+  runTool: (tool: string, body: ToolRunRequest) => call<ToolRun>('POST', `/tools/${name(tool)}/runs`, body),
+  toolRun: (id: string, signal?: AbortSignal) => call<ToolRun>('GET', `/tool-runs/${name(id)}`, undefined, signal),
+  cancelTool: (id: string) => call<ToolRun>('POST', `/tool-runs/${name(id)}/cancel`),
+  gameToolRuns: (game: string, signal?: AbortSignal) => call<Schemas['ToolRuns']>('GET', `/games/${name(game)}/tool-runs`, undefined, signal),
 };

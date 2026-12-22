@@ -311,3 +311,40 @@ test.describe('refused input', () => {
     expect(new URL(page.url()).pathname).toBe('/study');
   });
 });
+
+test('the analysis tools answer on a real review, replay a line and the overview of the player opens', async ({ page }) => {
+  await enter(page);
+  await openGame(page, 'Duke_and_Count');
+  // An earlier test may have reviewed this game already; the tools reuse that review.
+  await page.getByLabel('Mức phân tích').selectOption('quick');
+  const done = page.getByRole('row', { name: /^Độ chính xác/ });
+  await expect(done.or(page.getByRole('button', { name: 'Phân tích ván đấu' }))).toBeVisible();
+  if (!(await done.isVisible())) await analyze(page);
+  await finished(page);
+  await page.getByRole('tab', { name: 'Công cụ' }).click();
+  const moments = page.getByRole('article', { name: 'Thời điểm then chốt' });
+  await moments.getByRole('button', { name: 'Chạy' }).click();
+  await expect(moments.getByText('Số thời điểm')).toBeVisible();
+  const first = moments.locator('.tool-list button.link').first();
+  const target = Number(((await first.textContent()) ?? '').match(/^(\d+)/)![1]);
+  await first.click();
+  expect(Math.ceil(ply(page) / 2)).toBe(target);
+  const tactics = page.getByRole('article', { name: 'Chiến thuật' });
+  await tactics.getByRole('button', { name: 'Chạy' }).click();
+  await expect(tactics.getByText('Bộ dò đơn giản có thể bỏ sót đòn.')).toBeVisible();
+  const lc0 = page.getByRole('article', { name: 'So sánh với LCZero' });
+  await expect(lc0.getByRole('button', { name: 'Chạy' })).toBeDisabled();
+  await expect(lc0.getByText(/Chưa cài LCZero/)).toBeVisible();
+  await page.locator('label', { hasText: 'Nước đang chọn' }).click();
+  await expect(page.getByRole('radio', { name: 'Nước đang chọn' })).toBeChecked();
+  const lines = page.getByRole('article', { name: 'Các phương án ứng viên' });
+  await lines.getByRole('button', { name: 'Chạy' }).click();
+  await lines.getByRole('button', { name: 'Xem đường đi' }).first().click();
+  await expect(page.getByRole('region', { name: 'Các lần chạy đã lưu' })).toContainText('Thời điểm then chốt');
+  await shot(page, '9-tools');
+  await page.getByRole('link', { name: 'Tổng quan người chơi' }).click();
+  await expect(page.getByRole('region', { name: 'Phong độ' })).toContainText('Độ chính xác');
+  await expect(page.getByRole('region', { name: 'Phong cách chơi' })).toBeVisible();
+  expect(await overflow(page)).toBe(0);
+  await shot(page, '10-overview');
+});

@@ -2,7 +2,7 @@
   "status": "ok",
   "version": "1.0.0",
   "database": "ok",
-  "migration": "0002",
+  "migration": "0003",
   "engine": {
     "available": true,
     "version": "scripted",

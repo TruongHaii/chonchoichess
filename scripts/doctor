@@ -34,6 +34,13 @@ if config.database.exists():
         line(False, "Database", f"{config.database} is damaged ({type(error).__name__}). Restore a backup with scripts/backup --restore FILE")
 else:
     line(True, "Database", "will be created at the first start")
+from app.analysis import optional
+print("\nOptional, see docs/analysis/optional-engines.md:")
+print(f"[{'ok' if config.lc0 else 'not installed'}] LCZero: {config.lc0 or 'brew install lc0'}")
+print(f"[{'ok' if config.lc0_weights and config.lc0_weights.is_file() else 'not set'}] LCZero network: {config.lc0_weights or 'CHESS_LAB_LC0_WEIGHTS'}")
+print(f"[{'ok' if optional.maia_nets(config.maia) else 'not set'}] Maia: {sorted(optional.maia_nets(config.maia)) or 'CHESS_LAB_MAIA'}")
+tables = optional.table_files(config.syzygy)
+print(f"[{'ok' if tables else 'not set'}] Syzygy: {f'{len(tables)} tables, up to {optional.table_pieces(tables)} pieces' if tables else 'CHESS_LAB_SYZYGY'}")
 print("\nEverything is ready: scripts/start" if not bad else "\nFix the missing parts, then run scripts/doctor again.")
 sys.exit(bool(bad))
 PYTHON
