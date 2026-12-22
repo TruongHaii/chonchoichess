@@ -220,11 +220,13 @@ class CoachMessage(Base):
 
 
 class TrainingItem(Base):
-    """A position from the player's own reviewed game where a better move was verified by the engine."""
+    """A position from the player's own reviewed game where a better move was verified by the engine. Each visitor of the
+    public site has their own copy (profile); the owner's site uses "local"."""
     __tablename__ = "training_item"
-    __table_args__ = (UniqueConstraint("run_id", "ply"), Index(None, "player_id", "due_at"),
+    __table_args__ = (UniqueConstraint("profile", "run_id", "ply"), Index(None, "player_id", "due_at"),
                       CheckConstraint("state in ('new','tried','solved','revealed')", name="state"))
     id: Mapped[str] = mapped_column(primary_key=True)
+    profile: Mapped[str] = mapped_column(default="local", server_default="local")
     player_id: Mapped[int] = mapped_column(ForeignKey("player.id", ondelete="CASCADE"))
     game_id: Mapped[str] = mapped_column(ForeignKey("game.id", ondelete="CASCADE"))
     run_id: Mapped[str] = mapped_column(ForeignKey("analysis_run.id", ondelete="CASCADE"))
@@ -253,4 +255,20 @@ class TrainingAttempt(Base):
     verdict: Mapped[str]
     verified_by: Mapped[str]  # stored | engine | none
     win_chance: Mapped[float | None]
+    created_at: Mapped[int]
+
+
+class Visitor(Base):
+    """A browser of the public site, known only by the hash of its random cookie. Its data goes 30 days after its last visit."""
+    __tablename__ = "visitor"
+    profile: Mapped[str] = mapped_column(primary_key=True)
+    first_seen: Mapped[int]
+    last_seen: Mapped[int] = mapped_column(index=True)
+
+
+class VisitorGame(Base):
+    """A PGN game imported by one visitor of the public site. The game row is shared; the list is not."""
+    __tablename__ = "visitor_game"
+    profile: Mapped[str] = mapped_column(primary_key=True)
+    game_id: Mapped[str] = mapped_column(ForeignKey("game.id", ondelete="CASCADE"), primary_key=True, index=True)
     created_at: Mapped[int]

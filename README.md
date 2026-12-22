@@ -29,7 +29,8 @@ Tested on Apple Silicon with macOS 26.6, Python 3.14, Node.js 25 and Stockfish 1
 | `sh scripts/dev` | Run it at http://127.0.0.1:5273 with live reload of the website |
 | `sh scripts/doctor` | Say what is missing |
 | `sh scripts/test` | Tests without the internet |
-| `sh scripts/verify-milestone 4` | All checks: tests, browser, real Chess.com, Lichess, Stockfish and the local AI model. `1` to `3` run only those of the earlier milestones |
+| `sh scripts/verify-milestone 5` | All checks: tests, browser, real Chess.com, Lichess, Stockfish, the local AI model and the public copy. `1` to `4` run only those of the earlier milestones |
+| `sh scripts/public [install\|off\|status]` | The public copy for https://chonchoichess.com, with its own data, see [docs/public-site.md](docs/public-site.md) |
 | `sh scripts/backup [FILE]` | Copy the database, also while the app runs |
 | `sh scripts/backup --restore FILE` | Put a copy back. The current database is kept beside it |
 | `sh scripts/contract` | Regenerate the API contract and the types of the website |
@@ -111,4 +112,4 @@ Dispatch never pushes, deploys, or approves a milestone.
 
 ## Local-first
 
-Everything runs on your Mac. GitHub is only for source control, versions and backup, so no check waits for a remote runner. The gates are local and mandatory: `./lab verify N` runs the full coordinator tests and the milestone checks, `./lab review N` records an independent review, and `./lab approve N` refuses without both. Production deployment is out of scope until all four milestones are approved.
+Everything runs on your Mac. GitHub is only for source control, versions and backup, so no check waits for a remote runner. The gates are local and mandatory: `./lab verify N` runs the full coordinator tests and the milestone checks, `./lab review N` records an independent review, and `./lab approve N` refuses without both. The public site (milestone 5, owner's decision of 2026-12-15) also runs on this Mac, as a second copy behind a Cloudflare tunnel; nothing is hosted elsewhere. See [docs/public-site.md](docs/public-site.md).

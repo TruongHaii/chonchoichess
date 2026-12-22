@@ -13,7 +13,8 @@ from sqlalchemy.exc import SQLAlchemyError
 from .. import db as database
 from .. import schemas as s
 from ..analysis import performance, pipeline
-from ..db.models import AnalysisRun, Game, PlayerGame, SavedMove, ToolRun
+from .. import public
+from ..db.models import AnalysisRun, Game, PlayerGame, SavedMove, ToolRun, VisitorGame
 from ..errors import AppError
 from ..services import games, history, jobs, pgn
 from ..settings import VERSION
@@ -21,6 +22,16 @@ from ..tools import base as tools
 
 router = APIRouter(prefix="/api/v1", responses={code: {"model": s.ErrorReply} for code in (404, 422, 429, 503)})
 Limit = Annotated[int, Query(ge=1, le=100)]
+
+
+def _public(request: Request) -> bool:
+    return request.app.state.config.public
+
+
+def _take(request: Request, kind: str) -> None:
+    """On the public site, one more costly request of this visitor and address, or TOO_MANY_REQUESTS."""
+    if _public(request):
+        request.app.state.limits.take(kind, request.state.profile, request.state.address)
 
 
 @router.get("/health")
@@ -34,7 +45,7 @@ def health(request: Request) -> s.Health:
         healthy = False
     version, reason = state.engine_version()
     return s.Health(status="ok" if healthy and version else "degraded", version=VERSION, database="ok" if healthy else "error", migration=migration,
-                    engine=s.EngineHealth(available=version is not None, version=version, reason=reason))
+                    engine=s.EngineHealth(available=version is not None, version=version, reason=reason), mode="public" if state.config.public else "local")
 
 
 @router.get("/resources")
@@ -76,6 +87,7 @@ def _card(row: Game, review: str, link: PlayerGame | None = None) -> s.GameCard:
 
 @router.post("/players/import")
 def import_player(body: s.ImportPlayer, request: Request) -> s.PlayerReply:
+    _take(request, "import")
     found = games.import_player(request.app.state.factory, request.app.state.providers, body.username, body.provider)
     return s.PlayerReply(player=_player(found["player"]), coverage=s.Coverage(**found["coverage"]), offline=found["offline"])
 
@@ -115,12 +127,14 @@ def match_game(username: str, game_id: str, request: Request, wanted: Annotated[
 @router.post("/players/{username}/cover")
 def cover_period(username: str, body: s.CoverRequest, request: Request) -> s.CoverReply:
     """Download what is missing for a period of local days."""
+    _take(request, "import")
     span = history.interval(body.first, body.last, history.zone(body.tz))
     return s.CoverReply(**history.cover(request.app.state.factory, request.app.state.providers, username, span))
 
 
 @router.post("/players/{username}/sync")
 def sync_player(username: str, body: s.SyncRequest, request: Request) -> s.SyncReply:
+    _take(request, "import")
     state = request.app.state
     done = games.sync(state.factory, state.providers, username, body.months, body.older)
     with state.factory() as session:
@@ -135,7 +149,13 @@ def delete_player(username: str, request: Request) -> s.Deleted:
 
 @router.post("/games/import-pgn", status_code=201)
 def import_pgn(body: s.ImportPgn, request: Request, response: Response) -> s.ImportedGame:
+    _take(request, "import")
     name, created = games.import_pgn(request.app.state.factory, body.pgn)
+    if _public(request):  # the game is shared, the list of imports is the visitor's
+        with request.app.state.factory.begin() as session:
+            created = session.get(VisitorGame, (request.state.profile, name)) is None
+            if created:
+                session.add(VisitorGame(profile=request.state.profile, game_id=name, created_at=games.now()))
     response.status_code = 201 if created else 200
     return s.ImportedGame(id=name, created=created)
 
@@ -144,7 +164,10 @@ def import_pgn(body: s.ImportPgn, request: Request, response: Response) -> s.Imp
 def imported_games(request: Request, cursor: str | None = None, limit: Limit = 30) -> s.GamePage:
     """Games from PGN text. They are never counted as games of a Chess.com player."""
     with request.app.state.factory() as session:
-        found, more = games.page(session, select(Game).where(Game.source == "pgn"), cursor, limit, Game.ingested_at)
+        rows = select(Game).where(Game.source == "pgn")
+        if _public(request):
+            rows = rows.where(Game.id.in_(select(VisitorGame.game_id).where(VisitorGame.profile == request.state.profile)))
+        found, more = games.page(session, rows, cursor, limit, Game.ingested_at)
         review = games.review_status(session, [row.id for row, in found])
         return s.GamePage(items=[_card(row, review.get(row.id, "none")) for row, in found], next_cursor=more, coverage=None)
 
@@ -174,15 +197,30 @@ def delete_game(game_id: str, request: Request) -> s.Deleted:
         row = games.game(session, game_id)
         if row.source != "pgn":
             raise AppError("NOT_IMPORTED_GAME", 422, "Only imported PGN games can be deleted one by one")
+        if _public(request):  # only from this visitor's list; the game goes when nobody keeps it
+            if not session.execute(delete(VisitorGame).where(VisitorGame.profile == request.state.profile, VisitorGame.game_id == game_id)).rowcount:
+                raise AppError("GAME_NOT_FOUND", 404, "This game does not exist")
+            if session.scalar(select(VisitorGame.game_id).where(VisitorGame.game_id == game_id).limit(1)):
+                return s.Deleted(deleted=1)
         session.delete(row)
     return s.Deleted(deleted=1)
 
 
 @router.post("/games/{game_id}/analyses", status_code=202, responses={200: {"model": s.AnalysisStarted}})
 def start_analysis(game_id: str, body: s.AnalysisRequest, request: Request, response: Response) -> s.AnalysisStarted:
-    with request.app.state.factory() as session:
+    state = request.app.state
+    with state.factory() as session:
         row = games.game(session, game_id)
-    run, reused = request.app.state.jobs.submit(row, body.preset, body.force)
+        if _public(request):
+            if body.preset not in public.PRESETS or body.force:
+                raise public.refused()
+            mine = state.owners.of(request.state.profile)
+            if mine and session.scalar(select(AnalysisRun.id).where(AnalysisRun.id.in_(mine), AnalysisRun.status.in_(("queued", "running")), AnalysisRun.game_id != game_id).limit(1)):
+                raise AppError("REVIEW_ACTIVE", 429, "Your other review is still running. Try again when it is done", True)
+    _take(request, "review")
+    run, reused = state.jobs.submit(row, body.preset, body.force)
+    if _public(request):
+        state.owners.add(run.id, request.state.profile)
     response.status_code = 200 if reused else 202
     return s.AnalysisStarted(id=run.id, game_id=game_id, status=run.status, cache_hit=reused)
 
@@ -251,6 +289,8 @@ def _event(event: dict) -> str:
 
 @router.post("/analyses/{run_id}/cancel")
 def cancel_analysis(run_id: str, request: Request) -> s.RunState:
+    if _public(request):
+        request.app.state.owners.check(run_id, request.state.profile)
     run = request.app.state.jobs.cancel(run_id)
     return s.RunState(id=run.id, status=run.status)
 
@@ -268,7 +308,8 @@ def delete_analysis(run_id: str, request: Request) -> s.Deleted:
 @router.get("/saved-moves")
 def saved_moves(request: Request, game_id: Annotated[str | None, Query(alias="gameId")] = None) -> s.SavedMoves:
     with request.app.state.factory() as session:
-        rows = select(SavedMove, Game).join(Game).where(SavedMove.profile == "local").order_by(SavedMove.created_at.desc(), SavedMove.id.desc()).limit(500)
+        # The visitor's own bookmarks, and the ones every review adds.
+        rows = select(SavedMove, Game).join(Game).where((SavedMove.profile == request.state.profile) | (SavedMove.kind == "auto")).order_by(SavedMove.created_at.desc(), SavedMove.id.desc()).limit(500)
         if game_id:
             rows = rows.where(SavedMove.game_id == game_id)
         found, shown = list(session.execute(rows)), {}
@@ -286,7 +327,9 @@ def _saved(request: Request, row: SavedMove, game: Game) -> s.SavedMove:
 @router.post("/saved-moves", status_code=201)
 def save_move(body: s.SaveMove, request: Request, response: Response) -> s.SavedMove:
     """Bookmark a move, or change the note of an existing bookmark."""
+    _take(request, "save")
     note = "\n".join(pgn.clean(line, 2000) for line in body.note.splitlines())
+    profile = request.state.profile
     with request.app.state.factory.begin() as session:
         game = games.game(session, body.game_id)
         if body.ply > game.ply_count:
@@ -294,11 +337,11 @@ def save_move(body: s.SaveMove, request: Request, response: Response) -> s.Saved
         if body.run_id and _run(session, body.run_id).game_id != game.id:
             raise AppError("RUN_MISMATCH", 422, "This review belongs to another game")
         same = SavedMove.run_id == body.run_id if body.run_id else SavedMove.run_id.is_(None)
-        row = session.scalar(select(SavedMove).where(SavedMove.profile == "local", SavedMove.game_id == game.id, SavedMove.ply == body.ply, same))
+        row = session.scalar(select(SavedMove).where(SavedMove.profile == profile, SavedMove.game_id == game.id, SavedMove.ply == body.ply, same))
         if row:
             row.note, response.status_code = note, 200
         else:
-            row = SavedMove(profile="local", game_id=game.id, ply=body.ply, run_id=body.run_id, kind="manual", category=None, note=note, created_at=games.now())
+            row = SavedMove(profile=profile, game_id=game.id, ply=body.ply, run_id=body.run_id, kind="manual", category=None, note=note, created_at=games.now())
             session.add(row)
         session.flush()
     return _saved(request, row, game)
@@ -308,8 +351,10 @@ def save_move(body: s.SaveMove, request: Request, response: Response) -> s.Saved
 def delete_saved_move(saved_id: int, request: Request) -> s.Deleted:
     with request.app.state.factory.begin() as session:
         row = session.get(SavedMove, saved_id)
-        if row is None:
+        if row is None or (row.kind == "manual" and row.profile != request.state.profile):
             raise AppError("SAVED_MOVE_NOT_FOUND", 404, "This saved move does not exist")
+        if row.kind == "auto" and _public(request):  # shared by every visitor
+            raise public.refused()
         if row.kind == "auto":  # every review of the game adds its own, and the list shows them as one
             session.execute(delete(SavedMove).where(SavedMove.profile == row.profile, SavedMove.game_id == row.game_id, SavedMove.ply == row.ply, SavedMove.kind == "auto"))
         else:
@@ -346,7 +391,10 @@ def run_tool(tool_id: str, body: s.ToolRunRequest, request: Request, response: R
         raise AppError("TOOL_SELECTION", 422, "Choose either a game or a player")
     if body.player and body.ply is not None:
         raise AppError("TOOL_SELECTION", 422, "A move belongs to a game, not to a player")
+    _take(request, "tool")
     run, reused = request.app.state.tools.submit(tool_id, tools.Request(game_id=body.game_id, player=body.player, ply=body.ply, run_id=body.run_id, settings=body.settings))
+    if _public(request):
+        request.app.state.owners.add(run.id, request.state.profile)
     response.status_code = 202 if run.status in ("queued", "running") else 200
     return _tool_run(run, reused)
 
@@ -358,6 +406,8 @@ def tool_run(run_id: str, request: Request) -> s.ToolRunReply:
 
 @router.post("/tool-runs/{run_id}/cancel")
 def cancel_tool_run(run_id: str, request: Request) -> s.ToolRunReply:
+    if _public(request):
+        request.app.state.owners.check(run_id, request.state.profile)
     return _tool_run(request.app.state.tools.cancel(run_id))
 
 
@@ -428,7 +478,7 @@ def study_plan(username: str, request: Request) -> s.StudyPlan:
         player = games.player(session, username).id
     ensure_moves(factory, player)
     with factory() as session:
-        return s.StudyPlan(**study(session, player))
+        return s.StudyPlan(**study(session, player, profile=request.state.profile))
 
 
 def _practice(item, attempts=()) -> s.PracticeItem:
@@ -442,13 +492,14 @@ def practice_list(username: str, request: Request) -> s.PracticeList:
     from ..db.models import TrainingItem
     with request.app.state.factory() as session:
         player = games.player(session, username)
-        rows = list(session.scalars(select(TrainingItem).where(TrainingItem.player_id == player.id).order_by(TrainingItem.due_at, TrainingItem.created_at)))
+        rows = list(session.scalars(select(TrainingItem).where(TrainingItem.player_id == player.id, TrainingItem.profile == request.state.profile).order_by(TrainingItem.due_at, TrainingItem.created_at)))
         return s.PracticeList(items=[_practice(r, training.attempts(session, r.id)) for r in rows])
 
 
 @router.post("/players/{username}/practice")
 def practice_build(username: str, request: Request) -> s.PracticeList:
     """Adds practice positions from the player's reviewed games that do not have one yet."""
+    _take(request, "practice")
     from ..coach import training
     from ..coach.plan import ensure_moves
     factory = request.app.state.factory
@@ -456,7 +507,7 @@ def practice_build(username: str, request: Request) -> s.PracticeList:
         player = games.player(session, username).id
     ensure_moves(factory, player)
     with factory.begin() as session:
-        added = training.build(session, player)
+        added = training.build(session, player, profile=request.state.profile)
     reply = practice_list(username, request)
     reply.added = added
     return reply
@@ -466,14 +517,15 @@ def practice_build(username: str, request: Request) -> s.PracticeList:
 def practice_clear(username: str, request: Request) -> s.Deleted:
     from ..coach import training
     with request.app.state.factory.begin() as session:
-        return s.Deleted(deleted=training.clear(session, games.player(session, username).id))
+        return s.Deleted(deleted=training.clear(session, games.player(session, username).id, request.state.profile))
 
 
 @router.post("/practice/{item_id}/attempts")
 def practice_attempt(item_id: str, body: s.PracticeMove, request: Request) -> s.PracticeVerdict:
     from ..coach import training
+    _take(request, "practice")
     with request.app.state.factory.begin() as session:
-        row, item = training.attempt(session, item_id, body.move.strip(), request.app.state.lend)
+        row, item = training.attempt(session, item_id, body.move.strip(), request.app.state.lend, profile=request.state.profile)
         session.flush()
         return s.PracticeVerdict(verdict=row.verdict, verified_by=row.verified_by, san=row.san, win_chance=row.win_chance,
                                  item=_practice(item, training.attempts(session, item.id)))
@@ -483,7 +535,7 @@ def practice_attempt(item_id: str, body: s.PracticeMove, request: Request) -> s.
 def practice_hint(item_id: str, request: Request) -> s.PracticeHint:
     from ..coach import training
     with request.app.state.factory.begin() as session:
-        found = training.hint(session, item_id)
+        found = training.hint(session, item_id, request.state.profile)
         return s.PracticeHint(level=found["level"], hints=found.get("hints") or [])
 
 
@@ -491,6 +543,6 @@ def practice_hint(item_id: str, request: Request) -> s.PracticeHint:
 def practice_reveal(item_id: str, request: Request) -> s.PracticeItem:
     from ..coach import training
     with request.app.state.factory.begin() as session:
-        item = training.reveal(session, item_id)
+        item = training.reveal(session, item_id, request.state.profile)
         session.flush()
         return _practice(item, training.attempts(session, item.id))

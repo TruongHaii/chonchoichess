@@ -27,7 +27,7 @@ def test_fresh_database_matches_the_models(tmp_path):
     engine = database.connect(tmp_path / "new.sqlite")
     database.migrate(engine)
     database.migrate(engine)  # nothing left to do
-    assert database.revision(engine) == "0004"
+    assert database.revision(engine) == "0005"
     assert tables(tmp_path / "new.sqlite") == set(Base.metadata.tables) | {"alembic_version"}
     with engine.connect() as db:
         assert db.execute(text("PRAGMA journal_mode")).scalar() == "wal" and db.execute(text("PRAGMA foreign_keys")).scalar() == 1
@@ -254,8 +254,8 @@ def test_the_lichess_migration_keeps_every_row_and_link(tmp_path, provider, scri
     before = everything(path)
     assert before["move"] and before["analysis_run"] and before["player_game"] and before["saved_move"]
     real_migrate(engine)
-    assert database.revision(engine) == "0004"
-    assert {k: v for k, v in everything(path).items() if k not in ("tool_run", "coach_thread", "coach_message", "training_item", "training_attempt")} == before
+    assert database.revision(engine) == "0005"
+    assert {k: v for k, v in everything(path).items() if k not in ("tool_run", "coach_thread", "coach_message", "training_item", "training_attempt", "visitor", "visitor_game")} == before
     with sqlite3.connect(path) as db:
         assert db.execute("PRAGMA foreign_key_check").fetchall() == [] and db.execute("PRAGMA integrity_check").fetchone() == ("ok",)
         assert "lichess" in db.execute("SELECT sql FROM sqlite_master WHERE name='game'").fetchone()[0]
@@ -264,7 +264,7 @@ def test_the_lichess_migration_keeps_every_row_and_link(tmp_path, provider, scri
         from alembic.autogenerate import compare_metadata
         from alembic.runtime.migration import MigrationContext
         assert compare_metadata(MigrationContext.configure(db), Base.metadata) == []
-    saved, = tmp_path.glob("old.before-0004-*.sqlite")
+    saved, = tmp_path.glob("old.before-0005-*.sqlite")
     assert everything(saved) == before
 
 
@@ -288,3 +288,23 @@ def test_a_migration_that_breaks_a_link_changes_nothing(tmp_path, monkeypatch, c
     with pytest.raises(RuntimeError, match="broken links"):
         database.migrate(engine)
     assert everything(engine.url.database) == before
+
+
+def test_practice_of_the_owner_survives_the_visitor_migration(tmp_path):
+    """0005 gives every practice position a profile. The owner's become "local" and nothing else changes."""
+    path = tmp_path / "old.sqlite"
+    engine = database.connect(path)
+    database.migrate(engine, "0004")
+    with sqlite3.connect(path) as db:
+        db.execute("INSERT INTO player VALUES (1, 'chesscom', 'alpha', 'Alpha', '{}', 0, '{}')")
+        db.execute("INSERT INTO game (id, source, source_game_key, pgn, pgn_hash, initial_fen, white_name, black_name, final_result, termination, rules, ply_count, headers_json, ingested_at)"
+                   " VALUES ('g', 'pgn', 'k', '', '', '', 'a', 'b', '*', '', 'chess', 1, '{}', 0)")
+        db.execute("INSERT INTO analysis_run (id, game_id, status, preset, engine_json, profile_json, versions_json, input_hash, cache_key, progress, total, created_at)"
+                   " VALUES ('r', 'g', 'completed', 'quick', '{}', '{}', '{}', '', 'c', 1, 1, 0)")
+        db.execute("INSERT INTO training_item (id, player_id, game_id, run_id, ply, fen, side, played_uci, solutions_json, best_chance, margin, motifs_json, state, hints, created_at, due_at)"
+                   " VALUES ('t', 1, 'g', 'r', 1, '', 'white', 'e2e4', '[]', 50, 3, '[]', 'solved', 0, 0, 0)")
+    database.migrate(engine)
+    with sqlite3.connect(path) as db:
+        assert db.execute("SELECT id, profile, state FROM training_item").fetchall() == [("t", "local", "solved")]
+        db.execute("INSERT INTO training_item (id, profile, player_id, game_id, run_id, ply, fen, side, played_uci, solutions_json, best_chance, margin, motifs_json, state, hints, created_at, due_at)"
+                   " VALUES ('u', 'v1', 1, 'g', 'r', 1, '', 'white', 'e2e4', '[]', 50, 3, '[]', 'new', 0, 0, 0)")  # the same position for a visitor

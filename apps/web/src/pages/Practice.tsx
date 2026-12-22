@@ -6,6 +6,7 @@ import { Failure, Preferences, SITE } from '@/components/ui';
 import { Board } from '@/features/board/Board';
 import { type Key, useSettings } from '@/i18n';
 import { bareName } from '@/lib/players';
+import { usePublic } from '@/lib/site';
 
 interface Weakness { kind: string; detail?: string; value: number; games: number }
 interface Day { day: number; focus: string; task: string }
@@ -43,6 +44,7 @@ function focusText(t: ReturnType<typeof useSettings>['t'], focus: string) {
 
 function Plan({ name }: { name: string }) {
   const { t, lang } = useSettings();
+  const publicSite = usePublic();  // the AI guide is the owner's
   const plan = useQuery({ queryKey: ['plan', name], queryFn: ({ signal }) => api.plan(name, signal) });
   const [asked, setAsked] = useState<string | null>(null);
   const prose = useQuery({ queryKey: ['coach-answer', asked], enabled: !!asked, queryFn: ({ signal }) => api.answer(asked!, signal),
@@ -70,7 +72,7 @@ function Plan({ name }: { name: string }) {
       </ol>
       {progress && <p className="muted">{t('plan.progress', { earlier: progress.earlier, later: progress.later, n: progress.games })}</p>}
       <p className="muted small-text">{t('plan.noRating')}</p>
-      <button type="button" className="button" disabled={ask.isPending || (!!prose.data && ['queued', 'running'].includes(prose.data.status))} onClick={() => ask.mutate()}>{t('plan.explain')}</button>
+      {!publicSite && <button type="button" className="button" disabled={ask.isPending || (!!prose.data && ['queued', 'running'].includes(prose.data.status))} onClick={() => ask.mutate()}>{t('plan.explain')}</button>}
       {prose.data && ['queued', 'running'].includes(prose.data.status) && <p role="status" className="muted">{t('coach.thinking')}</p>}
       {prose.data?.status === 'completed' && <PlanAnswer reply={prose.data} />}
     </section>
@@ -174,6 +176,7 @@ function Exercise({ item, name, onDone }: { item: PracticeItem; name: string; on
 
 function DataTools({ name }: { name: string }) {
   const { t } = useSettings();
+  const open = usePublic();
   const client = useQueryClient();
   const clear = useMutation({ mutationFn: () => api.clearPractice(name), onSuccess: () => client.invalidateQueries({ queryKey: ['practice', name] }) });
   const save = async () => {
@@ -187,9 +190,9 @@ function DataTools({ name }: { name: string }) {
   return (
     <section className="dash-card" aria-label={t('practice.data')}>
       <h2>{t('practice.data')}</h2>
-      <p className="muted small-text">{t('practice.dataLead')}</p>
+      <p className="muted small-text">{t(open ? 'practice.dataLeadPublic' : 'practice.dataLead')}</p>
       <div className="coach-actions">
-        <button type="button" className="button small" onClick={() => void save()}>{t('practice.export')}</button>
+        {!open && <button type="button" className="button small" onClick={() => void save()}>{t('practice.export')}</button>}
         <button type="button" className="button small" onClick={() => { if (window.confirm(t('practice.clearConfirm'))) clear.mutate(); }}>{t('practice.clear')}</button>
       </div>
     </section>

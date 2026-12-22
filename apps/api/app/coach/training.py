@@ -46,10 +46,10 @@ def _san(fen: str, uci: list[str]) -> list[str]:
     return out
 
 
-def build(db: Session, player_id: int, limit: int = 30) -> int:
-    """Adds the missing items of the player's reviewed games. Returns how many are new."""
+def build(db: Session, player_id: int, limit: int = 30, profile: str = "local") -> int:
+    """Adds the missing items of the player's reviewed games, for one visitor of the public site or the owner. Returns how many are new."""
     added = 0
-    have = set(db.execute(select(TrainingItem.run_id, TrainingItem.ply).where(TrainingItem.player_id == player_id)).all())
+    have = set(db.execute(select(TrainingItem.run_id, TrainingItem.ply).where(TrainingItem.player_id == player_id, TrainingItem.profile == profile)).all())
     now = int(time.time())
     for game, link, run in reviewed(db, player_id):
         rows = db.execute(select(MoveAnalysis, Move).join(Move, (Move.game_id == game.id) & (Move.ply == MoveAnalysis.ply))
@@ -72,7 +72,7 @@ def build(db: Session, player_id: int, limit: int = 30) -> int:
             if not any(s["uci"] == best["uci"] for s in solutions):
                 solutions.insert(0, dict(uci=best["uci"], san=best.get("san"), winChance=round(top, 1), line=_san(move.before_fen, best["pv"]), verifiedBy="stored"))
             motifs = sorted({f["motif"] for f in tactic_tool.detect(chess.Board(move.before_fen), chess.Move.from_uci(best["uci"]))})
-            db.add(TrainingItem(id=uuid.uuid4().hex, player_id=player_id, game_id=game.id, run_id=run.id, ply=row.ply, fen=move.before_fen, side=move.side,
+            db.add(TrainingItem(id=uuid.uuid4().hex, profile=profile, player_id=player_id, game_id=game.id, run_id=run.id, ply=row.ply, fen=move.before_fen, side=move.side,
                                 played_uci=move.uci, solutions_json=solutions, best_chance=round(top, 1), margin=MARGIN, motifs_json=motifs,
                                 state="new", hints=0, created_at=now, due_at=now))
             have.add((run.id, row.ply))
@@ -94,9 +94,10 @@ def view(item: TrainingItem, attempts: list[TrainingAttempt] | None = None) -> d
     return out
 
 
-def item(db: Session, item_id: str) -> TrainingItem:
+def item(db: Session, item_id: str, profile: str = "local") -> TrainingItem:
+    """Only the asking visitor's own position: another visitor's is as unknown as a missing one."""
     found = db.get(TrainingItem, item_id)
-    if found is None:
+    if found is None or found.profile != profile:
         raise AppError("TRAINING_NOT_FOUND", 404, "No such practice position")
     return found
 
@@ -105,9 +106,9 @@ def attempts(db: Session, item_id: str) -> list[TrainingAttempt]:
     return list(db.scalars(select(TrainingAttempt).where(TrainingAttempt.item_id == item_id).order_by(TrainingAttempt.created_at, TrainingAttempt.id)))
 
 
-def hint(db: Session, item_id: str) -> dict:
+def hint(db: Session, item_id: str, profile: str = "local") -> dict:
     """First the theme, then the piece, then the square it moves from. Never the move itself."""
-    found = item(db, item_id)
+    found = item(db, item_id, profile)
     if found.state in ("solved", "revealed"):
         return dict(level=found.hints, text=None)
     found.hints = min(3, found.hints + 1)
@@ -119,17 +120,17 @@ def hint(db: Session, item_id: str) -> dict:
     return dict(level=found.hints, hints=hints[:found.hints])
 
 
-def reveal(db: Session, item_id: str) -> TrainingItem:
-    found = item(db, item_id)
+def reveal(db: Session, item_id: str, profile: str = "local") -> TrainingItem:
+    found = item(db, item_id, profile)
     if found.state != "solved":
         found.state = "revealed"
         found.due_at = int(time.time()) + DAY
     return found
 
 
-def attempt(db: Session, item_id: str, text: str, engine: Callable | None, depth: int = 16, seconds: float = 3.0) -> tuple[TrainingAttempt, TrainingItem]:
+def attempt(db: Session, item_id: str, text: str, engine: Callable | None, depth: int = 16, seconds: float = 3.0, profile: str = "local") -> tuple[TrainingAttempt, TrainingItem]:
     """A move in UCI or SAN. Stored solutions first, then a bounded engine check, else unverified."""
-    found = item(db, item_id)
+    found = item(db, item_id, profile)
     board = chess.Board(found.fen)
     try:
         move = chess.Move.from_uci(text) if len(text) in (4, 5) and text[:2].isalnum() and text[1].isdigit() else board.parse_san(text)
@@ -180,6 +181,8 @@ def _after(board: chess.Board, move: chess.Move) -> str:
     return copy.fen()
 
 
-def clear(db: Session, player_id: int | None = None) -> int:
+def clear(db: Session, player_id: int | None = None, profile: str | None = None) -> int:
     query = delete(TrainingItem) if player_id is None else delete(TrainingItem).where(TrainingItem.player_id == player_id)
+    if profile is not None:
+        query = query.where(TrainingItem.profile == profile)
     return db.execute(query).rowcount

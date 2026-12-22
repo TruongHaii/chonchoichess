@@ -36,6 +36,14 @@ def find_lc0() -> str | None:
     return shutil.which("lc0") or next((p for p in ("/opt/homebrew/bin/lc0", "/usr/local/bin/lc0") if os.access(p, os.X_OK)), None)
 
 
+def _origin() -> str | None:
+    """The public site's address, https and a host name only, for example https://chonchoichess.com."""
+    value = os.environ.get("CHESS_LAB_PUBLIC_ORIGIN", "").strip().rstrip("/")
+    if value and not __import__("re").fullmatch(r"https://[a-z0-9-]+(\.[a-z0-9-]+)+", value):
+        raise ValueError("CHESS_LAB_PUBLIC_ORIGIN must look like https://chonchoichess.com")
+    return value or None
+
+
 def _path(name: str) -> Path | None:
     return Path(os.environ[name]).expanduser() if os.environ.get(name) else None
 
@@ -70,6 +78,16 @@ class Settings:
     coach_seconds: int = field(default_factory=lambda: _int("CHESS_LAB_COACH_SECONDS", 180, 10, 900))
     coach_tokens: int = field(default_factory=lambda: _int("CHESS_LAB_COACH_TOKENS", 1400, 100, 4000))
     coach_context: int = field(default_factory=lambda: _int("CHESS_LAB_COACH_CONTEXT", 8192, 2048, 32768))
+    # Milestone 5: the public copy, see docs/public-site.md. Off unless both are set.
+    public: bool = field(default_factory=lambda: os.environ.get("CHESS_LAB_PUBLIC") == "1")
+    public_origin: str | None = field(default_factory=_origin)
+
+    def __post_init__(self):
+        if self.public and not self.public_origin:
+            raise ValueError("CHESS_LAB_PUBLIC=1 needs CHESS_LAB_PUBLIC_ORIGIN")
+        # The public copy forgets PGN games no visitor keeps: on the owner's database that would be the owner's games.
+        if self.public and Path(self.database).expanduser().resolve() == (ROOT / ".runtime/chess-lab.sqlite").resolve():
+            raise ValueError("The public copy needs its own database, not the owner's own database (see scripts/public)")
 
 
 @lru_cache
