@@ -64,6 +64,11 @@ def revision(engine: Engine) -> str | None:
         return MigrationContext.configure(connection).get_current_revision()
 
 
+def current(engine: Engine) -> bool:
+    """Whether the database has every migration of this version."""
+    return revision(engine) == ScriptDirectory.from_config(_config()).get_current_head()
+
+
 def migrate(engine: Engine, target: str = "head") -> None:
     """Upgrade inside one transaction. An existing database is backed up first."""
     config, current = _config(), revision(engine)

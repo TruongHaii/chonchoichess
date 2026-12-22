@@ -786,7 +786,7 @@
       ],
       "lossCp": 0,
       "lossWinPct": 0.0,
-      "accuracy": 66.24236357345742,
+      "accuracy": 44.525834975291694,
       "classification": "book",
       "reasonCodes": [
         "BOOK_MATCH"
@@ -991,7 +991,7 @@
       ],
       "lossCp": 100,
       "lossWinPct": 9.102589719161287,
-      "accuracy": 66.24236357345742,
+      "accuracy": 44.525834975291694,
       "classification": "book",
       "reasonCodes": [
         "BOOK_MATCH"
@@ -1196,7 +1196,7 @@
       ],
       "lossCp": 0,
       "lossWinPct": 0.0,
-      "accuracy": 8.530271914344398,
+      "accuracy": 0.0,
       "classification": "excellent",
       "reasonCodes": [
         "NEAR_BEST"

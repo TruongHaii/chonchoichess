@@ -122,8 +122,8 @@ class WinChance(_Stored):
 
 class Accuracy(_Stored):
     metadata = ToolMetadata(id="accuracy", version="1", priority="P0", scope=("game",),
-                            algorithm=f"{scoring.ACCURACY_ALGORITHM}: move accuracy from the drop in winning chance, game score as the mean of a "
-                                      "volatility-weighted mean and a harmonic mean. See docs/analysis/scoring.md.")
+                            algorithm=f"{scoring.ACCURACY_ALGORITHM}: move accuracy from the drop in winning chance, game score as a power mean, "
+                                      "fitted to Chess.com's published game accuracies. See docs/analysis/accuracy-fit.md.")
 
     def run(self, request, context):
         summary, rows = context.review["summary"], self.rows(request, context)

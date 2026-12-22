@@ -3,11 +3,16 @@ from __future__ import annotations
 
 from dataclasses import asdict, dataclass
 import math
-from statistics import fmean, pstdev
+from statistics import fmean
 
-VERSION = "scoring_v1"
-ACCURACY_ALGORITHM = "public_formula_v1"
+VERSION = "scoring_v2"
+ACCURACY_ALGORITHM = "fitted_v1"
 CP_CLAMP = 1000
+# Accuracy is fitted to Chess.com's published game accuracies (docs/analysis/accuracy-fit.md): its own winning-chance
+# slope, a per-move curve over the drop in that chance (percentage points), and a power mean over the game.
+ACCURACY_K = 0.0030656
+ACCURACY_CURVE = ((0, 100.0), (1, 99.06), (2, 96.46), (3.5, 80.67), (5, 58.85), (7.5, 45.7), (10, 17.62), (15, 4.17), (20, 0.0))
+ACCURACY_POWER = 0.4711
 
 
 @dataclass(frozen=True)
@@ -58,35 +63,37 @@ def chance_loss(before: Eval | None, after: Eval | None, white: bool) -> float |
     return None if a is None or b is None else max(0.0, a - b)
 
 
+def accuracy_chance(value: Eval | None, white: bool) -> float | None:
+    """The winning chance used for accuracy only: same ends as chance(), the fitted slope in between."""
+    if value is None or value.kind != "cp":
+        return chance(value, white)
+    cp = max(-CP_CLAMP, min(CP_CLAMP, value.whiteCp)) * (1 if white else -1)
+    return 100 / (1 + math.exp(-ACCURACY_K * cp))
+
+
+def accuracy_loss(before: Eval | None, after: Eval | None, white: bool) -> float | None:
+    a, b = accuracy_chance(before, white), accuracy_chance(after, white)
+    return None if a is None or b is None else max(0.0, a - b)
+
+
 def move_accuracy(loss: float | None) -> float | None:
+    """Straight lines between the fitted points; past the last point a move scores 0."""
     if loss is None:
         return None
     if loss <= 0:
         return 100.0
-    return max(0.0, min(100.0, 103.1668 * math.exp(-0.04354 * loss) - 3.1669))
+    for (x0, y0), (x1, y1) in zip(ACCURACY_CURVE, ACCURACY_CURVE[1:]):
+        if loss <= x1:
+            return y0 + (y1 - y0) * (loss - x0) / (x1 - x0)
+    return ACCURACY_CURVE[-1][1]
 
 
-def weights(chances: list[float | None]) -> list[float | None]:
-    """Volatility weight per ply from a centered window over its before/after positions."""
-    plies = len(chances) - 1
-    size = max(2, min(8, plies // 10))
-    result: list[float | None] = []
-    for ply in range(plies):
-        extra = max(0, size - 2)
-        low, high = ply - (extra + 1) // 2, ply + 2 + extra // 2
-        window = [c for c in chances[max(0, low):high] if c is not None]
-        result.append(None if len(window) < 2 else max(0.5, min(12.0, pstdev(window))))
-    return result
-
-
-def aggregate(accuracies: list[float | None], weight: list[float | None]) -> float | None:
-    """Mean of the weighted mean and the harmonic mean. No valid move gives None."""
-    rows = [(a, w) for a, w in zip(accuracies, weight) if a is not None and w is not None]
+def aggregate(accuracies: list[float | None]) -> float | None:
+    """Power mean of the scored moves. No valid move gives None."""
+    rows = [a for a in accuracies if a is not None]
     if not rows:
         return None
-    weighted = sum(a * w for a, w in rows) / sum(w for _, w in rows)
-    harmonic = 0.0 if any(a <= 0 for a, _ in rows) else len(rows) / sum(1 / a for a, _ in rows)
-    return (weighted + harmonic) / 2
+    return fmean(a ** ACCURACY_POWER for a in rows) ** (1 / ACCURACY_POWER)
 
 
 def mean(values: list[float | None]) -> float | None:

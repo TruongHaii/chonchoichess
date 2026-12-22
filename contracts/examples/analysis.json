@@ -25,8 +25,8 @@
   },
   "versions": {
     "pipeline": "pipeline_v5",
-    "scoring": "scoring_v1",
-    "accuracy": "public_formula_v1",
+    "scoring": "scoring_v2",
+    "accuracy": "fitted_v1",
     "classifier": "classifier_v1",
     "phase": "phase_v1",
     "book": "lichess-openings@48a8c0e733fa"
@@ -748,7 +748,7 @@
       ],
       "lossCp": 0,
       "lossWinPct": 0.0,
-      "accuracy": 66.24236357345742,
+      "accuracy": 44.525834975291694,
       "classification": "book",
       "reasonCodes": [
         "BOOK_MATCH"
@@ -937,7 +937,7 @@
       ],
       "lossCp": 100,
       "lossWinPct": 9.102589719161287,
-      "accuracy": 66.24236357345742,
+      "accuracy": 44.525834975291694,
       "classification": "book",
       "reasonCodes": [
         "BOOK_MATCH"
@@ -1126,7 +1126,7 @@
       ],
       "lossCp": 0,
       "lossWinPct": 0.0,
-      "accuracy": 8.530271914344398,
+      "accuracy": 0.0,
       "classification": "excellent",
       "reasonCodes": [
         "NEAR_BEST"
@@ -1371,7 +1371,7 @@
     },
     "white": {
       "moves": 4,
-      "accuracy": 81.65487036597163,
+      "accuracy": 83.92664614046997,
       "acpl": 33.333333333333336,
       "acplMoves": 3,
       "counts": {
@@ -1389,7 +1389,7 @@
       "pending": 0,
       "forced": 0,
       "phases": {
-        "opening": 81.65487036597163,
+        "opening": 83.92664614046997,
         "middlegame": null,
         "endgame": null
       },
@@ -1404,7 +1404,7 @@
     },
     "black": {
       "moves": 3,
-      "accuracy": 23.847637573293653,
+      "accuracy": 29.31976071978468,
       "acpl": 0.0,
       "acplMoves": 3,
       "counts": {
@@ -1422,7 +1422,7 @@
       "pending": 0,
       "forced": 0,
       "phases": {
-        "opening": 23.847637573293653,
+        "opening": 29.31976071978468,
         "middlegame": null,
         "endgame": null
       },

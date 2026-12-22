@@ -37,6 +37,12 @@ def to_row(run_id: str, row: dict) -> MoveAnalysis:
                         confidence=row["confidence"], evidence_json=row["evidence"])
 
 
+def cache_key(game_id: str, pgn_hash: str, fingerprint, profile: dict, versions: dict) -> str:
+    """A finished review is reused while its game, engine, settings and rule versions stay the same."""
+    identity = dict(game=game_id, pgn=pgn_hash, engine=fingerprint, profile=profile, versions=versions)
+    return hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
+
+
 def from_row(row: MoveAnalysis, move) -> dict:
     return dict(ply=row.ply, side=move.side, san=move.san, uci=move.uci, fenBefore=move.before_fen, fenAfter=move.after_fen, positionBefore=row.position_before,
                 positionAfter=row.position_after, best=row.best_json, played=row.played_json, candidates=row.candidates, lossCp=row.loss_cp, lossWinPct=row.loss_win_pct,
@@ -83,8 +89,7 @@ class Jobs:
             raise AppError("NO_MOVES", 422, "This game has no moves to review")
         info, chosen = self.engine_info(), pipeline.PRESETS[preset]
         profile = dict(preset=preset, depth=chosen.depth, seconds=chosen.seconds, multipv=chosen.multipv, threads=info["threads"], hashMb=info["hashMb"])
-        identity = dict(game=game.id, pgn=game.pgn_hash, engine=info["fingerprint"], profile=profile, versions=pipeline.versions())
-        key = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
+        key = cache_key(game.id, game.pgn_hash, info["fingerprint"], profile, pipeline.versions())
         same = select(AnalysisRun).where(AnalysisRun.cache_key == key)
         with self._wake:
             with self._factory() as db:
@@ -96,7 +101,7 @@ class Jobs:
                 if db.scalar(select(func.count()).select_from(AnalysisRun).where(AnalysisRun.status == "queued")) >= self._settings.queue:
                     raise AppError("QUEUE_FULL", 429, "Too many games are waiting. Try again when one is done", True, limit=self._settings.queue)
             run = AnalysisRun(id=uuid.uuid4().hex, game_id=game.id, status="queued", preset=preset, engine_json=dict(name=None, **info), profile_json=profile,
-                              versions_json=identity["versions"], input_hash=game.pgn_hash, cache_key=key, progress=0, total=game.ply_count, created_at=int(time.time()))
+                              versions_json=pipeline.versions(), input_hash=game.pgn_hash, cache_key=key, progress=0, total=game.ply_count, created_at=int(time.time()))
             try:
                 with self._factory.begin() as db:
                     db.add(run)

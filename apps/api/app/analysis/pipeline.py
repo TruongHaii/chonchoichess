@@ -9,7 +9,7 @@ import chess
 from . import classification, opening as book, phase, sacrifice, scoring
 from .engine import Budget, Cancelled, EngineFailed, Line, Search, legal
 from .performance import estimate
-from .scoring import Eval, chance, white_chance
+from .scoring import Eval, chance
 
 VERSION = "pipeline_v5"  # v4 keeps the WDL of every evaluation; v5 compares every candidate and checks sacrifices over four plies
 
@@ -196,7 +196,7 @@ class Review:
         best, played = root.best and root.best.eval, root.played and root.played.eval
         win_best, win_played = chance(best, white), chance(played, white)
         loss = None if win_best is None or win_played is None or not root.stable else max(0.0, win_best - win_played)
-        accuracy_loss = scoring.chance_loss(before[0], after[0], white)
+        accuracy_loss = scoring.accuracy_loss(before[0], after[0], white)
         if loss is not None and accuracy_loss is not None and abs(accuracy_loss - loss) >= 15:
             flags = [*flags, "inconsistent"]
         reached = before[1] is not None and (before[1].depth or 0) >= self.preset.depth
@@ -252,15 +252,9 @@ def _line(board: chess.Board, line: Line | None, move: chess.Move | None = None)
 
 def summarize(rows: list[dict], plies: int, opening: dict, phases: dict) -> dict:
     """Aggregates over the stored rows. Incomplete coverage is marked provisional."""
-    chances: list[float | None] = [None] * (plies + 1)
-    for row in rows:
-        chances[row["ply"] - 1] = white_chance(Eval(**row["positionBefore"]))
-        chances[row["ply"]] = white_chance(Eval(**row["positionAfter"]))
-    weight = scoring.weights(chances)
-
     def side(name: str) -> dict:
         mine = [r for r in rows if r["side"] == name]
-        score = lambda chosen: scoring.aggregate([r["accuracy"] for r in chosen], [weight[r["ply"] - 1] for r in chosen])
+        score = lambda chosen: scoring.aggregate([r["accuracy"] for r in chosen])
         losses = [r["lossCp"] for r in mine]
         found = dict(moves=len(mine), accuracy=score(mine), acpl=scoring.mean(losses), acplMoves=sum(v is not None for v in losses),
                      counts={c: sum(r["classification"] == c for r in mine) for c in classification.CATEGORIES},
