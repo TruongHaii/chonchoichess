@@ -43,12 +43,18 @@ The owner does steps 1 and 3; the rest can be done for them.
        service: http://127.0.0.1:8200
      - service: http_status:404
    ```
-5. **Start both at login.**
+5. **Start both at login.** macOS does not let login items read Documents, Desktop, Downloads or iCloud Drive (the
+   copy fails with *Operation not permitted*), so give the public copy its own checkout outside them:
    ```sh
-   sh scripts/public install          # the public copy
+   git worktree add --detach ~/chonchoichess-public/site m5/public-site
+   cd ~/chonchoichess-public/site && sh scripts/setup
+   echo "CHESS_LAB_PUBLIC_DB=$HOME/chonchoichess-public/data/chess-lab.sqlite" > .env
+   sh scripts/public install          # the public copy, now and at every login
    cloudflared service install        # the tunnel, from ~/.cloudflared/config.yml
    ```
-   macOS may ask whether `sh` or `python` may read the Documents folder; allow it, or the copy cannot start.
+   If the tunnel's login item exits at once, its `~/Library/LaunchAgents/com.cloudflare.cloudflared.plist` lacks the
+   tunnel: set its `ProgramArguments` to `cloudflared tunnel run chonchoichess`, then
+   `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.cloudflare.cloudflared.plist`.
 6. **Cloudflare settings** (dashboard of the domain, all free):
    - SSL/TLS → Edge Certificates → *Always Use HTTPS*: on.
    - Security → Bots → *Bot Fight Mode*: on.
@@ -63,13 +69,15 @@ The owner does steps 1 and 3; the rest can be done for them.
 | Want | Do |
 |---|---|
 | See whether it answers | `sh scripts/public status`, or open https://chonchoichess.com |
-| Switch the public site off at once | `sh scripts/public off` (visitors see Cloudflare's error page) |
-| Switch it on again | `sh scripts/public install` |
-| Stop the tunnel too | `cloudflared service uninstall` |
+| Switch the public site off at once, and after restarts | `sh scripts/public off` (visitors see Cloudflare's error page) |
+| Switch it on again, also at every login | `sh scripts/public install` |
+| Stop the tunnel too, and keep it off after restarts | `launchctl bootout gui/$(id -u)/com.cloudflare.cloudflared; launchctl disable gui/$(id -u)/com.cloudflare.cloudflared` |
+| Start the tunnel again | `launchctl enable gui/$(id -u)/com.cloudflare.cloudflared; launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.cloudflare.cloudflared.plist` |
 | Read its log | `.runtime/public/server.log` (no IP addresses or player names) |
 | Update after new code | `git pull`, then `sh scripts/public install` (it rebuilds the page) |
 
-The public copy's database is `.runtime/public/chess-lab.sqlite`, never in Git. Deleting it starts the public copy
+The public copy's database is `CHESS_LAB_PUBLIC_DB` from its `.env`, otherwise `.runtime/public/chess-lab.sqlite`, never in Git.
+Off saves energy: with both switched off nothing of the site runs. Deleting it starts the public copy
 empty; the owner's data is elsewhere.
 
 ## Settings
