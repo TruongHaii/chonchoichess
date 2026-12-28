@@ -2,7 +2,7 @@
 
 Checked on 2026-12-11 against the installed packages. Exact versions and hashes are in `apps/api/requirements.lock` and `apps/web/package-lock.json`.
 
-**Before the app is given to anybody else:** python-chess and Stockfish are GPL-3.0. Running them on your own Mac has no obligations. Distributing the app together with python-chess means licensing the API under a compatible licence and offering its source.
+Chốn Chơi Chess itself is licensed GPL-3.0-or-later ([LICENSE](../../LICENSE)), chosen by the owner on 2026-12-28 because the API imports python-chess (GPL-3.0-or-later) and reviews run Stockfish (GPL-3.0). Every component below is compatible with that licence. Anyone who passes the app on must offer its source under the same licence.
 
 ## Assets and data in this repository
 

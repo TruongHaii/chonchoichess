@@ -4,7 +4,7 @@ Review your finished Chess.com and Lichess games with Stockfish on your own Mac.
 
 ![A reviewed game](docs/images/review.png)
 
-Game history with a calendar and filters, engine review with scores and labels, an analysis toolbox, a player overview, and an AI guide that explains your reviewed games and builds practice from your own mistakes, with a local model on your Mac. All four milestones are built and wait for the owner's approval. The plan is in CHESS_POSITION_LAB_MASTER_SPEC.md, the state of the work in docs/agent/STATUS.md.
+Game history with a calendar and filters, engine review with scores and labels, an analysis toolbox, a player overview, and an AI guide that explains your reviewed games and builds practice from your own mistakes, with a local model on your Mac. All five milestones are built and wait for the owner's approval; the fifth is the public site https://chonchoichess.com, served from the owner's Mac. The plan is in CHESS_POSITION_LAB_MASTER_SPEC.md, the state of the work in docs/agent/STATUS.md.
 
 ## Install
 
@@ -30,7 +30,8 @@ Tested on Apple Silicon with macOS 26.6, Python 3.14, Node.js 25 and Stockfish 1
 | `sh scripts/doctor` | Say what is missing |
 | `sh scripts/test` | Tests without the internet |
 | `sh scripts/verify-milestone 5` | All checks: tests, browser, real Chess.com, Lichess, Stockfish, the local AI model and the public copy. `1` to `4` run only those of the earlier milestones |
-| `sh scripts/public [install\|off\|status]` | The public copy for https://chonchoichess.com, with its own data, see [docs/public-site.md](docs/public-site.md) |
+| `sh scripts/public [install\|off\|status]` | The public copy for https://chonchoichess.com, with its own data: `install` switches it on now and at every login, `off` switches it off until the next `install`. Login start needs a checkout outside Documents, see [docs/public-site.md](docs/public-site.md) |
+| `sh scripts/rescore` | Recalculate saved reviews after the scoring changes, from their stored evaluations. Saves a copy of the database first; `CHESS_LAB_DB` picks another database |
 | `sh scripts/backup [FILE]` | Copy the database, also while the app runs |
 | `sh scripts/backup --restore FILE` | Put a copy back. The current database is kept beside it |
 | `sh scripts/contract` | Regenerate the API contract and the types of the website |
@@ -70,7 +71,7 @@ Settings are optional and listed in `.env.example`.
 | The guide says *Mẫu cố định* | Ollama is not running or the model is not downloaded. `sh scripts/doctor` says which |
 | The database is damaged | `sh scripts/doctor` says so. Restore a backup |
 
-How scores and labels are calculated: docs/analysis/scoring.md. Licences: docs/licenses/THIRD_PARTY.md.
+Chốn Chơi Chess is free software under the GNU General Public License, version 3 or (at your option) any later version: see [LICENSE](LICENSE). How scores and labels are calculated: docs/analysis/scoring.md. The game accuracy is the project's own formula, fitted to Chess.com's published accuracies (docs/analysis/accuracy-fit.md): usually within a few points of Chess.com, not identical, because Chess.com's Game Review formula and its engine (Torch) are not public. Licences: docs/licenses/THIRD_PARTY.md.
 
 # Development coordinator
 
